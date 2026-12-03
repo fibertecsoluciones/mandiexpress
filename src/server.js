@@ -30,11 +30,14 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       'default-src': ["'self'"],
-      'script-src': ["'self'", 'https://unpkg.com'],
+      // Google Maps necesita 'unsafe-eval' y blob: según su guía de CSP
+      'script-src': ["'self'", 'https://unpkg.com', 'https://*.googleapis.com', 'https://*.gstatic.com', '*.google.com', "'unsafe-eval'", 'blob:'],
       'style-src': ["'self'", "'unsafe-inline'", 'https://unpkg.com', 'https://fonts.googleapis.com'],
       'font-src': ["'self'", 'https://fonts.gstatic.com'],
-      'img-src': ["'self'", 'data:', 'https://*.tile.openstreetmap.org'],
-      'connect-src': ["'self'", 'ws:', 'wss:'],
+      'img-src': ["'self'", 'data:', 'blob:', 'https://*.tile.openstreetmap.org', 'https://*.googleapis.com', 'https://*.gstatic.com', '*.google.com', '*.googleusercontent.com'],
+      'connect-src': ["'self'", 'ws:', 'wss:', 'https://*.googleapis.com', '*.google.com', 'https://*.gstatic.com', 'data:', 'blob:'],
+      'frame-src': ['*.google.com'],
+      'worker-src': ["'self'", 'blob:'],
       'upgrade-insecure-requests': prod ? [] : null,
     },
   },
@@ -62,6 +65,7 @@ app.use('/api', publico);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
 
 /* ---------- Páginas ---------- */
+// maxAge 0: el navegador revisa con ETag si cambió; así una versión nueva nunca se mezcla con archivos viejos
 app.use(express.static(pub, { extensions: ['html'], maxAge: 0 }));
 const pagina = (archivo) => (req, res) => res.sendFile(path.join(pub, archivo));
 app.get('/p/:token', pagina('seguimiento.html'));

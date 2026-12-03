@@ -7,6 +7,13 @@ import { crearPedido, detallePedidos } from '../services/pedidos.js';
 
 const r = Router();
 
+/** Configuración pública para el navegador. La clave de Google Maps es de navegador:
+ *  protégela con restricciones de dominio en Google Cloud, no escondiéndola. */
+r.get('/config', (req, res) => {
+  res.set('Cache-Control', 'public, max-age=300');
+  res.json({ mapsKey: process.env.GOOGLE_MAPS_KEY || null });
+});
+
 /** ¿Qué hay hoy? Puestos activos (abiertos primero) con sus productos disponibles. */
 r.get('/hoy', ah(async (req, res) => {
   const { rows } = await query(

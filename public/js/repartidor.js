@@ -1,11 +1,12 @@
-import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, distancia, minutos, ic, iniciales, pinMapa } from './comun.js';
+import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, distancia, minutos, ic, iniciales } from './comun.js';
+import { crearMapa } from './mapa.js';
 
 const usuario = await requiereRol('repartidor');
 $('#nombre').textContent = `Hola, ${usuario.nombre}`;
 $('#salir').innerHTML = ic('logout', 20);
 $('#salir').addEventListener('click', async () => { pararGPS(); await salir(); });
 
-let activo = null, disponibles = [], yo = null, mapa = null, capas = {};
+let activo = null, disponibles = [], yo = null, mapaP = null, encuadrado = false;
 let conectado = true;
 try { conectado = localStorage.getItem('repConectado') !== 'no'; } catch { /* */ }
 
@@ -62,7 +63,7 @@ function ruta(p) {
 const cobro = (p) => (p.metodo_pago === 'efectivo' ? `Cobrar ${dinero(p.total)} en efectivo` : 'Ya pagado por transferencia');
 
 function pintarActivo() {
-  if (!activo) { $('#activo').innerHTML = ''; mapa = null; capas = {}; pararGPS(); return; }
+  if (!activo) { $('#activo').innerHTML = ''; mapaP = null; pararGPS(); return; }
   const p = activo;
   const enCamino = p.estado === 'en_camino';
   const principal = enCamino
@@ -85,7 +86,7 @@ function pintarActivo() {
         <a class="btn out" href="https://wa.me/52${esc(p.cliente_tel)}" target="_blank" rel="noopener">${ic('chat', 18)}Cliente</a>
       </div>
     </article>`;
-  mapa = null; capas = {};
+  mapaP = null; encuadrado = false;
   actualizarMapa(); pintarEta(); iniciarGPS();
 }
 
@@ -107,21 +108,18 @@ function pintarEta() {
   el.textContent = `${m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.round(m / 10) * 10 + ' m'} · ${minutos(m)} min`;
 }
 
-function actualizarMapa() {
-  if (!activo || !window.L || !$('#mapa')) return;
-  if (!mapa) {
-    mapa = L.map('mapa', { zoomControl: false });
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapa);
-  }
-  const punto = (k, ll, color, txt, tam) => {
-    if (!ll) return null;
-    const pos = [ll.lat, ll.lng];
-    if (capas[k]) capas[k].setLatLng(pos);
-    else capas[k] = L.marker(pos, { icon: pinMapa(color, txt, tam) }).addTo(mapa);
-    return pos;
-  };
-  const pts = [punto('puesto', origen(activo), '#e4126b', esc(iniciales(activo.puesto_nombre)), 34), punto('casa', destino(activo), '#14111a', ic('home', 16), 34), punto('yo', yo, '#1f6f8a', ic('bike', 18), 40)].filter(Boolean);
-  if (!mapa._encuadrado && pts.length) { if (pts.length === 1) mapa.setView(pts[0], 16); else mapa.fitBounds(pts, { padding: [36, 36], maxZoom: 17 }); mapa._encuadrado = pts.length > 1; }
+async function actualizarMapa() {
+  const el = $('#mapa');
+  if (!activo || !el) return;
+  mapaP ||= crearMapa(el);
+  const m = await mapaP;
+  if (!m) { el.classList.add('oculto'); return; }
+  const pts = [
+    m.punto('puesto', origen(activo), '#e4126b', esc(iniciales(activo.puesto_nombre)), 34),
+    m.punto('casa', destino(activo), '#14111a', ic('home', 16), 34),
+    m.punto('yo', yo, '#1f6f8a', ic('bike', 18), 40),
+  ].filter(Boolean);
+  if (!encuadrado && pts.length) { m.encuadrar(pts, { top: 36, right: 36, bottom: 36, left: 36 }); encuadrado = pts.length > 1; }
 }
 
 /* ---------- acciones ---------- */

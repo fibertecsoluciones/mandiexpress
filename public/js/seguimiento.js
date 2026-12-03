@@ -1,7 +1,8 @@
-import { $, esc, api, dinero, cant, conectar, distancia, minutos, toast, ic, iniciales, pinMapa } from './comun.js';
+import { $, esc, api, dinero, cant, conectar, distancia, minutos, toast, ic, iniciales } from './comun.js';
+import { crearMapa } from './mapa.js';
 
 const token = location.pathname.split('/').pop();
-let ped = null, ubic = null, mapa = null, capas = {}, encuadrado = false;
+let ped = null, ubic = null, mapaP = null, encuadrado = false;
 
 $('#icAtras').innerHTML = ic('back');
 
@@ -50,34 +51,28 @@ function persona() {
     <a class="btn redondo" href="/${esc(ped.puesto.slug)}" aria-label="Ver el puesto">${ic('store', 20)}</a></div>`;
 }
 
-function pintarMapa() {
-  const pts = [ped.puesto.lat != null && ped.puesto, ped.lat != null && { lat: ped.lat, lng: ped.lng }, ubic].filter(Boolean);
-  const visible = !!window.L && pts.length > 0 && ped.modo === 'domicilio' && !['entregado', 'cancelado'].includes(ped.estado);
-  $('#mapa').classList.toggle('oculto', !visible);
-  $('#sinMapa').classList.toggle('oculto', visible);
-  $('#hoja').classList.toggle('alta', !visible);
-  $('#icGrande').innerHTML = ic(ICONO_ESTADO[ped.estado] || 'bag', 72);
-  if (!visible) return;
-  if (!mapa) {
-    mapa = L.map('mapa', { zoomControl: false, attributionControl: true });
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapa);
-  }
-  const punto = (k, ll, color, txt, tam) => {
-    if (!ll || ll.lat == null) return null;
-    const pos = [ll.lat, ll.lng];
-    if (capas[k]) capas[k].setLatLng(pos);
-    else capas[k] = L.marker(pos, { icon: pinMapa(color, txt, tam) }).addTo(mapa);
-    return pos;
+async function pintarMapa() {
+  const hay = [ped.puesto.lat != null, ped.lat != null, !!ubic].some(Boolean);
+  const visible = hay && ped.modo === 'domicilio' && !['entregado', 'cancelado'].includes(ped.estado);
+  const mostrar = (si) => {
+    $('#mapa').classList.toggle('oculto', !si);
+    $('#sinMapa').classList.toggle('oculto', si);
+    $('#hoja').classList.toggle('alta', !si);
   };
+  $('#icGrande').innerHTML = ic(ICONO_ESTADO[ped.estado] || 'bag', 72);
+  if (!visible) { mostrar(false); return; }
+  mostrar(true);                                   // el contenedor debe verse antes de crear el mapa
+  mapaP ||= crearMapa($('#mapa'));
+  const m = await mapaP;
+  if (!m) { mostrar(false); return; }
   const lista = [
-    punto('puesto', ped.puesto, '#e4126b', esc(iniciales(ped.puesto.nombre)), 34),
-    punto('casa', { lat: ped.lat, lng: ped.lng }, '#14111a', 'Tú', 34),
-    punto('rep', ubic, '#1f6f8a', ic('bike', 18), 40),
+    m.punto('puesto', ped.puesto, '#e4126b', esc(iniciales(ped.puesto.nombre)), 34),
+    m.punto('casa', { lat: ped.lat, lng: ped.lng }, '#14111a', 'Tú', 34),
+    m.punto('rep', ubic, '#1f6f8a', ic('bike', 18), 40),
   ].filter(Boolean);
   if (!encuadrado || lista.length > 1) {
     // Deja espacio abajo para la hoja que tapa parte del mapa
-    if (lista.length === 1) mapa.setView(lista[0], 16);
-    else mapa.fitBounds(lista, { paddingTopLeft: [50, 80], paddingBottomRight: [50, Math.round(innerHeight * 0.12) + 50], maxZoom: 17 });
+    m.encuadrar(lista, { top: 80, left: 50, right: 50, bottom: Math.round(innerHeight * 0.12) + 50 });
     encuadrado = true;
   }
 }

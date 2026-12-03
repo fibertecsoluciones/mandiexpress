@@ -59,6 +59,18 @@ Para probar el flujo completo abre tres ventanas (una en modo incógnito por rol
 7. Cada despliegue corre `npm start`, que aplica las migraciones pendientes, crea tu administrador si no existe (con `ADMIN_TELEFONO` y `ADMIN_PIN`) y arranca el servidor. Cambiar `ADMIN_PIN` después no cambia el PIN de un admin que ya existe.
 8. **No corras `seed:demo` en producción**: crea datos de prueba.
 
+## Google Maps (opcional)
+
+Sin clave, los mapas usan OpenStreetMap (gratis). Con clave, usan Google Maps; si Google falla, la app regresa sola a OpenStreetMap.
+
+1. En Railway, servicio de la app → **Variables** → `GOOGLE_MAPS_KEY` = tu clave. **No la pongas en el código ni en GitHub.**
+2. En Google Cloud Console → **APIs y servicios → Credenciales** → tu clave:
+   - **Restricciones de aplicación:** *Sitios web*, y agrega `https://TU-DOMINIO.up.railway.app/*` (y `http://localhost:3000/*` para desarrollo).
+   - **Restricciones de API:** solo *Maps JavaScript API*.
+3. Activa la facturación del proyecto y pon una **alerta de presupuesto** (Facturación → Presupuestos y alertas).
+
+La clave de un mapa web siempre es visible en el navegador; lo que la protege son las restricciones del paso 2.
+
 ## Estructura
 
 ```

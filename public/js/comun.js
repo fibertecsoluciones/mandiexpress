@@ -139,8 +139,3 @@ export const minutos = (m) => Math.max(1, Math.round((m * 1.3) / 250));
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
-/** Marcador redondo para Leaflet (puesto, casa, repartidor). */
-export const pinMapa = (color, texto, tam = 34) => (window.L
-  ? window.L.divIcon({ className: '', html: `<div class="pin-mapa" style="width:${tam}px;height:${tam}px;background:${color}">${texto}</div>`, iconSize: [tam, tam], iconAnchor: [tam / 2, tam / 2] })
-  : null);
-
