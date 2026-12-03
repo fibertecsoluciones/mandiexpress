@@ -63,8 +63,9 @@ function mapaGoogle(el) {
       }
       lineas[k].forEach((l) => l.setPath(pts));
     },
-    /** Calcula la ruta por calles con Google Routes. Regresa { path, distancia (m), duracion (s) } o null. */
+    /** Calcula la ruta por calles con Google Routes. Regresa { path, distancia (m), duracion (s) } o { error }. */
     async ruta(origen, destino) {
+      const errores = [];
       try {
         const { Route } = await g.importLibrary('routes');
         const n = (v) => (typeof v === 'function' ? v() : Number(v));
@@ -76,6 +77,9 @@ function mapaGoogle(el) {
               travelMode, fields: ['path', 'distanceMeters', 'durationMillis'],
             });
             const r = routes?.[0];
+            console.info(`[ruta] ${travelMode}: ${routes?.length || 0} ruta(s), ${r?.path?.length || 0} puntos`);
+            if (!r) errores.push(`${travelMode}: Google no encontró ruta`);
+            else if (!(r.path?.length > 1)) errores.push(`${travelMode}: la ruta llegó sin trazo`);
             if (r?.path?.length > 1) {
               return {
                 path: r.path.map((p) => [n(p.lat), n(p.lng)]),
@@ -83,10 +87,10 @@ function mapaGoogle(el) {
                 duracion: Math.round((r.durationMillis || 0) / 1000),
               };
             }
-          } catch (e) { console.warn(`Ruta ${travelMode}:`, e.message); }
+          } catch (e) { console.warn(`Ruta ${travelMode}:`, e.message); errores.push(`${travelMode}: ${e.message}`); }
         }
-      } catch (e) { console.warn('Google Routes no disponible:', e.message); }
-      return null;
+      } catch (e) { console.warn('Google Routes no disponible:', e.message); errores.push(`Routes no disponible: ${e.message}`); }
+      return { error: errores[errores.length - 1] || 'Google no regresó ruta' };
     },
     punto(k, ll, color, html, tam = 34) {
       if (!ll || ll.lat == null) return null;
@@ -120,7 +124,7 @@ function mapaLeaflet(el) {
       }
       lineas[k].forEach((l) => l.setLatLngs(path || []));
     },
-    async ruta() { return null; },                 // sin Google no calculamos rutas por calle
+    async ruta() { return { error: 'El mapa no es de Google (OpenStreetMap): no hay ruta por calles' }; },
     punto(k, ll, color, html, tam = 34) {
       if (!ll || ll.lat == null) return null;
       const pos = { lat: Number(ll.lat), lng: Number(ll.lng) };

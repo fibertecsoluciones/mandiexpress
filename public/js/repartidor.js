@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, distancia, minutos, ic, iniciales, avanceRuta, submuestra, fmtDistancia } from './comun.js';
+import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, distancia, minutos, ic, iniciales, avanceRuta, submuestra, fmtDistancia, avanzarEnRuta } from './comun.js';
 import { crearMapa } from './mapa.js';
 
 const usuario = await requiereRol('repartidor');
@@ -18,6 +18,7 @@ function pintarConexion() {
   $('#conectado').setAttribute('aria-pressed', conectado);
   $('#onTxt').textContent = conectado ? 'Conectado' : 'Desconectado';
   $('#onSub').textContent = conectado ? 'Recibes mandaditos de tu colonia' : 'No verás mandaditos nuevos';
+  if (SIMULAR) $('#onSub').textContent += ' · MODO SIMULACIÓN';
   $('#bloqueDisp').classList.toggle('oculto', !conectado);
 }
 $('#conectado').addEventListener('click', () => {
@@ -32,21 +33,42 @@ let watchId = null, ultimoEnvio = 0, wakeLock = null, gpsTxt = '';
 async function pedirWakeLock() {
   try { if ('wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } } catch { /* no soportado */ }
 }
+// Modo simulación (para pruebas y demos): abre /repartidor?simular — el repartidor avanza solo por la ruta.
+const SIMULAR = new URLSearchParams(location.search).has('simular');
+let simTimer = null;
+
+function nuevaPosicion(lat, lng) {
+  yo = { lat, lng };
+  gpsTxt = SIMULAR ? 'Modo simulación: el repartidor avanza solo por la ruta.' : 'Compartiendo tu ubicación. Deja esta pantalla abierta.';
+  const ahora = Date.now();
+  if (ahora - ultimoEnvio > (SIMULAR ? 2000 : 5000)) { ultimoEnvio = ahora; api('/api/mandaditos/ubicacion', { method: 'POST', body: yo }).catch(() => {}); }
+  actualizarMapa(); if ($('#gps')) $('#gps').textContent = gpsTxt; pintarEta();
+}
+
 function iniciarGPS() {
+  if (SIMULAR) {
+    if (simTimer) return;
+    const arrancar = (ll) => {
+      if (!yo) yo = ll;
+      simTimer = setInterval(() => {
+        const r = activo && rutaActual?.tramo === tramoDe(activo) ? rutaActual : null;
+        const p = r ? avanzarEnRuta(r.path, yo, 12) : yo;             // ~12 m por segundo
+        nuevaPosicion(p.lat, p.lng);
+      }, 1000);
+    };
+    navigator.geolocation?.getCurrentPosition((pos) => arrancar({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      () => { const o = origen(activo) || destino(activo); if (o) arrancar({ lat: o.lat + 0.004, lng: o.lng - 0.004 }); }, { timeout: 8000 });
+    return;
+  }
   if (watchId != null || !navigator.geolocation) return;
   pedirWakeLock();
-  watchId = navigator.geolocation.watchPosition((pos) => {
-    yo = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-    gpsTxt = 'Compartiendo tu ubicación. Deja esta pantalla abierta.';
-    const ahora = Date.now();
-    if (ahora - ultimoEnvio > 5000) { ultimoEnvio = ahora; api('/api/mandaditos/ubicacion', { method: 'POST', body: yo }).catch(() => {}); }
-    actualizarMapa(); if ($('#gps')) $('#gps').textContent = gpsTxt; pintarEta();
-  }, () => {
+  watchId = navigator.geolocation.watchPosition((pos) => nuevaPosicion(pos.coords.latitude, pos.coords.longitude), () => {
     gpsTxt = 'Activa la ubicación del celular para que el cliente te vea.';
     if ($('#gps')) $('#gps').textContent = gpsTxt;
   }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
 }
 function pararGPS() {
+  if (simTimer) { clearInterval(simTimer); simTimer = null; }
   if (watchId != null) navigator.geolocation.clearWatch(watchId);
   watchId = null; yo = null;
   wakeLock?.release().catch(() => {}); wakeLock = null;
@@ -82,6 +104,7 @@ function pintarActivo() {
         <ul>${p.items.map((i) => `<li><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}</span></li>`).join('')}</ul>
         <p style="font-weight:700">${ic('money', 18).replace('class="ic"', 'class="ic" style="display:inline;vertical-align:-3px;margin-right:6px"')}${cobro(p)}</p>
         <p class="m" id="gps" style="margin-top:6px">${esc(gpsTxt)}</p>
+        <p class="m" id="rutaEstado" style="margin-top:4px;font-weight:700"></p>
       </div>
       <div class="acciones">${principal}</div>
       <div class="acciones" style="padding-top:0">
@@ -121,23 +144,36 @@ function pintarEta() {
   el.textContent = `${fmtDistancia(m)} · ${minutos(m)} min`;
 }
 
+let rutaMsg = '';
+function estadoRuta(txt) {
+  if (txt !== rutaMsg) { rutaMsg = txt; console.info('[ruta]', txt); }
+  const el = $('#rutaEstado'); if (el) el.textContent = txt ? `Ruta: ${txt}` : '';
+}
+
 /** Pide la ruta a Google si no hay una para este tramo, o si el repartidor se desvió más de 80 m. */
 async function revisarRuta(m) {
-  if (!activo || !yo || calculando) return;
+  if (!activo) return;
   const tramo = tramoDe(activo);
   const meta = tramo === 'cliente' ? destino(activo) : origen(activo);
-  if (!meta) return;
+  if (!meta) { estadoRuta(tramo === 'cliente' ? 'el cliente no compartió su ubicación' : 'este puesto no tiene ubicación (agrégala en el admin)'); return; }
+  if (!yo) { estadoRuta('esperando tu ubicación (GPS)…'); return; }
+  if (calculando) return;
   const av = rutaActual?.tramo === tramo ? avanceRuta(rutaActual.path, yo) : null;
   const ahora = Date.now();
+  if (av) estadoRuta(`lista · ${fmtDistancia(av.restante)}`);
   const necesita = av ? (av.desvio > 80 && ahora - ultimoIntento > 60000) : ahora - ultimoIntento > 20000;
   if (!necesita) return;
   calculando = true; ultimoIntento = ahora;
+  estadoRuta(av ? 'te desviaste, recalculando…' : 'calculando…');
   const pedidoId = activo.id;
-  const r = await m.ruta(yo, meta).catch(() => null);
+  let r;
+  try { r = await m.ruta(yo, meta); } catch (e) { r = { error: e.message }; }
   calculando = false;
-  if (!r || !activo || activo.id !== pedidoId || tramoDe(activo) !== tramo) return;
+  if (!activo || activo.id !== pedidoId || tramoDe(activo) !== tramo) return;
+  if (!r || r.error) { estadoRuta(`no se pudo calcular (${r?.error || 'sin respuesta'}). Reintento en 20 s`); return; }
   rutaActual = { tramo, path: submuestra(r.path), distancia: r.distancia, duracion: r.duracion };
   m.linea('ruta', rutaActual.path);
+  estadoRuta(`lista · ${fmtDistancia(r.distancia)}`);
   pintarEta();
   api(`/api/mandaditos/${pedidoId}/ruta`, { method: 'POST', body: rutaActual }).catch(() => {});
 }
