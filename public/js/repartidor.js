@@ -56,7 +56,12 @@ function iniciarGPS() {
         nuevaPosicion(p.lat, p.lng);
       }, 1000);
     };
-    navigator.geolocation?.getCurrentPosition((pos) => arrancar({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+    // Si tu ubicación real está pegada al destino (pruebas desde el mismo lugar), arranca a ~450 m para ver el recorrido
+    const lejosDe = (ll) => {
+      const meta = activo && (tramoDe(activo) === 'cliente' ? destino(activo) : origen(activo));
+      return meta && distancia(ll, meta) < 150 ? { lat: meta.lat + 0.003, lng: meta.lng - 0.003 } : ll;
+    };
+    navigator.geolocation?.getCurrentPosition((pos) => arrancar(lejosDe({ lat: pos.coords.latitude, lng: pos.coords.longitude })),
       () => { const o = origen(activo) || destino(activo); if (o) arrancar({ lat: o.lat + 0.004, lng: o.lng - 0.004 }); }, { timeout: 8000 });
     return;
   }
@@ -157,6 +162,11 @@ async function revisarRuta(m) {
   const meta = tramo === 'cliente' ? destino(activo) : origen(activo);
   if (!meta) { estadoRuta(tramo === 'cliente' ? 'el cliente no compartió su ubicación' : 'este puesto no tiene ubicación (agrégala en el admin)'); return; }
   if (!yo) { estadoRuta('esperando tu ubicación (GPS)…'); return; }
+  if (distancia(yo, meta) < 40) {               // ya llegó: no hay nada que trazar (y no gastamos una consulta)
+    estadoRuta(tramo === 'cliente' ? 'llegaste con el cliente' : 'ya estás en el puesto');
+    m.linea('ruta', []);
+    return;
+  }
   if (calculando) return;
   const av = rutaActual?.tramo === tramo ? avanceRuta(rutaActual.path, yo) : null;
   const ahora = Date.now();

@@ -79,7 +79,7 @@ function mapaGoogle(el) {
             const r = routes?.[0];
             console.info(`[ruta] ${travelMode}: ${routes?.length || 0} ruta(s), ${r?.path?.length || 0} puntos`);
             if (!r) errores.push(`${travelMode}: Google no encontró ruta`);
-            else if (!(r.path?.length > 1)) errores.push(`${travelMode}: la ruta llegó sin trazo`);
+            else if (!(r.path?.length > 1)) errores.push(`${travelMode}: origen y destino están en el mismo lugar`);
             if (r?.path?.length > 1) {
               return {
                 path: r.path.map((p) => [n(p.lat), n(p.lng)]),
