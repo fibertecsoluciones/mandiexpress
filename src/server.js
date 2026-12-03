@@ -35,7 +35,7 @@ app.use(helmet({
       'style-src': ["'self'", "'unsafe-inline'", 'https://unpkg.com', 'https://fonts.googleapis.com'],
       'font-src': ["'self'", 'https://fonts.gstatic.com'],
       'img-src': ["'self'", 'data:', 'blob:', 'https://*.tile.openstreetmap.org', 'https://*.googleapis.com', 'https://*.gstatic.com', '*.google.com', '*.googleusercontent.com'],
-      'connect-src': ["'self'", 'ws:', 'wss:', 'https://*.googleapis.com', '*.google.com', 'https://*.gstatic.com', 'data:', 'blob:'],
+      'connect-src': ["'self'", 'ws:', 'wss:', 'https://unpkg.com', 'https://*.googleapis.com', '*.google.com', 'https://*.gstatic.com', 'data:', 'blob:'],
       'frame-src': ['*.google.com'],
       'worker-src': ["'self'", 'blob:'],
       'upgrade-insecure-requests': prod ? [] : null,
