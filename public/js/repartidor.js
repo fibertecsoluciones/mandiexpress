@@ -18,7 +18,10 @@ function pintarConexion() {
   $('#conectado').setAttribute('aria-pressed', conectado);
   $('#onTxt').textContent = conectado ? 'Conectado' : 'Desconectado';
   $('#onSub').textContent = conectado ? 'Recibes mandaditos de tu colonia' : 'No verás mandaditos nuevos';
-  if (SIMULAR) $('#onSub').textContent += ' · MODO SIMULACIÓN';
+  if (SIMULAR && !$('#avisoSim')) {
+    $('.ops-head').insertAdjacentHTML('beforeend', '<div id="avisoSim" style="margin-top:12px;background:#e5484d;color:#fff;border-radius:14px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:700"><span>MODO SIMULACIÓN: tu ubicación no es real</span><button class="sm" id="salirSim" style="background:#fff;color:#b42318">Salir</button></div>');
+    $('#salirSim').addEventListener('click', () => { salirSimulacion(); toast('Simulación apagada'); if (activo) { pararGPS(); iniciarGPS(); } });
+  }
   $('#bloqueDisp').classList.toggle('oculto', !conectado);
 }
 $('#conectado').addEventListener('click', () => {
@@ -33,8 +36,19 @@ let watchId = null, ultimoEnvio = 0, wakeLock = null, gpsTxt = '';
 async function pedirWakeLock() {
   try { if ('wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } } catch { /* no soportado */ }
 }
-// Modo simulación (para pruebas y demos): abre /repartidor?simular — el repartidor avanza solo por la ruta.
-const SIMULAR = new URLSearchParams(location.search).has('simular');
+// Modo simulación (para pruebas y demos): /repartidor?simular — el repartidor avanza solo por la ruta.
+// Solo funciona si el servidor lo permite (PERMITIR_SIMULACION=true en Railway) y se apaga al entregar.
+const pideSimular = new URLSearchParams(location.search).has('simular');
+const cfg = await api('/api/config').catch(() => ({}));
+let SIMULAR = pideSimular && cfg.simulacion === true;
+if (pideSimular && !SIMULAR) history.replaceState(null, '', '/repartidor');   // no permitido: se ignora
+function salirSimulacion() {
+  SIMULAR = false;
+  if (simTimer) { clearInterval(simTimer); simTimer = null; }
+  history.replaceState(null, '', '/repartidor');
+  $('#avisoSim')?.remove();
+  pintarConexion();
+}
 let simTimer = null;
 
 function nuevaPosicion(lat, lng) {
@@ -221,7 +235,11 @@ document.addEventListener('click', async (e) => {
   t.disabled = true;
   try {
     if (t.dataset.tomar) { await api(`/api/mandaditos/${t.dataset.tomar}/tomar`, { method: 'POST' }); toast('Mandadito tomado. Ve al puesto.'); }
-    else { await api(`/api/mandaditos/${activo.id}/${t.dataset.acc}`, { method: 'POST' }); toast(t.dataset.acc === 'entregado' ? '¡Entregado! Buen trabajo' : 'Vas en camino'); }
+    else {
+      await api(`/api/mandaditos/${activo.id}/${t.dataset.acc}`, { method: 'POST' });
+      toast(t.dataset.acc === 'entregado' ? '¡Entregado! Buen trabajo' : 'Vas en camino');
+      if (t.dataset.acc === 'entregado' && SIMULAR) salirSimulacion();     // la simulación dura un solo mandadito
+    }
     await cargar(); scrollTo(0, 0);
   } catch (err) { toast(err.message); await cargar(); }
 });

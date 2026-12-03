@@ -11,7 +11,11 @@ const r = Router();
  *  protégela con restricciones de dominio en Google Cloud, no escondiéndola. */
 r.get('/config', (req, res) => {
   res.set('Cache-Control', 'public, max-age=300');
-  res.json({ mapsKey: process.env.GOOGLE_MAPS_KEY || null });
+  res.json({
+    mapsKey: process.env.GOOGLE_MAPS_KEY || null,
+    // Modo simulación del repartidor: solo si lo activas en Railway (PERMITIR_SIMULACION=true). Apágalo en producción.
+    simulacion: process.env.PERMITIR_SIMULACION === 'true',
+  });
 });
 
 /** ¿Qué hay hoy? Puestos activos (abiertos primero) con sus productos disponibles. */
