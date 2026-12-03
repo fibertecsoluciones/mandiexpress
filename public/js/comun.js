@@ -11,7 +11,8 @@ const ICONOS = {
   plus: 'M12 5v14M5 12h14',
   minus: 'M5 12h14',
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zm0-13v5l3 2',
-  bike: 'M5.5 19a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zm13 0a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM5.5 15.5 9 8h4l5.5 7.5M8 8h3m2 0 1.5-3H17',
+  // Moto de reparto con caja (se usa en todo lo de entregas)
+  moto: 'M5.5 20a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6zm13 0a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6zM8.3 17.2h5.2l3-5.2h-5.5l-2 2.6M16.5 12l-1-4.5h2.5M2.5 7.5h6v4.5h-6z',
   store: 'M4 9l1.5-5h13L20 9M4 9v11h16V9M4 9c0 1.7 1.3 3 3 3s3-1.3 3-3m0 0c0 1.7 1 3 2 3s2-1.3 2-3m0 0c0 1.7 1.3 3 3 3s3-1.3 3-3M10 20v-5h4v5',
   receipt: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3',
   phone: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z',
@@ -33,7 +34,8 @@ const ICONOS = {
   money: 'M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 9v.01M18 15v.01',
   bell: 'M6 9a6 6 0 1 1 12 0c0 6 2 8 2 8H4s2-2 2-8m4 11a2 2 0 0 0 4 0',
 };
-export const ic = (n, s = 22) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONOS[n] || ''}"/></svg>`;
+const ALIAS = { bike: 'moto' };              // nombres viejos que apuntan al ícono nuevo
+export const ic = (n, s = 22) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONOS[ALIAS[n] || n] || ''}"/></svg>`;
 
 export const CATEGORIAS = [
   ['', 'Todo', 'grid'], ['comida', 'Comida', 'food'], ['verdura', 'Frutas y verduras', 'leaf'],
