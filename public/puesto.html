@@ -2,64 +2,80 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#b5135f">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#e4126b">
 <title>Mandi Express</title>
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/img/icono.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
-<header class="top"><a class="marca" href="/">← Mandi Express</a></header>
-<main class="wrap">
-  <section id="vTienda">
-    <div class="hero" id="hero"><h1>Cargando…</h1></div>
-    <div class="card" id="productos"></div>
-    <div class="carrito oculto" id="barra"><button class="pri blk" id="verPedido"></button></div>
+<div class="app">
+  <!-- Menú del puesto -->
+  <section id="vTienda" style="padding-bottom:110px">
+    <div class="tienda-head">
+      <a class="btn redondo flotante izq" href="/" aria-label="Regresar" id="icAtras"></a>
+      <div class="portada" id="portada"></div>
+    </div>
+    <div class="info-tienda" id="info"><h1>Cargando…</h1></div>
+    <div class="prods" id="productos"></div>
+    <div class="carrito oculto" id="barra"><button class="pri" id="verPedido"></button></div>
   </section>
 
+  <!-- Checkout -->
   <section id="vPedido" class="oculto">
-    <button class="peligro" id="regresar">← Seguir agregando</button>
-    <h2 style="margin-top:12px">Tu pedido</h2>
-    <div class="card" id="lineas"></div>
-    <form id="form" class="card" novalidate>
-      <label for="nombre">Tu nombre</label>
-      <input id="nombre" autocomplete="name" required maxlength="60">
-      <label for="telefono">Tu WhatsApp (10 dígitos)</label>
-      <input id="telefono" type="tel" inputmode="tel" autocomplete="tel" required maxlength="16">
+    <header class="appbar"><button class="redondo" id="regresar" aria-label="Seguir agregando"></button><h1>Tu pedido</h1></header>
+    <form id="form" novalidate>
+      <div class="panel"><h2 id="nomTienda"></h2><div id="lineas"></div></div>
 
-      <label>¿Cómo lo quieres?</label>
-      <div id="modos"></div>
-
-      <div id="dirBox">
-        <label for="direccion">Dirección de entrega</label>
-        <input id="direccion" autocomplete="street-address" maxlength="160" placeholder="Calle y número">
-        <label for="referencia">Referencia</label>
-        <input id="referencia" maxlength="160" placeholder="Portón verde, junto a la tienda">
-        <button type="button" class="blk" id="ubicarme">Usar mi ubicación para el repartidor</button>
-        <p class="m" id="ubicTxt"></p>
+      <div class="panel">
+        <h2>¿Cómo lo quieres?</h2>
+        <div class="seg" id="modos"></div>
+        <div id="dirBox">
+          <label for="direccion">Dirección de entrega</label>
+          <input id="direccion" autocomplete="street-address" maxlength="160" placeholder="Calle y número">
+          <label for="referencia">Referencia</label>
+          <input id="referencia" maxlength="160" placeholder="Portón verde, junto a la tienda">
+          <button type="button" class="out blk" id="ubicarme" style="margin-top:12px"></button>
+          <p class="m" id="ubicTxt" style="margin-top:8px"></p>
+        </div>
       </div>
 
-      <label>Pago</label>
-      <div id="pagos"></div>
-      <label for="notas">Notas (opcional)</label>
-      <textarea id="notas" maxlength="300" placeholder="Sin cebolla, cambio de $200…"></textarea>
+      <div class="panel">
+        <h2>Tus datos</h2>
+        <label for="nombre">Nombre</label>
+        <input id="nombre" autocomplete="name" required maxlength="60" placeholder="¿A nombre de quién?">
+        <label for="telefono">WhatsApp</label>
+        <input id="telefono" type="tel" inputmode="tel" autocomplete="tel" required maxlength="16" placeholder="10 dígitos">
+      </div>
 
-      <div class="tot b"><span>Total</span><span id="total"></span></div>
-      <p class="err" id="err"></p>
-      <button class="pri blk" id="enviar" type="submit">Hacer pedido</button>
+      <div class="panel">
+        <h2>Pago</h2>
+        <div class="seg" id="pagos"></div>
+        <label for="notas">Notas para el vendedor</label>
+        <textarea id="notas" maxlength="300" placeholder="Sin cebolla, cambio de $200…"></textarea>
+      </div>
+
+      <div class="pie">
+        <p class="err" id="err" style="margin:0 0 12px"></p>
+        <button class="pri blk" id="enviar" type="submit" style="justify-content:space-between;min-height:60px;border-radius:18px"><span>Hacer pedido</span><span id="total"></span></button>
+      </div>
     </form>
   </section>
 
+  <!-- Confirmación -->
   <section id="vListo" class="oculto">
-    <div class="card">
-      <h2>¡Pedido #<span id="folio"></span> enviado!</h2>
-      <p>Último paso: avísale al vendedor por WhatsApp. El mensaje ya va escrito.</p>
-      <a class="btn ok blk" id="wa" target="_blank" rel="noopener">Enviar por WhatsApp</a>
-      <a class="btn blk" id="seg">Ver cómo va mi pedido</a>
+    <div class="exito">
+      <div class="circulo" id="icOk"></div>
+      <h1>¡Pedido #<span id="folio"></span> enviado!</h1>
+      <p class="m" style="margin:8px auto 24px;max-width:320px">Último paso: avísale al vendedor por WhatsApp. El mensaje ya va escrito.</p>
+      <a class="btn ok blk" id="wa" target="_blank" rel="noopener"></a>
+      <a class="btn out blk" id="seg" style="margin-top:10px">Seguir mi pedido</a>
     </div>
   </section>
-</main>
+</div>
 <script type="module" src="/js/puesto.js"></script>
 </body>
 </html>

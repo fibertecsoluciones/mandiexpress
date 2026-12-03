@@ -75,7 +75,7 @@ r.post('/puestos', ah(async (req, res) => {
   if (!v.rowCount) throw new HttpError(400, 'El usuario elegido no es vendedor');
   const slug = slugify(d.slug || d.nombre);
   if (!slug) throw new HttpError(400, 'El nombre necesita letras o números');
-  if (['api', 'p', 'login', 'vendedor', 'repartidor', 'admin', 'css', 'js', 'img', 'socket.io'].includes(slug)) {
+  if (['api', 'p', 'login', 'vendedor', 'repartidor', 'admin', 'pedidos', 'salud', 'css', 'js', 'img', 'socket.io', 'manifest', 'sw'].includes(slug)) {
     throw new HttpError(400, 'Ese link está reservado, elige otro');
   }
   const ya = await query('SELECT 1 FROM puestos WHERE slug = $1', [slug]);

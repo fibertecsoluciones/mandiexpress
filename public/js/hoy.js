@@ -1,39 +1,63 @@
-import { $, esc, api, dinero, conectar, iniciales } from './comun.js';
+import { $, esc, api, dinero, conectar, iniciales, ic, CATEGORIAS, navCliente } from './comun.js';
 
-const CATS = [['', 'Todo'], ['comida', 'Comida'], ['verdura', 'Verdura y fruta'], ['pan', 'Pan'], ['productos', 'Productos'], ['servicios', 'Servicios']];
-let cat = '';
+let cat = '', puestos = [], q = '';
+const ENVIO_TXT = (p) => (p.lleva_domicilio ? 'Envío a domicilio' : 'Solo para recoger');
 
-function chips() {
-  $('#chips').innerHTML = CATS.map(([k, l]) => `<button data-cat="${k}" aria-pressed="${cat === k}">${l}</button>`).join('');
+$('#nav').innerHTML = navCliente('inicio');
+$('#icBuscar').innerHTML = ic('search');
+$('#icBici').innerHTML = ic('bike', 30);
+$('#loc').innerHTML = `${ic('pin', 18)}<span>Tu colonia</span>`;
+
+function pintarCats() {
+  $('#cats').innerHTML = CATEGORIAS.map(([k, l, i]) => `<button class="cat" data-cat="${k}" aria-pressed="${cat === k}"><span class="bola">${ic(i, 26)}</span>${l}</button>`).join('');
+}
+
+function coincide(p) {
+  if (!q) return true;
+  const t = q.toLowerCase();
+  return p.nombre.toLowerCase().includes(t) || p.productos.some((x) => x.nombre.toLowerCase().includes(t));
+}
+
+function pintar() {
+  const lista = puestos.filter(coincide);
+  const abiertos = lista.filter((p) => p.abierto_hoy).length;
+  $('#tituloLista').textContent = q ? 'Resultados' : 'Abiertos ahora';
+  $('#conteo').textContent = `${abiertos} abierto${abiertos === 1 ? '' : 's'}`;
+  $('#banner').classList.toggle('oculto', !!q);
+  $('#tiendas').innerHTML = lista.map((p) => {
+    const desde = p.productos.length ? Math.min(...p.productos.map((x) => x.precio)) : null;
+    return `<a class="tienda ${p.abierto_hoy ? '' : 'cerrada'}" href="/${esc(p.slug)}">
+      <div class="portada" style="background-color:${esc(p.color)}">
+        <span class="badge chip ${p.abierto_hoy ? 'ok' : 'no'}">${p.abierto_hoy ? 'Abierto' : 'Cerrado hoy'}</span>
+        <span class="ini" style="color:${esc(p.color)}">${esc(iniciales(p.nombre))}</span>
+      </div>
+      <div class="cuerpo">
+        <h3>${esc(p.nombre)}</h3>
+        <p class="m" style="margin-top:2px">${esc(p.productos.slice(0, 3).map((x) => x.nombre).join(' · ') || 'Sin productos por ahora')}</p>
+        <div class="meta">
+          ${p.horario ? `<span>${ic('clock', 16)}${esc(p.horario)}</span>` : ''}
+          <span>${ic(p.lleva_domicilio ? 'bike' : 'store', 16)}${ENVIO_TXT(p)}</span>
+          ${desde != null ? `<span>${ic('money', 16)}Desde ${dinero(desde)}</span>` : ''}
+        </div>
+      </div></a>`;
+  }).join('') || `<div class="vacio">${ic('search', 40)}<p>${q ? `No encontramos "${esc(q)}"` : 'Aún no hay puestos en esta categoría'}</p></div>`;
 }
 
 async function cargar() {
   try {
-    const { puestos } = await api('/api/hoy' + (cat ? `?categoria=${cat}` : ''));
-    const abiertos = puestos.filter((p) => p.abierto_hoy).length;
-    $('#resumen').textContent = `${abiertos} puesto${abiertos === 1 ? '' : 's'} abierto${abiertos === 1 ? '' : 's'} ahora`;
-    $('#lista').innerHTML = puestos.map((p) => {
-      const desde = p.productos.length ? Math.min(...p.productos.map((x) => x.precio)) : null;
-      return `<a class="card puesto ${p.abierto_hoy ? '' : 'cerrado'}" href="/${esc(p.slug)}">
-        <span class="av" style="background:${esc(p.color)}">${esc(iniciales(p.nombre))}</span>
-        <span style="flex:1">
-          <b>${esc(p.nombre)}</b><br>
-          <span class="m">${esc(p.productos.slice(0, 3).map((x) => x.nombre).join(', ') || 'Sin productos por ahora')}</span><br>
-          ${p.abierto_hoy ? '<span class="pill g">Abierto</span>' : '<span class="pill r">Cerrado hoy</span>'}
-          <span class="m">${esc(p.horario || '')}${p.lleva_domicilio ? ' · lleva a domicilio' : ''}${desde != null ? ` · desde ${dinero(desde)}` : ''}</span>
-        </span></a>`;
-    }).join('') || '<p class="vacio">No hay puestos en esta categoría todavía.</p>';
+    ({ puestos } = await api('/api/hoy' + (cat ? `?categoria=${cat}` : '')));
+    pintar();
   } catch (e) {
-    $('#lista').innerHTML = `<p class="err">${esc(e.message)}</p>`;
+    $('#tiendas').innerHTML = `<p class="err">${esc(e.message)}</p>`;
   }
 }
 
-$('#chips').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-cat]');
-  if (!b) return;
-  cat = b.dataset.cat; chips(); cargar();
+$('#cats').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-cat]'); if (!b) return;
+  cat = b.dataset.cat; pintarCats(); cargar();
 });
+$('#q').addEventListener('input', (e) => { q = e.target.value.trim(); pintar(); });
 
-chips();
+pintarCats();
 cargar();
 conectar({ tipo: 'hoy' }, { 'puesto:cambio': cargar });

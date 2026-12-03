@@ -1,33 +1,35 @@
-import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, ESTADOS } from './comun.js';
+import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, ESTADOS, ic } from './comun.js';
 
 let puesto, productos = [], pedidos = [], editando = null, domicilio = true;
 
 const usuario = await requiereRol('vendedor');
+$('#salir').innerHTML = ic('logout', 20);
 $('#salir').addEventListener('click', salir);
+$('#icPed').innerHTML = ic('receipt', 24);
+$('#icMenu').innerHTML = ic('menu', 24);
+$('#icAj').innerHTML = ic('store', 24);
 
-/* ---------- pestañas ---------- */
-document.querySelector('.tabs').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-tab]');
-  if (!b) return;
+/* ---------- pestañas (barra inferior) ---------- */
+document.querySelector('.nav').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-tab]'); if (!b) return;
   for (const t of document.querySelectorAll('[data-tab]')) t.setAttribute('aria-selected', t === b);
   $('#tPedidos').classList.toggle('oculto', b.dataset.tab !== 'pedidos');
   $('#tProductos').classList.toggle('oculto', b.dataset.tab !== 'productos');
   $('#tAjustes').classList.toggle('oculto', b.dataset.tab !== 'ajustes');
+  scrollTo(0, 0);
 });
 
 /* ---------- puesto ---------- */
+const miLink = () => `${location.origin}/${puesto.slug}`;
 function pintarPuesto() {
   $('#nombre').textContent = puesto.nombre;
   $('#link').textContent = `${location.host}/${puesto.slug}`;
-  $('#abierto').className = `tg ${puesto.abierto_hoy ? 'on' : 'off'}`;
-  $('#abierto').textContent = puesto.abierto_hoy ? 'Abierto' : 'Cerrado';
+  $('#abierto').setAttribute('aria-pressed', puesto.abierto_hoy);
+  $('#estadoTxt').textContent = puesto.abierto_hoy ? 'Recibiendo pedidos' : 'Cerrado por hoy';
   $('#horario').value = puesto.horario || '';
   domicilio = puesto.lleva_domicilio;
-  pintarDomicilio();
-}
-function pintarDomicilio() {
-  $('#domicilio').className = `tg ${domicilio ? 'on' : 'off'}`;
-  $('#domicilio').textContent = domicilio ? 'Sí' : 'No';
+  $('#domicilio').setAttribute('aria-pressed', domicilio);
+  $('#copiarLink').innerHTML = `${ic('copy', 20)}${esc(location.host)}/${esc(puesto.slug)}`;
 }
 
 $('#abierto').addEventListener('click', async () => {
@@ -37,25 +39,29 @@ $('#abierto').addEventListener('click', async () => {
     toast(puesto.abierto_hoy ? 'Ya apareces como abierto' : 'Ya no recibes pedidos hoy');
   } catch (e) { toast(e.message); }
 });
-$('#domicilio').addEventListener('click', () => { domicilio = !domicilio; pintarDomicilio(); });
+$('#domicilio').addEventListener('click', () => { domicilio = !domicilio; $('#domicilio').setAttribute('aria-pressed', domicilio); });
 $('#ajustes').addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
     ({ puesto } = await api('/api/mi-puesto', { method: 'PATCH', body: { horario: $('#horario').value.trim(), lleva_domicilio: domicilio } }));
-    pintarPuesto(); toast('Guardado');
+    pintarPuesto(); toast('Cambios guardados');
   } catch (err) { toast(err.message); }
+});
+$('#copiarLink').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(miLink()); toast('Link copiado'); } catch { toast(miLink()); }
 });
 
 /* ---------- productos ---------- */
 function pintarProductos() {
   $('#productos').innerHTML = productos.map((p) => editando === p.id
-    ? `<div class="sw"><div style="flex:1"><b>${esc(p.nombre)}</b>
-         <div class="fila" style="margin-top:6px"><input type="number" inputmode="decimal" min="0" step="0.5" value="${p.precio}" id="precio-${p.id}" aria-label="Precio de ${esc(p.nombre)}">
+    ? `<div class="item" style="display:block"><b>${esc(p.nombre)}</b>
+         <div class="fila" style="margin-top:10px"><input type="number" inputmode="decimal" min="0" step="0.5" value="${p.precio}" id="precio-${p.id}" aria-label="Precio de ${esc(p.nombre)}">
          <button class="pri" data-guardar="${p.id}">Guardar</button></div>
-         <div class="fila" style="margin-top:6px"><button class="peligro" data-quitar="${p.id}">Quitar producto</button><button data-cancelar>Cancelar</button></div></div></div>`
-    : `<div class="sw"><button class="peligro" style="border:0;padding:0;text-align:left;flex:1;justify-content:flex-start" data-editar="${p.id}"><span><b>${esc(p.nombre)}</b><br><span class="m">${dinero(p.precio)}${p.unidad !== 'pieza' ? ' / ' + esc(p.unidad) : ''} · toca para editar</span></span></button>
-       <button class="tg ${p.disponible ? 'on' : 'off'}" data-hay="${p.id}">${p.disponible ? 'Hay' : 'Se acabó'}</button></div>`).join('')
-    || '<p class="vacio">Aún no tienes productos. Agrega el primero abajo.</p>';
+         <div class="fila" style="margin-top:8px"><button class="ghost" data-quitar="${p.id}">Quitar del menú</button><button class="out" data-cancelar>Cancelar</button></div></div>`
+    : `<div class="item"><button class="txt" style="background:none;min-height:0;padding:0;display:block;text-align:left" data-editar="${p.id}">
+         <b>${esc(p.nombre)}</b><br><span class="m">${dinero(p.precio)}${p.unidad !== 'pieza' ? ' / ' + esc(p.unidad) : ''} · editar</span></button>
+       <button class="toggle-hay ${p.disponible ? 'on' : 'off'}" data-hay="${p.id}">${p.disponible ? 'Hay' : 'Se acabó'}</button></div>`).join('')
+    || `<div class="vacio">${ic('menu', 40)}<p>Aún no tienes productos. Agrega el primero abajo.</p></div>`;
 }
 
 async function cambiarProducto(id, body, msg) {
@@ -85,31 +91,44 @@ $('#nuevo').addEventListener('submit', async (e) => {
 });
 
 /* ---------- pedidos ---------- */
+const CHIP = { enviado: 'warn', aceptado: 'info', listo: 'ok', en_camino: 'brand', entregado: 'ok', cancelado: 'no' };
 const ACCIONES = {
-  enviado: (p) => `<div class="fila"><button class="ok" data-acc="aceptar" data-id="${p.id}">Aceptar</button><button class="peligro" data-acc="cancelar" data-id="${p.id}">Rechazar</button></div>`,
-  aceptado: (p) => `<button class="pri blk" data-acc="listo" data-id="${p.id}">Marcar listo</button>`,
+  enviado: (p) => `<button class="out" data-acc="cancelar" data-id="${p.id}">Rechazar</button><button class="ok" data-acc="aceptar" data-id="${p.id}">Aceptar</button>`,
+  aceptado: (p) => `<button class="pri" data-acc="listo" data-id="${p.id}">Marcar listo</button>`,
   listo: (p) => (p.modo === 'recoger'
-    ? `<button class="ok blk" data-acc="entregado" data-id="${p.id}">Ya lo recogió</button>`
-    : `<p class="m">${p.repartidor_nombre ? esc(p.repartidor_nombre) + ' viene por él' : 'Esperando repartidor…'}</p>`),
-  en_camino: (p) => `<p class="m">En camino con ${esc(p.repartidor_nombre || 'el repartidor')}</p>`,
+    ? `<button class="ok" data-acc="entregado" data-id="${p.id}">Ya lo recogió</button>`
+    : `<p class="m" style="display:flex;gap:8px;align-items:center">${ic('bike', 18)}${p.repartidor_nombre ? esc(p.repartidor_nombre) + ' viene por él' : 'Buscando repartidor…'}</p>`),
+  en_camino: (p) => `<p class="m" style="display:flex;gap:8px;align-items:center">${ic('bike', 18)}En camino con ${esc(p.repartidor_nombre || 'el repartidor')}</p>`,
 };
+
+function tarjeta(p) {
+  const hora = new Date(p.creado).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' });
+  const acc = (ACCIONES[p.estado] || (() => ''))(p);
+  return `<article class="orden ${p.estado === 'enviado' ? 'nueva' : ''}">
+    <div class="top"><b>#${p.id} · ${esc(p.cliente_nombre)}</b><span class="chip ${CHIP[p.estado]}">${ESTADOS[p.estado]}</span></div>
+    <div class="cuerpo">
+      <div class="datos">
+        <span>${ic(p.modo === 'domicilio' ? 'bike' : 'store', 16)}${p.modo === 'domicilio' ? 'A domicilio · ' + esc(p.direccion_entrega || '') : 'Pasa a recoger'}</span>
+        <span>${ic('clock', 16)}${hora} · ${esc(p.metodo_pago)}</span>
+      </div>
+      <ul>${p.items.map((i) => `<li><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}</span><span>${dinero(i.importe)}</span></li>`).join('')}</ul>
+      ${p.notas ? `<p class="m" style="background:var(--warn-soft);color:#7a3d00;padding:8px 10px;border-radius:10px">Nota: ${esc(p.notas)}</p>` : ''}
+      <div class="linea total" style="font-size:1.05rem"><span>Total</span><span>${dinero(p.subtotal)}</span></div>
+    </div>
+    <div class="acciones">${acc}<a class="btn out redondo" style="flex:none" href="https://wa.me/52${esc(p.cliente_tel)}" target="_blank" rel="noopener" aria-label="WhatsApp del cliente">${ic('chat', 20)}</a></div>
+  </article>`;
+}
 
 function pintarPedidos() {
   const activos = pedidos.filter((p) => !['entregado', 'cancelado'].includes(p.estado));
   const hechos = pedidos.filter((p) => ['entregado', 'cancelado'].includes(p.estado));
   const nuevos = pedidos.filter((p) => p.estado === 'enviado').length;
-  $('#nNuevos').innerHTML = nuevos ? `<span class="pill y">${nuevos}</span>` : '';
+  $('#nNuevos').innerHTML = nuevos ? `<span class="num">${nuevos}</span>` : '';
   $('#kActivos').textContent = activos.length;
   $('#kVendido').textContent = dinero(hechos.filter((p) => p.estado === 'entregado').reduce((s, p) => s + p.subtotal, 0));
-  const tarjeta = (p) => `<article class="card ped ${p.estado === 'enviado' ? 'nuevo' : ''}">
-    <div class="tot"><b>#${p.id} · ${esc(p.cliente_nombre)}</b><span class="pill ${p.estado === 'enviado' ? 'y' : p.estado === 'cancelado' ? 'r' : 'g'}">${ESTADOS[p.estado]}</span></div>
-    <div class="m">${p.modo === 'domicilio' ? 'Mandadito · ' + esc(p.direccion_entrega || '') : 'Pasa a recoger'} · <a href="https://wa.me/52${esc(p.cliente_tel)}" target="_blank" rel="noopener">WhatsApp ${esc(p.cliente_tel)}</a></div>
-    <ul>${p.items.map((i) => `<li><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}</span><span>${dinero(i.importe)}</span></li>`).join('')}</ul>
-    ${p.notas ? `<p class="m">Nota: ${esc(p.notas)}</p>` : ''}
-    <div class="tot"><span>Total ${dinero(p.subtotal)} · ${esc(p.metodo_pago)}</span><span class="m">${new Date(p.creado).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' })}</span></div>
-    ${(ACCIONES[p.estado] || (() => ''))(p)}</article>`;
-  $('#pedidos').innerHTML = (activos.map(tarjeta).join('') || '<p class="vacio">Sin pedidos activos. Comparte tu link en los grupos.</p>')
-    + (hechos.length ? `<h3 style="margin-top:20px">Terminados hoy</h3>${hechos.map(tarjeta).join('')}` : '');
+  $('#pedidos').innerHTML = (activos.map(tarjeta).join('')
+    || `<div class="vacio">${ic('receipt', 44)}<p><b>Sin pedidos por ahora</b></p><p class="m" style="margin-top:4px">${puesto.abierto_hoy ? 'Comparte tu link en los grupos para recibir pedidos.' : 'Activa "Recibiendo pedidos" arriba.'}</p></div>`)
+    + (hechos.length ? `<div class="sec"><h2>Terminados hoy</h2><span class="m">${hechos.length}</span></div>${hechos.map(tarjeta).join('')}` : '');
 }
 
 $('#pedidos').addEventListener('click', async (e) => {
@@ -123,7 +142,7 @@ async function cargarPedidos() {
   const antes = new Set(pedidos.map((p) => p.id));
   ({ pedidos } = await api('/api/mi-puesto/pedidos'));
   const llegaron = pedidos.filter((p) => p.estado === 'enviado' && !antes.has(p.id));
-  if (antes.size && llegaron.length) { beep(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); toast(`Pedido nuevo #${llegaron[0].id}`); }
+  if (antes.size && llegaron.length) { beep(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); toast(`¡Pedido nuevo #${llegaron[0].id}!`); }
   pintarPedidos();
 }
 
@@ -134,5 +153,5 @@ try {
   conectar({ tipo: 'puesto' }, { 'pedido:nuevo': cargarPedidos, 'pedido:estado': cargarPedidos });
   setInterval(cargarPedidos, 60000);
 } catch (e) {
-  $('main').innerHTML = `<p class="err">${esc(e.message)}</p><p class="m">Sesión de ${esc(usuario.nombre)}.</p>`;
+  $('#tPedidos').innerHTML = `<div class="panel"><p class="err" style="margin:0">${esc(e.message)}</p><p class="m" style="margin-top:10px">Sesión de ${esc(usuario.nombre)}.</p></div>`;
 }

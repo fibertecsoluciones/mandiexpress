@@ -31,7 +31,8 @@ app.use(helmet({
     directives: {
       'default-src': ["'self'"],
       'script-src': ["'self'", 'https://unpkg.com'],
-      'style-src': ["'self'", "'unsafe-inline'", 'https://unpkg.com'],
+      'style-src': ["'self'", "'unsafe-inline'", 'https://unpkg.com', 'https://fonts.googleapis.com'],
+      'font-src': ["'self'", 'https://fonts.gstatic.com'],
       'img-src': ["'self'", 'data:', 'https://*.tile.openstreetmap.org'],
       'connect-src': ["'self'", 'ws:', 'wss:'],
       'upgrade-insecure-requests': prod ? [] : null,

@@ -11,7 +11,7 @@ async function usuario(rol, nombre, telefono, pin) {
   const hash = await bcrypt.hash(String(pin), 10);
   const { rows } = await pool.query(
     `INSERT INTO usuarios (rol, nombre, telefono, pin_hash) VALUES ($1,$2,$3,$4)
-     ON CONFLICT (telefono) DO UPDATE SET nombre = EXCLUDED.nombre RETURNING id`,
+     ON CONFLICT (telefono) DO UPDATE SET nombre = EXCLUDED.nombre, pin_hash = EXCLUDED.pin_hash, activo = true RETURNING id`,
     [rol, nombre, tel, hash],
   );
   console.log(demo ? `${rol}: ${nombre} · tel ${tel} · PIN ${pin}` : `${rol} listo: ${nombre} · tel ${tel}`);

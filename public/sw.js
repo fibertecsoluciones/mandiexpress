@@ -1,7 +1,7 @@
 // Service worker mínimo: guarda la "cáscara" de la app para que abra rápido con mala señal.
 // La API y los datos siempre se piden a la red (nunca se sirven viejos).
-const CACHE = 'mandi-v1';
-const BASE = ['/', '/css/app.css', '/js/comun.js', '/js/hoy.js', '/img/icono.svg', '/manifest.json'];
+const CACHE = 'mandi-v2';
+const BASE = ['/', '/pedidos', '/css/app.css', '/js/comun.js', '/js/hoy.js', '/js/mispedidos.js', '/img/icono.svg', '/manifest.json'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(BASE)).then(() => self.skipWaiting()));

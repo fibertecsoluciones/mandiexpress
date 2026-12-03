@@ -2,24 +2,30 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#b5135f">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#e4126b">
 <title>Mi pedido · Mandi Express</title>
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/img/icono.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
-<header class="top"><a class="marca" href="/">← Mandi Express</a></header>
-<main class="wrap">
-  <p class="m" id="sub">Cargando…</p>
-  <h1 id="titulo"></h1>
-  <p class="eta" id="eta" aria-live="polite"></p>
+<div class="app track">
   <div class="mapa oculto" id="mapa"></div>
-  <div class="card"><ul class="pasos" id="pasos"></ul></div>
-  <div class="card" id="detalle"></div>
-</main>
+  <div class="sin-mapa" id="sinMapa"><span id="icGrande"></span></div>
+  <a class="btn redondo flotante izq" href="/pedidos" aria-label="Mis pedidos" id="icAtras" style="position:fixed;z-index:6"></a>
+  <section class="hoja" id="hoja">
+    <p class="m" id="sub">Cargando…</p>
+    <p class="estado-grande" id="titulo"></p>
+    <p class="eta" id="eta" aria-live="polite"></p>
+    <div class="barra" id="barra"></div>
+    <div id="persona"></div>
+    <div class="resumen-pedido" id="detalle"></div>
+  </section>
+</div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="/socket.io/socket.io.js"></script>
 <script type="module" src="/js/seguimiento.js"></script>

@@ -1,5 +1,54 @@
 // Utilidades compartidas por todas las páginas.
 
+/* ---------- íconos (trazos de 24×24) ---------- */
+const ICONOS = {
+  home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
+  bag: 'M5 8h14l-1 12H6L5 8zm4 0V7a3 3 0 0 1 6 0v1',
+  user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-8 9a8 8 0 0 1 16 0',
+  search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zm10 3-5-5',
+  pin: 'M12 22s7-6.5 7-12a7 7 0 1 0-14 0c0 5.5 7 12 7 12zm0-9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  back: 'M15 5l-7 7 7 7',
+  plus: 'M12 5v14M5 12h14',
+  minus: 'M5 12h14',
+  clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zm0-13v5l3 2',
+  bike: 'M5.5 19a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zm13 0a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM5.5 15.5 9 8h4l5.5 7.5M8 8h3m2 0 1.5-3H17',
+  store: 'M4 9l1.5-5h13L20 9M4 9v11h16V9M4 9c0 1.7 1.3 3 3 3s3-1.3 3-3m0 0c0 1.7 1 3 2 3s2-1.3 2-3m0 0c0 1.7 1.3 3 3 3s3-1.3 3-3M10 20v-5h4v5',
+  receipt: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3',
+  phone: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z',
+  chat: 'M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z',
+  check: 'M5 12l5 5L20 7',
+  menu: 'M4 6h16M4 12h16M4 18h10',
+  cog: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7.4-3a7.4 7.4 0 0 0-.1-1.3l2-1.5-2-3.4-2.3 1a7.4 7.4 0 0 0-2.2-1.3L14.5 3h-5l-.3 2.5A7.4 7.4 0 0 0 7 6.8l-2.3-1-2 3.4 2 1.5a7.4 7.4 0 0 0 0 2.6l-2 1.5 2 3.4 2.3-1a7.4 7.4 0 0 0 2.2 1.3l.3 2.5h5l.3-2.5a7.4 7.4 0 0 0 2.2-1.3l2.3 1 2-3.4-2-1.5c.1-.4.1-.9.1-1.3z',
+  logout: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11',
+  food: 'M7 3v8M4.5 3v5a2.5 2.5 0 0 0 5 0V3M7 11v10M17 3c-2 0-3.5 3-3.5 6.5S15 14 17 14v7',
+  leaf: 'M5 19C5 10 11 5 20 5c0 9-5 15-14 15zM5 19l7-7',
+  bread: 'M4 11c0-3.3 3.6-6 8-6s8 2.7 8 6v8H4zM9 10v9M15 10v9',
+  box: 'M3 7l9-4 9 4-9 4-9-4zm0 0v10l9 4 9-4V7M12 11v10',
+  tools: 'M14.5 6.5a4 4 0 0 0 5 5L11 20a2.1 2.1 0 0 1-3-3l8.5-8.5',
+  grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  nav: 'M3 11l18-8-8 18-2-8z',
+  users: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 10a7 7 0 0 1 14 0M17 3.5a4 4 0 0 1 0 7.5M22 21a7 7 0 0 0-4-6.3',
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  x: 'M6 6l12 12M18 6 6 18',
+  money: 'M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 9v.01M18 15v.01',
+  bell: 'M6 9a6 6 0 1 1 12 0c0 6 2 8 2 8H4s2-2 2-8m4 11a2 2 0 0 0 4 0',
+};
+export const ic = (n, s = 22) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONOS[n] || ''}"/></svg>`;
+
+export const CATEGORIAS = [
+  ['', 'Todo', 'grid'], ['comida', 'Comida', 'food'], ['verdura', 'Frutas y verduras', 'leaf'],
+  ['pan', 'Pan', 'bread'], ['productos', 'Productos', 'box'], ['servicios', 'Servicios', 'tools'],
+];
+export const icCategoria = (c) => (CATEGORIAS.find((x) => x[0] === c) || CATEGORIAS[0])[2];
+
+/** Barra inferior del cliente. */
+export function navCliente(activo) {
+  let n = 0;
+  try { n = (JSON.parse(localStorage.getItem('misPedidos')) || []).filter((p) => Date.now() - p.fecha < 864e5).length; } catch { /* */ }
+  const it = (href, k, label, icono) => `<a href="${href}" ${activo === k ? 'aria-current="page"' : ''}>${ic(icono, 24)}<span>${label}</span>${k === 'pedidos' && n ? `<span class="num">${n}</span>` : ''}</a>`;
+  return `<nav class="nav" aria-label="Navegación">${it('/', 'inicio', 'Inicio', 'home')}${it('/pedidos', 'pedidos', 'Mis pedidos', 'receipt')}${it('/login', 'vender', 'Vender', 'store')}</nav>`;
+}
+
 export const $ = (s, el = document) => el.querySelector(s);
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -33,7 +82,8 @@ let tt;
 export function toast(msg) {
   let el = $('#toast');
   if (!el) { el = document.createElement('div'); el.id = 'toast'; el.className = 'toast'; el.setAttribute('role', 'status'); document.body.append(el); }
-  el.textContent = msg;
+  el.innerHTML = `${ic('bell', 20)}<span></span>`;
+  el.lastChild.textContent = msg;
   el.classList.add('on');
   clearTimeout(tt);
   tt = setTimeout(() => el.classList.remove('on'), 3200);
@@ -88,3 +138,9 @@ export function distancia(a, b) {
 export const minutos = (m) => Math.max(1, Math.round((m * 1.3) / 250));
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
+/** Marcador redondo para Leaflet (puesto, casa, repartidor). */
+export const pinMapa = (color, texto, tam = 34) => (window.L
+  ? window.L.divIcon({ className: '', html: `<div class="pin-mapa" style="width:${tam}px;height:${tam}px;background:${color}">${texto}</div>`, iconSize: [tam, tam], iconAnchor: [tam / 2, tam / 2] })
+  : null);
+

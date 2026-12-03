@@ -2,52 +2,62 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#5b2a8c">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14111a">
 <title>Mi puesto · Mandi Express</title>
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/img/icono.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
-<header class="top" style="background:#5b2a8c"><span class="marca" id="nombre">Mi puesto</span><button class="peligro" id="salir" style="color:#fff;border-color:#8a63b3">Salir</button></header>
-<main class="wrap">
-  <div class="sw card"><span><b>Abierto hoy</b><br><span class="m" id="link"></span></span><button class="tg" id="abierto"></button></div>
-  <div class="tabs" role="tablist">
-    <button role="tab" data-tab="pedidos" aria-selected="true">Pedidos <span id="nNuevos"></span></button>
-    <button role="tab" data-tab="productos" aria-selected="false">Productos</button>
-    <button role="tab" data-tab="ajustes" aria-selected="false">Mi puesto</button>
-  </div>
+<div class="app con-nav">
+  <header class="ops-head">
+    <div class="arriba"><div class="marca"><span class="logo">M</span><span id="nombre">Mi puesto</span></div><button class="redondo" id="salir" aria-label="Salir"></button></div>
+    <div class="online">
+      <span><b id="estadoTxt">Recibiendo pedidos</b><span class="m" id="link"></span></span>
+      <button class="switch" id="abierto" aria-pressed="false" aria-label="Recibir pedidos hoy"></button>
+    </div>
+  </header>
 
   <section id="tPedidos">
-    <div class="kpi"><div><b id="kVendido">$0</b><span class="m">entregado hoy</span></div><div><b id="kActivos">0</b><span class="m">pedidos activos</span></div></div>
+    <div class="stats"><div class="stat"><b id="kVendido">$0</b><span>Vendido hoy</span></div><div class="stat"><b id="kActivos">0</b><span>Pedidos activos</span></div></div>
     <div id="pedidos"></div>
   </section>
 
   <section id="tProductos" class="oculto">
-    <p class="m">Toca el botón para marcar si hay o si ya se acabó. Los clientes lo ven al momento.</p>
-    <div class="card" id="productos"></div>
-    <form class="card" id="nuevo" novalidate>
-      <h3>Agregar producto</h3>
-      <label for="pNombre">Nombre</label><input id="pNombre" maxlength="80" required>
+    <div class="sec"><h2>Mi menú</h2><span class="m">Toca para marcar si hay</span></div>
+    <div class="lista-card" id="productos"></div>
+    <form class="panel" id="nuevo" novalidate>
+      <h2>Agregar producto</h2>
+      <label for="pNombre">Nombre</label><input id="pNombre" maxlength="80" placeholder="Tamal verde" required>
       <div class="fila">
-        <div><label for="pPrecio">Precio</label><input id="pPrecio" type="number" inputmode="decimal" min="0" step="0.5" required></div>
+        <div><label for="pPrecio">Precio</label><input id="pPrecio" type="number" inputmode="decimal" min="0" step="0.5" placeholder="$" required></div>
         <div><label for="pUnidad">Se vende por</label><select id="pUnidad"><option value="pieza">pieza</option><option value="kg">kg</option><option value="litro">litro</option><option value="orden">orden</option><option value="paquete">paquete</option></select></div>
       </div>
       <p class="err" id="pErr"></p>
-      <button class="pri blk">Agregar</button>
+      <button class="pri blk" style="margin-top:16px">Agregar al menú</button>
     </form>
   </section>
 
   <section id="tAjustes" class="oculto">
-    <form class="card" id="ajustes" novalidate>
+    <form class="panel" id="ajustes" novalidate>
+      <h2>Mi puesto</h2>
       <label for="horario">Horario que ven los clientes</label>
       <input id="horario" maxlength="60" placeholder="7:00 a 11:00">
-      <div class="sw" style="margin-top:8px"><span>Llevo a domicilio (mandaditos)</span><button type="button" class="tg" id="domicilio"></button></div>
-      <button class="pri blk">Guardar</button>
+      <div class="item" style="padding:16px 0 4px;border:0"><span class="txt"><b>Llevo a domicilio</b><br><span class="m">Los repartidores llevan tus pedidos</span></span><button type="button" class="switch" id="domicilio" aria-pressed="true" aria-label="Llevo a domicilio"></button></div>
+      <button class="pri blk" style="margin-top:16px">Guardar cambios</button>
     </form>
+    <div class="panel"><h2>Tu link</h2><p class="m" style="margin-bottom:12px">Compártelo en los grupos de WhatsApp para que te pidan directo.</p><button class="out blk" id="copiarLink"></button></div>
   </section>
-</main>
+
+  <nav class="nav" role="tablist" aria-label="Secciones">
+    <button role="tab" data-tab="pedidos" aria-selected="true"><span id="icPed"></span><span>Pedidos</span><span id="nNuevos"></span></button>
+    <button role="tab" data-tab="productos" aria-selected="false"><span id="icMenu"></span><span>Menú</span></button>
+    <button role="tab" data-tab="ajustes" aria-selected="false"><span id="icAj"></span><span>Mi puesto</span></button>
+  </nav>
+</div>
 <script src="/socket.io/socket.io.js"></script>
 <script type="module" src="/js/vendedor.js"></script>
 </body>

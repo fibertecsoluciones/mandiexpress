@@ -2,21 +2,35 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#b5135f">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#e4126b">
 <title>Mandi Express · ¿Qué hay hoy?</title>
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/img/icono.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
-<header class="top"><a class="marca" href="/">Mandi Express</a><a href="/login"><small>Soy vendedor</small></a></header>
-<main class="wrap">
-  <h1>¿Qué hay hoy?</h1>
-  <p class="m" id="resumen">Cargando…</p>
-  <div class="chips" id="chips" role="group" aria-label="Categorías"></div>
-  <div id="lista"></div>
-</main>
+<div class="app con-nav">
+  <header class="home-head">
+    <div class="marca"><span class="logo">M</span>Mandi Express</div>
+    <div class="loc" id="loc"></div>
+    <h1>¿Qué se te antoja hoy?</h1>
+    <label class="buscar" for="q"><span id="icBuscar"></span><input id="q" type="search" placeholder="Busca tamales, pan, verdura…" autocomplete="off" aria-label="Buscar"></label>
+  </header>
+
+  <div class="cats" id="cats" role="group" aria-label="Categorías"></div>
+
+  <a class="banner" href="#tiendas" id="banner">
+    <span class="bici" id="icBici"></span>
+    <span><b>Lo de tu colonia, hasta tu puerta</b><span class="m">Pide a los vendedores de aquí y te lo lleva un repartidor local.</span></span>
+  </a>
+
+  <div class="sec"><h2 id="tituloLista">Abiertos ahora</h2><span class="m" id="conteo"></span></div>
+  <div class="tiendas" id="tiendas"></div>
+  <div id="nav"></div>
+</div>
 <script src="/socket.io/socket.io.js"></script>
 <script type="module" src="/js/hoy.js"></script>
 </body>

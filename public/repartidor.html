@@ -2,22 +2,32 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#1f6f8a">
-<title>Mandaditos · Mandi Express</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14111a">
+<title>Repartidor · Mandi Express</title>
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/img/icono.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
-<header class="top" style="background:#1f6f8a"><span class="marca" id="nombre">Mandaditos</span><button class="peligro" id="salir" style="color:#fff;border-color:#5fa3ba">Salir</button></header>
-<main class="wrap">
-  <div class="kpi"><div><b id="kGanado">$0</b><span class="m">ganado hoy</span></div><div><b id="kViajes">0</b><span class="m">mandaditos hoy</span></div></div>
+<div class="app" style="padding-bottom:32px">
+  <header class="ops-head">
+    <div class="arriba"><div class="marca"><span class="logo">M</span><span id="nombre">Repartidor</span></div><button class="redondo" id="salir" aria-label="Salir"></button></div>
+    <div class="online">
+      <span><b id="onTxt">Conectado</b><span class="m" id="onSub">Recibes mandaditos de tu colonia</span></span>
+      <button class="switch" id="conectado" aria-pressed="true" aria-label="Conectado para recibir mandaditos"></button>
+    </div>
+  </header>
+  <div class="stats"><div class="stat"><b id="kGanado">$0</b><span>Ganado hoy</span></div><div class="stat"><b id="kViajes">0</b><span>Mandaditos hoy</span></div></div>
   <section id="activo"></section>
-  <h2>Mandaditos disponibles</h2>
-  <div id="disponibles"></div>
-</main>
+  <section id="bloqueDisp">
+    <div class="sec"><h2>Mandaditos disponibles</h2><span class="m" id="nDisp"></span></div>
+    <div id="disponibles"></div>
+  </section>
+</div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="/socket.io/socket.io.js"></script>
 <script type="module" src="/js/repartidor.js"></script>
