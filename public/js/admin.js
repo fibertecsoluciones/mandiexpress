@@ -32,10 +32,13 @@ async function cargarPedidos() {
   const { pedidos } = await api('/api/admin/pedidos');
   $('#kPedidos').textContent = pedidos.length;
   $('#kVentas').textContent = dinero(pedidos.filter((p) => p.estado === 'entregado').reduce((s, p) => s + p.subtotal, 0));
-  $('#pedidos').innerHTML = `<thead><tr><th>#</th><th>Puesto</th><th>Cliente</th><th>Total</th><th>Entrega</th><th>Estado</th></tr></thead><tbody>${
+  // "Ver" abre la misma pantalla de seguimiento que ve el cliente (mapa, moto en vivo y ruta)
+  const enCurso = (p) => ['aceptado', 'listo', 'en_camino'].includes(p.estado);
+  $('#pedidos').innerHTML = `<thead><tr><th>#</th><th>Puesto</th><th>Cliente</th><th>Total</th><th>Entrega</th><th>Estado</th><th>Seguimiento</th></tr></thead><tbody>${
     pedidos.map((p) => `<tr><td>${p.id}</td><td>${esc(p.puesto_nombre)}</td><td>${esc(p.cliente_nombre)}<br><span class="m">${esc(p.cliente_tel)}</span></td>
-      <td>${dinero(p.total)}</td><td>${p.modo === 'domicilio' ? 'Domicilio' + (p.repartidor_nombre ? ' · ' + esc(p.repartidor_nombre) : '') : 'Recoge'}</td><td>${ESTADOS[p.estado]}</td></tr>`).join('')
-    || '<tr><td colspan="6" class="vacio">Aún no hay pedidos hoy</td></tr>'}</tbody>`;
+      <td>${dinero(p.total)}</td><td>${p.modo === 'domicilio' ? 'Domicilio' + (p.repartidor_nombre ? ' · ' + esc(p.repartidor_nombre) : '') : 'Recoge'}</td><td>${ESTADOS[p.estado]}</td>
+      <td><a class="chip ${enCurso(p) ? 'brand' : 'dark'}" href="/p/${encodeURIComponent(p.token)}" target="_blank" rel="noopener">${enCurso(p) && p.modo === 'domicilio' ? 'Ver en vivo' : 'Ver'}</a></td></tr>`).join('')
+    || '<tr><td colspan="7" class="vacio">Aún no hay pedidos hoy</td></tr>'}</tbody>`;
 }
 
 /* ---------- usuarios ---------- */
