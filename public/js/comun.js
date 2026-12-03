@@ -170,3 +170,17 @@ export function submuestra(path, max = 400) {
 }
 
 export const fmtDistancia = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(10, Math.round(m / 10) * 10)} m`);
+
+/** Avanza `metros` sobre la ruta desde `pos` (para el modo simulación). */
+export function avanzarEnRuta(path, pos, metros) {
+  if (!path?.length || !pos) return pos;
+  let i0 = 0, min = Infinity;
+  path.forEach((p, i) => { const d = distancia(pos, toLL(p)); if (d < min) { min = d; i0 = i; } });
+  let cur = pos, resta = metros;
+  for (let i = i0 + 1; i < path.length; i++) {
+    const sig = toLL(path[i]), d = distancia(cur, sig);
+    if (d >= resta) { const f = resta / d; return { lat: cur.lat + (sig.lat - cur.lat) * f, lng: cur.lng + (sig.lng - cur.lng) * f }; }
+    resta -= d; cur = sig;
+  }
+  return cur;
+}
