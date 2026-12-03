@@ -92,24 +92,32 @@ function ruta(p) {
 }
 const cobro = (p) => (p.metodo_pago === 'efectivo' ? `Cobrar ${dinero(p.total)} en efectivo` : 'Ya pagado por transferencia');
 
+// El mapa se crea una sola vez por mandadito (cada creación es una "carga" que cobra Google).
+// Al cambiar de estado solo se actualizan el título y la tarjeta; el mapa se queda.
+let mapaPedidoId = null, tramoPintado = null;
+
 function pintarActivo() {
-  if (!activo) { $('#activo').innerHTML = ''; mapaP = null; pararGPS(); return; }
+  if (!activo) { $('#activo').innerHTML = ''; mapaP = null; mapaPedidoId = null; tramoPintado = null; pararGPS(); return; }
   const p = activo;
   const enCamino = p.estado === 'en_camino';
   const principal = enCamino
     ? `<button class="ok" data-acc="entregado">${ic('check', 20)}Entregado y cobrado</button>`
     : p.estado === 'listo' ? `<button class="pri" data-acc="recogido">${ic('bag', 20)}Ya lo recogí</button>`
       : '<p class="m" style="align-self:center">Esperando a que el vendedor lo marque listo…</p>';
-  $('#activo').innerHTML = `
-    <div class="sec"><h2>${enCamino ? 'Llévalo con el cliente' : 'Ve al puesto'}</h2><span class="chip ${enCamino ? 'brand' : 'info'}">${enCamino ? 'En camino' : p.estado === 'listo' ? 'Listo para recoger' : 'Preparando'}</span></div>
-    <div class="mapa-mini" id="mapa"></div>
+
+  if (mapaPedidoId !== p.id || !$('#mapa')) {      // mandadito nuevo: se arma todo, incluido el mapa
+    $('#activo').innerHTML = '<div id="activoTitulo"></div><div class="mapa-mini" id="mapa"></div><div id="activoTarjeta"></div>';
+    mapaP = null; encuadrado = false; mapaPedidoId = p.id; tramoPintado = null;
+  }
+  $('#activoTitulo').innerHTML = `<div class="sec"><h2>${enCamino ? 'Llévalo con el cliente' : 'Ve al puesto'}</h2><span class="chip ${enCamino ? 'brand' : 'info'}">${enCamino ? 'En camino' : p.estado === 'listo' ? 'Listo para recoger' : 'Preparando'}</span></div>`;
+  $('#activoTarjeta').innerHTML = `
     <article class="orden">
       <div class="top"><b>Mandadito #${p.id}</b><span class="eta" id="eta" style="margin:0"></span></div>
       <div class="cuerpo">${ruta(p)}
         <ul>${p.items.map((i) => `<li><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}</span></li>`).join('')}</ul>
         <p style="font-weight:700">${ic('money', 18).replace('class="ic"', 'class="ic" style="display:inline;vertical-align:-3px;margin-right:6px"')}${cobro(p)}</p>
         <p class="m" id="gps" style="margin-top:6px">${esc(gpsTxt)}</p>
-        <p class="m" id="rutaEstado" style="margin-top:4px;font-weight:700"></p>
+        <p class="m" id="rutaEstado" style="margin-top:4px;font-weight:700">${rutaMsg ? `Ruta: ${esc(rutaMsg)}` : ''}</p>
       </div>
       <div class="acciones">${principal}</div>
       <div class="acciones" style="padding-top:0">
@@ -117,10 +125,13 @@ function pintarActivo() {
         <a class="btn out" href="https://wa.me/52${esc(p.cliente_tel)}" target="_blank" rel="noopener">${ic('chat', 18)}Cliente</a>
       </div>
     </article>`;
-  mapaP = null; encuadrado = false;
+
   const tramo = tramoDe(p);
-  rutaActual = p.ruta && p.ruta_tramo === tramo ? { tramo, path: p.ruta, distancia: p.ruta_distancia, duracion: p.ruta_duracion } : null;
-  if (!rutaActual) ultimoIntento = 0;
+  if (tramo !== tramoPintado) {                    // cambió el tramo (recogió el pedido): nueva ruta y reencuadre
+    tramoPintado = tramo; encuadrado = false;
+    rutaActual = p.ruta && p.ruta_tramo === tramo ? { tramo, path: p.ruta, distancia: p.ruta_distancia, duracion: p.ruta_duracion } : null;
+    if (!rutaActual) ultimoIntento = 0;
+  }
   actualizarMapa(); pintarEta(); iniciarGPS();
 }
 

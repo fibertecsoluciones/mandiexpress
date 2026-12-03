@@ -69,7 +69,9 @@ function mapaGoogle(el) {
       try {
         const { Route } = await g.importLibrary('routes');
         const n = (v) => (typeof v === 'function' ? v() : Number(v));
-        for (const travelMode of ['TWO_WHEELER', 'DRIVING']) {     // moto si hay datos en la zona; si no, auto
+        // Ruta en auto: dentro de la colonia es casi igual a la de moto, y la de dos ruedas (TWO_WHEELER)
+        // Google la cobra como Enterprise (1,000 gratis/mes y más cara). En auto son 10,000 gratis/mes.
+        for (const travelMode of ['DRIVING']) {
           try {
             const { routes } = await Route.computeRoutes({
               origin: { lat: Number(origen.lat), lng: Number(origen.lng) },
