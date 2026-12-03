@@ -1,0 +1,144 @@
+import { Router } from 'express';
+import bcrypt from 'bcryptjs';
+import { z } from 'zod';
+import { query } from '../db.js';
+import { ah, validar, HttpError, normalizarTelefono, slugify, dinero } from '../util.js';
+import { requiere } from '../middleware/auth.js';
+import { detallePedidos, hoySQL, TZ } from '../services/pedidos.js';
+import { emitir } from '../sockets.js';
+
+const r = Router();
+r.use(requiere('admin'));
+
+/* ---------- usuarios ---------- */
+r.get('/usuarios', ah(async (req, res) => {
+  const { rows } = await query('SELECT id, rol, nombre, telefono, activo, creado FROM usuarios ORDER BY rol, nombre');
+  res.json({ usuarios: rows });
+}));
+
+r.post('/usuarios', ah(async (req, res) => {
+  const d = validar(z.object({
+    rol: z.enum(['admin', 'vendedor', 'repartidor']),
+    nombre: z.string().trim().min(2).max(60),
+    telefono: z.string().min(10),
+    pin: z.string().regex(/^\d{4,6}$/, 'el PIN debe tener de 4 a 6 dígitos'),
+  }), req.body);
+  const tel = normalizarTelefono(d.telefono);
+  const ya = await query('SELECT 1 FROM usuarios WHERE telefono = $1', [tel]);
+  if (ya.rowCount) throw new HttpError(409, 'Ya existe un usuario con ese teléfono');
+  const u = (await query(
+    'INSERT INTO usuarios (rol, nombre, telefono, pin_hash) VALUES ($1,$2,$3,$4) RETURNING id, rol, nombre, telefono, activo',
+    [d.rol, d.nombre, tel, await bcrypt.hash(d.pin, 10)])).rows[0];
+  res.status(201).json({ usuario: u });
+}));
+
+r.patch('/usuarios/:id', ah(async (req, res) => {
+  const d = validar(z.object({
+    activo: z.boolean().optional(),
+    pin: z.string().regex(/^\d{4,6}$/).optional(),
+    nombre: z.string().trim().min(2).max(60).optional(),
+  }), req.body);
+  const hash = d.pin ? await bcrypt.hash(d.pin, 10) : null;
+  const u = (await query(
+    `UPDATE usuarios SET activo = COALESCE($2, activo), pin_hash = COALESCE($3, pin_hash), nombre = COALESCE($4, nombre)
+      WHERE id = $1 RETURNING id, rol, nombre, telefono, activo`,
+    [Number(req.params.id), d.activo ?? null, hash, d.nombre ?? null])).rows[0];
+  if (!u) throw new HttpError(404, 'Usuario no encontrado');
+  res.json({ usuario: u });
+}));
+
+/* ---------- puestos y productos ---------- */
+r.get('/puestos', ah(async (req, res) => {
+  const { rows } = await query(
+    `SELECT p.*, u.nombre AS vendedor_nombre, u.telefono AS vendedor_tel,
+            COALESCE((SELECT json_agg(x ORDER BY x.orden, x.id) FROM productos x WHERE x.puesto_id = p.id AND x.activo), '[]') AS productos
+       FROM puestos p JOIN usuarios u ON u.id = p.usuario_id ORDER BY p.nombre`);
+  res.json({ puestos: rows });
+}));
+
+const esquemaPuesto = z.object({
+  usuario_id: z.number().int().positive(),
+  nombre: z.string().trim().min(2).max(80),
+  slug: z.string().trim().max(60).optional(),
+  categoria: z.enum(['comida', 'verdura', 'pan', 'productos', 'servicios']),
+  horario: z.string().max(60).optional(),
+  lleva_domicilio: z.boolean().default(true),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#b5135f'),
+  direccion: z.string().max(160).optional(),
+  lat: z.number().optional(),
+  lng: z.number().optional(),
+});
+
+r.post('/puestos', ah(async (req, res) => {
+  const d = validar(esquemaPuesto, req.body);
+  const v = await query(`SELECT 1 FROM usuarios WHERE id = $1 AND rol = 'vendedor'`, [d.usuario_id]);
+  if (!v.rowCount) throw new HttpError(400, 'El usuario elegido no es vendedor');
+  const slug = slugify(d.slug || d.nombre);
+  if (!slug) throw new HttpError(400, 'El nombre necesita letras o números');
+  if (['api', 'p', 'login', 'vendedor', 'repartidor', 'admin', 'css', 'js', 'img', 'socket.io'].includes(slug)) {
+    throw new HttpError(400, 'Ese link está reservado, elige otro');
+  }
+  const ya = await query('SELECT 1 FROM puestos WHERE slug = $1', [slug]);
+  if (ya.rowCount) throw new HttpError(409, `El link /${slug} ya está en uso`);
+  const p = (await query(
+    `INSERT INTO puestos (usuario_id, nombre, slug, categoria, horario, lleva_domicilio, color, direccion, lat, lng)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+    [d.usuario_id, d.nombre, slug, d.categoria, d.horario || null, d.lleva_domicilio, d.color, d.direccion || null, d.lat ?? null, d.lng ?? null])).rows[0];
+  emitir('hoy', 'puesto:cambio', { id: p.id });
+  res.status(201).json({ puesto: p });
+}));
+
+r.patch('/puestos/:id', ah(async (req, res) => {
+  const d = validar(esquemaPuesto.omit({ usuario_id: true, slug: true }).partial().extend({
+    activo: z.boolean().optional(), abierto_hoy: z.boolean().optional(),
+  }), req.body);
+  const campos = Object.entries(d);
+  if (!campos.length) throw new HttpError(400, 'Nada que cambiar');
+  const sets = campos.map(([k], i) => `${k} = $${i + 2}`).join(', ');
+  const p = (await query(`UPDATE puestos SET ${sets} WHERE id = $1 RETURNING *`,
+    [Number(req.params.id), ...campos.map(([, v]) => v)])).rows[0];
+  if (!p) throw new HttpError(404, 'Puesto no encontrado');
+  emitir('hoy', 'puesto:cambio', { id: p.id });
+  res.json({ puesto: p });
+}));
+
+r.post('/puestos/:id/productos', ah(async (req, res) => {
+  const d = validar(z.object({
+    nombre: z.string().trim().min(2).max(80),
+    precio: z.number().min(0).max(100000),
+    unidad: z.string().max(20).default('pieza'),
+  }), req.body);
+  const x = (await query(
+    `INSERT INTO productos (puesto_id, nombre, precio, unidad, orden)
+     VALUES ($1,$2,$3,$4,(SELECT COALESCE(MAX(orden),0)+1 FROM productos WHERE puesto_id = $1)) RETURNING *`,
+    [Number(req.params.id), d.nombre, d.precio, d.unidad])).rows[0];
+  emitir('hoy', 'puesto:cambio', { id: x.puesto_id });
+  res.status(201).json({ producto: x });
+}));
+
+/* ---------- pedidos y resumen ---------- */
+r.get('/pedidos', ah(async (req, res) => {
+  res.json({ pedidos: await detallePedidos(hoySQL('pe.creado', 1), [TZ]) });
+}));
+
+r.get('/resumen', ah(async (req, res) => {
+  const base = (process.env.BASE_URL || '').replace(/\/$/, '');
+  const { rows } = await query(
+    `SELECT p.nombre, p.slug, p.horario, p.lleva_domicilio,
+            ARRAY(SELECT x.nombre FROM productos x WHERE x.puesto_id = p.id AND x.activo AND x.disponible ORDER BY x.orden, x.id LIMIT 3) AS top,
+            (SELECT MIN(x.precio) FROM productos x WHERE x.puesto_id = p.id AND x.activo AND x.disponible) AS desde
+       FROM puestos p WHERE p.activo AND p.abierto_hoy ORDER BY p.categoria, p.nombre`);
+  const fecha = new Intl.DateTimeFormat('es-MX', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
+  const texto = rows.length
+    ? [`*¿Qué hay hoy en Mandi Express?* (${fecha})`, '',
+       ...rows.map((p) => [
+         `*${p.nombre}*${p.horario ? ` · ${p.horario}` : ''}`,
+         `${p.top.join(', ')}${p.desde != null ? ` · desde ${dinero(p.desde)}` : ''}${p.lleva_domicilio ? ' · lleva a domicilio' : ''}`,
+         `${base}/${p.slug}`, '',
+       ].join('\n')),
+       `Todo lo de hoy: ${base}/`].join('\n')
+    : 'Hoy todavía no hay puestos abiertos.';
+  res.json({ texto, puestos: rows.length });
+}));
+
+export default r;

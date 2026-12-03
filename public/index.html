@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#b5135f">
+<title>Mandi Express · ¿Qué hay hoy?</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/img/icono.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<header class="top"><a class="marca" href="/">Mandi Express</a><a href="/login"><small>Soy vendedor</small></a></header>
+<main class="wrap">
+  <h1>¿Qué hay hoy?</h1>
+  <p class="m" id="resumen">Cargando…</p>
+  <div class="chips" id="chips" role="group" aria-label="Categorías"></div>
+  <div id="lista"></div>
+</main>
+<script src="/socket.io/socket.io.js"></script>
+<script type="module" src="/js/hoy.js"></script>
+</body>
+</html>

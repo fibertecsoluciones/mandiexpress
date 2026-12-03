@@ -1,0 +1,80 @@
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import session from 'express-session';
+import pgSession from 'connect-pg-simple';
+import helmet from 'helmet';
+import { pool } from './db.js';
+import { iniciarSockets } from './sockets.js';
+import auth from './routes/auth.js';
+import publico from './routes/publico.js';
+import vendedor from './routes/vendedor.js';
+import repartidor from './routes/repartidor.js';
+import admin from './routes/admin.js';
+
+const dir = path.dirname(fileURLToPath(import.meta.url));
+const pub = path.join(dir, '..', 'public');
+const prod = process.env.NODE_ENV === 'production' || !!process.env.RAILWAY_ENVIRONMENT;
+
+if (!process.env.SESSION_SECRET) {
+  console.error('Falta la variable SESSION_SECRET');
+  process.exit(1);
+}
+
+const app = express();
+app.set('trust proxy', 1); // Railway pone un proxy delante: necesario para cookies seguras y rate limit por IP
+app.disable('x-powered-by');
+
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      'default-src': ["'self'"],
+      'script-src': ["'self'", 'https://unpkg.com'],
+      'style-src': ["'self'", "'unsafe-inline'", 'https://unpkg.com'],
+      'img-src': ["'self'", 'data:', 'https://*.tile.openstreetmap.org'],
+      'connect-src': ["'self'", 'ws:', 'wss:'],
+      'upgrade-insecure-requests': prod ? [] : null,
+    },
+  },
+}));
+app.use(express.json({ limit: '50kb' }));
+
+const PgStore = pgSession(session);
+const sesion = session({
+  store: new PgStore({ pool, createTableIfMissing: true }),
+  name: 'mandi.sid',
+  secret: process.env.SESSION_SECRET,
+  resave: false,
+  saveUninitialized: false,
+  cookie: { httpOnly: true, sameSite: 'lax', secure: prod, maxAge: 30 * 24 * 60 * 60 * 1000 },
+});
+app.use(sesion);
+
+/* ---------- API ---------- */
+app.get('/salud', (req, res) => res.json({ ok: true }));
+app.use('/api/auth', auth);
+app.use('/api/mi-puesto', vendedor);
+app.use('/api/mandaditos', repartidor);
+app.use('/api/admin', admin);
+app.use('/api', publico);
+app.use('/api', (req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
+
+/* ---------- Páginas ---------- */
+app.use(express.static(pub, { extensions: ['html'], maxAge: prod ? '1h' : 0 }));
+const pagina = (archivo) => (req, res) => res.sendFile(path.join(pub, archivo));
+app.get('/p/:token', pagina('seguimiento.html'));
+app.get('/:slug([a-z0-9-]+)', pagina('puesto.html'));
+
+/* ---------- Errores ---------- */
+app.use((err, req, res, next) => {
+  const status = err.status || 500;
+  if (status >= 500) console.error(err);
+  res.status(status).json({ error: status >= 500 ? 'Error del servidor' : err.message });
+});
+
+const server = http.createServer(app);
+iniciarSockets(server, sesion);
+
+const port = Number(process.env.PORT || 3000);
+server.listen(port, () => console.log(`Mandi Express escuchando en http://localhost:${port}`));

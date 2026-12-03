@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#5b2a8c">
+<title>Mi puesto · Mandi Express</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/img/icono.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<header class="top" style="background:#5b2a8c"><span class="marca" id="nombre">Mi puesto</span><button class="peligro" id="salir" style="color:#fff;border-color:#8a63b3">Salir</button></header>
+<main class="wrap">
+  <div class="sw card"><span><b>Abierto hoy</b><br><span class="m" id="link"></span></span><button class="tg" id="abierto"></button></div>
+  <div class="tabs" role="tablist">
+    <button role="tab" data-tab="pedidos" aria-selected="true">Pedidos <span id="nNuevos"></span></button>
+    <button role="tab" data-tab="productos" aria-selected="false">Productos</button>
+    <button role="tab" data-tab="ajustes" aria-selected="false">Mi puesto</button>
+  </div>
+
+  <section id="tPedidos">
+    <div class="kpi"><div><b id="kVendido">$0</b><span class="m">entregado hoy</span></div><div><b id="kActivos">0</b><span class="m">pedidos activos</span></div></div>
+    <div id="pedidos"></div>
+  </section>
+
+  <section id="tProductos" class="oculto">
+    <p class="m">Toca el botón para marcar si hay o si ya se acabó. Los clientes lo ven al momento.</p>
+    <div class="card" id="productos"></div>
+    <form class="card" id="nuevo" novalidate>
+      <h3>Agregar producto</h3>
+      <label for="pNombre">Nombre</label><input id="pNombre" maxlength="80" required>
+      <div class="fila">
+        <div><label for="pPrecio">Precio</label><input id="pPrecio" type="number" inputmode="decimal" min="0" step="0.5" required></div>
+        <div><label for="pUnidad">Se vende por</label><select id="pUnidad"><option value="pieza">pieza</option><option value="kg">kg</option><option value="litro">litro</option><option value="orden">orden</option><option value="paquete">paquete</option></select></div>
+      </div>
+      <p class="err" id="pErr"></p>
+      <button class="pri blk">Agregar</button>
+    </form>
+  </section>
+
+  <section id="tAjustes" class="oculto">
+    <form class="card" id="ajustes" novalidate>
+      <label for="horario">Horario que ven los clientes</label>
+      <input id="horario" maxlength="60" placeholder="7:00 a 11:00">
+      <div class="sw" style="margin-top:8px"><span>Llevo a domicilio (mandaditos)</span><button type="button" class="tg" id="domicilio"></button></div>
+      <button class="pri blk">Guardar</button>
+    </form>
+  </section>
+</main>
+<script src="/socket.io/socket.io.js"></script>
+<script type="module" src="/js/vendedor.js"></script>
+</body>
+</html>

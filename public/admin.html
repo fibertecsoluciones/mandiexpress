@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#22121a">
+<title>Admin · Mandi Express</title>
+<link rel="icon" href="/img/icono.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<header class="top" style="background:#22121a"><span class="marca">Mandi Express · Admin</span><button class="peligro" id="salir" style="color:#fff;border-color:#6b5560">Salir</button></header>
+<main class="wrap">
+  <div class="tabs" role="tablist">
+    <button role="tab" data-tab="hoy" aria-selected="true">Hoy</button>
+    <button role="tab" data-tab="puestos" aria-selected="false">Puestos</button>
+    <button role="tab" data-tab="usuarios" aria-selected="false">Usuarios</button>
+  </div>
+
+  <section id="tHoy">
+    <div class="card">
+      <h2>Resumen para los grupos</h2>
+      <p class="m">Cópialo y pégalo en los grupos de WhatsApp de la colonia.</p>
+      <pre class="resumen" id="resumen">Cargando…</pre>
+      <div class="fila"><button class="pri" id="copiar">Copiar mensaje</button><button id="recargarResumen">Actualizar</button></div>
+    </div>
+    <div class="kpi"><div><b id="kPedidos">0</b><span class="m">pedidos hoy</span></div><div><b id="kVentas">$0</b><span class="m">vendido (entregado)</span></div></div>
+    <div class="card" style="overflow-x:auto"><h2>Pedidos de hoy</h2><table id="pedidos"></table></div>
+  </section>
+
+  <section id="tPuestos" class="oculto">
+    <div id="puestos"></div>
+    <form class="card" id="fPuesto" novalidate>
+      <h2>Nuevo puesto</h2>
+      <label for="puVendedor">Vendedor</label><select id="puVendedor"></select>
+      <label for="puNombre">Nombre del puesto</label><input id="puNombre" maxlength="80" placeholder="Tamales Doña Lupe">
+      <label for="puSlug">Link (opcional)</label><input id="puSlug" maxlength="60" placeholder="dona-lupe">
+      <div class="fila">
+        <div><label for="puCat">Categoría</label><select id="puCat"><option value="comida">Comida</option><option value="verdura">Verdura y fruta</option><option value="pan">Pan</option><option value="productos">Productos</option><option value="servicios">Servicios</option></select></div>
+        <div><label for="puColor">Color</label><input id="puColor" type="color" value="#b5135f"></div>
+      </div>
+      <label for="puHorario">Horario</label><input id="puHorario" maxlength="60" placeholder="7:00 a 11:00">
+      <label for="puDir">Dirección del puesto</label><input id="puDir" maxlength="160">
+      <div class="fila">
+        <div><label for="puLat">Latitud</label><input id="puLat" inputmode="decimal" placeholder="19.4326"></div>
+        <div><label for="puLng">Longitud</label><input id="puLng" inputmode="decimal" placeholder="-99.1332"></div>
+      </div>
+      <p class="m">Tip: en Google Maps mantén presionado el lugar y copia las coordenadas. Sirven para el mapa del repartidor.</p>
+      <label><input type="checkbox" id="puDom" checked style="width:auto;min-height:0"> Lleva a domicilio</label>
+      <p class="err" id="puErr"></p>
+      <button class="pri blk">Crear puesto</button>
+    </form>
+  </section>
+
+  <section id="tUsuarios" class="oculto">
+    <div class="card" style="overflow-x:auto"><table id="usuarios"></table></div>
+    <form class="card" id="fUsuario" novalidate>
+      <h2>Nuevo usuario</h2>
+      <label for="uRol">Rol</label><select id="uRol"><option value="vendedor">Vendedor</option><option value="repartidor">Repartidor</option><option value="admin">Admin</option></select>
+      <label for="uNombre">Nombre</label><input id="uNombre" maxlength="60">
+      <label for="uTel">Teléfono (10 dígitos)</label><input id="uTel" type="tel" inputmode="tel">
+      <label for="uPin">PIN (4 a 6 dígitos)</label><input id="uPin" inputmode="numeric" maxlength="6">
+      <p class="err" id="uErr"></p>
+      <button class="pri blk">Crear usuario</button>
+    </form>
+  </section>
+</main>
+<script src="/socket.io/socket.io.js"></script>
+<script type="module" src="/js/admin.js"></script>
+</body>
+</html>

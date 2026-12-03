@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#b5135f">
+<title>Entrar · Mandi Express</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/img/icono.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<header class="top"><a class="marca" href="/">← Mandi Express</a></header>
+<main class="wrap">
+  <h1>Entrar</h1>
+  <p class="m">Para vendedores, repartidores y administración. ¿No tienes acceso? Pídeselo al administrador.</p>
+  <form id="form" class="card" novalidate>
+    <label for="telefono">Teléfono</label>
+    <input id="telefono" type="tel" inputmode="tel" autocomplete="username" required>
+    <label for="pin">PIN</label>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="6" required>
+    <p class="err" id="err"></p>
+    <button class="pri blk" id="entrar">Entrar</button>
+  </form>
+</main>
+<script type="module" src="/js/login.js"></script>
+</body>
+</html>

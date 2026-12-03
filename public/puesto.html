@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#b5135f">
+<title>Mandi Express</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/img/icono.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<header class="top"><a class="marca" href="/">← Mandi Express</a></header>
+<main class="wrap">
+  <section id="vTienda">
+    <div class="hero" id="hero"><h1>Cargando…</h1></div>
+    <div class="card" id="productos"></div>
+    <div class="carrito oculto" id="barra"><button class="pri blk" id="verPedido"></button></div>
+  </section>
+
+  <section id="vPedido" class="oculto">
+    <button class="peligro" id="regresar">← Seguir agregando</button>
+    <h2 style="margin-top:12px">Tu pedido</h2>
+    <div class="card" id="lineas"></div>
+    <form id="form" class="card" novalidate>
+      <label for="nombre">Tu nombre</label>
+      <input id="nombre" autocomplete="name" required maxlength="60">
+      <label for="telefono">Tu WhatsApp (10 dígitos)</label>
+      <input id="telefono" type="tel" inputmode="tel" autocomplete="tel" required maxlength="16">
+
+      <label>¿Cómo lo quieres?</label>
+      <div id="modos"></div>
+
+      <div id="dirBox">
+        <label for="direccion">Dirección de entrega</label>
+        <input id="direccion" autocomplete="street-address" maxlength="160" placeholder="Calle y número">
+        <label for="referencia">Referencia</label>
+        <input id="referencia" maxlength="160" placeholder="Portón verde, junto a la tienda">
+        <button type="button" class="blk" id="ubicarme">Usar mi ubicación para el repartidor</button>
+        <p class="m" id="ubicTxt"></p>
+      </div>
+
+      <label>Pago</label>
+      <div id="pagos"></div>
+      <label for="notas">Notas (opcional)</label>
+      <textarea id="notas" maxlength="300" placeholder="Sin cebolla, cambio de $200…"></textarea>
+
+      <div class="tot b"><span>Total</span><span id="total"></span></div>
+      <p class="err" id="err"></p>
+      <button class="pri blk" id="enviar" type="submit">Hacer pedido</button>
+    </form>
+  </section>
+
+  <section id="vListo" class="oculto">
+    <div class="card">
+      <h2>¡Pedido #<span id="folio"></span> enviado!</h2>
+      <p>Último paso: avísale al vendedor por WhatsApp. El mensaje ya va escrito.</p>
+      <a class="btn ok blk" id="wa" target="_blank" rel="noopener">Enviar por WhatsApp</a>
+      <a class="btn blk" id="seg">Ver cómo va mi pedido</a>
+    </div>
+  </section>
+</main>
+<script type="module" src="/js/puesto.js"></script>
+</body>
+</html>

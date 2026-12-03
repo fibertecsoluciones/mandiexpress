@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f6f8a">
+<title>Mandaditos · Mandi Express</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/img/icono.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<header class="top" style="background:#1f6f8a"><span class="marca" id="nombre">Mandaditos</span><button class="peligro" id="salir" style="color:#fff;border-color:#5fa3ba">Salir</button></header>
+<main class="wrap">
+  <div class="kpi"><div><b id="kGanado">$0</b><span class="m">ganado hoy</span></div><div><b id="kViajes">0</b><span class="m">mandaditos hoy</span></div></div>
+  <section id="activo"></section>
+  <h2>Mandaditos disponibles</h2>
+  <div id="disponibles"></div>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/socket.io/socket.io.js"></script>
+<script type="module" src="/js/repartidor.js"></script>
+</body>
+</html>

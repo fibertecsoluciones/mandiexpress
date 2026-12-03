@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#b5135f">
+<title>Mi pedido · Mandi Express</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/img/icono.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<header class="top"><a class="marca" href="/">← Mandi Express</a></header>
+<main class="wrap">
+  <p class="m" id="sub">Cargando…</p>
+  <h1 id="titulo"></h1>
+  <p class="eta" id="eta" aria-live="polite"></p>
+  <div class="mapa oculto" id="mapa"></div>
+  <div class="card"><ul class="pasos" id="pasos"></ul></div>
+  <div class="card" id="detalle"></div>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/socket.io/socket.io.js"></script>
+<script type="module" src="/js/seguimiento.js"></script>
+</body>
+</html>
