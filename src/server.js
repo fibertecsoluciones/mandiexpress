@@ -62,7 +62,7 @@ app.use('/api', publico);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
 
 /* ---------- Páginas ---------- */
-app.use(express.static(pub, { extensions: ['html'], maxAge: prod ? '1h' : 0 }));
+app.use(express.static(pub, { extensions: ['html'], maxAge: 0 }));
 const pagina = (archivo) => (req, res) => res.sendFile(path.join(pub, archivo));
 app.get('/p/:token', pagina('seguimiento.html'));
 app.get('/:slug([a-z0-9-]+)', pagina('puesto.html'));
