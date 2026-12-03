@@ -1,8 +1,8 @@
-import { $, esc, api, dinero, cant, conectar, distancia, minutos, toast, ic, iniciales } from './comun.js';
+import { $, esc, api, dinero, cant, conectar, distancia, minutos, toast, ic, iniciales, avanceRuta, fmtDistancia } from './comun.js';
 import { crearMapa } from './mapa.js';
 
 const token = location.pathname.split('/').pop();
-let ped = null, ubic = null, mapaP = null, encuadrado = false;
+let ped = null, ubic = null, ruta = null, mapaP = null, encuadrado = false;
 
 $('#icAtras').innerHTML = ic('back');
 
@@ -23,6 +23,14 @@ function barra() {
   $('#barra').innerHTML = ped.estado === 'cancelado' ? '' : pasos.map((_, i) => `<i class="${i < nivel ? 'd' : i === nivel ? 'c' : ''}"></i>`).join('');
 }
 
+/** La ruta solo vale si corresponde al tramo actual (hacia el puesto antes de recoger, hacia la casa después). */
+const rutaVigente = () => (ruta && ped && ((ruta.tramo === 'cliente' && ped.estado === 'en_camino')
+  || (ruta.tramo === 'puesto' && ['aceptado', 'listo'].includes(ped.estado))) ? ruta : null);
+const minutosRuta = (r, pos) => {
+  const av = avanceRuta(r.path, pos);
+  return { min: Math.max(1, Math.round((r.duracion * (av.restante / Math.max(r.distancia, 1))) / 60)), m: av.restante };
+};
+
 function eta() {
   const dest = ped.lat != null ? { lat: ped.lat, lng: ped.lng } : null;
   const pu = ped.puesto.lat != null ? { lat: ped.puesto.lat, lng: ped.puesto.lng } : null;
@@ -33,6 +41,12 @@ function eta() {
   if (!ubic) return `${nombre} tomó tu mandadito`;
   const hace = (Date.now() - new Date(ubic.actualizado || ubic.t || Date.now()).getTime()) / 60000;
   const viejo = hace > 2 ? ` · ubicación de hace ${Math.round(hace)} min` : '';
+  const rv = rutaVigente();
+  if (rv && ped.estado === 'en_camino') {
+    const { min, m } = minutosRuta(rv, ubic);
+    return m < 60 ? `${nombre} está llegando${viejo}` : `Llega en ~${min} min · ${fmtDistancia(m)}${viejo}`;
+  }
+  if (rv && pu && dest) return `Llega a tu casa en ~${minutosRuta(rv, ubic).min + minutos(distancia(pu, dest))} min${viejo}`;
   if (ped.estado === 'en_camino' && dest) {
     const m = distancia(ubic, dest);
     return m < 60 ? `${nombre} está llegando${viejo}` : `Llega en ~${minutos(m)} min${viejo}`;
@@ -70,6 +84,7 @@ async function pintarMapa() {
     m.punto('casa', { lat: ped.lat, lng: ped.lng }, '#14111a', 'Tú', 34),
     m.punto('rep', ubic, '#1f6f8a', ic('bike', 18), 40),
   ].filter(Boolean);
+  m.linea('ruta', rutaVigente()?.path || []);
   if (!encuadrado || lista.length > 1) {
     // Deja espacio abajo para la hoja que tapa parte del mapa
     m.encuadrar(lista, { top: 80, left: 50, right: 50, bottom: Math.round(innerHeight * 0.12) + 50 });
@@ -95,7 +110,7 @@ async function cargar() {
   try {
     const d = await api(`/api/seguimiento/${encodeURIComponent(token)}`);
     const antes = ped?.estado;
-    ped = d.pedido; ubic = d.ubicacion;
+    ped = d.pedido; ubic = d.ubicacion; ruta = d.ruta;
     pintar();
     if (antes && antes !== ped.estado) {
       toast(TITULOS[ped.estado]);
@@ -109,6 +124,7 @@ async function cargar() {
 conectar({ tipo: 'pedido', token }, {
   'pedido:estado': cargar,
   'repartidor:ubicacion': (u) => { if (!ped) return; ubic = u; $('#eta').innerHTML = eta(); pintarMapa(); },
+  'repartidor:ruta': (r) => { if (!ped) return; ruta = r; $('#eta').innerHTML = eta(); pintarMapa(); },
 });
 cargar();
 setInterval(() => { if (ped && !['entregado', 'cancelado'].includes(ped.estado)) cargar(); }, 30000);

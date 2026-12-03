@@ -1,3 +1,4 @@
+
 import { query, tx } from '../db.js';
 import { HttpError, normalizarTelefono, token, telefonoWhatsApp, dinero } from '../util.js';
 import { emitir } from '../sockets.js';

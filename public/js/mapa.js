@@ -49,9 +49,45 @@ function mapaGoogle(el) {
     mover(pos) { this.pos = pos; this.draw(); }
   }
 
-  const capas = {};
+  const capas = {}, lineas = {};
   return {
     tipo: 'google',
+    /** Dibuja (o actualiza) una línea de ruta. path = [[lat,lng],...]; vacío la borra. */
+    linea(k, path, color = '#e4126b') {
+      const pts = (path || []).map(([lat, lng]) => ({ lat, lng }));
+      if (!lineas[k]) {
+        lineas[k] = [
+          new g.Polyline({ map: mapa, strokeColor: '#ffffff', strokeOpacity: 1, strokeWeight: 9, zIndex: 1 }),
+          new g.Polyline({ map: mapa, strokeColor: color, strokeOpacity: 0.95, strokeWeight: 5, zIndex: 2 }),
+        ];
+      }
+      lineas[k].forEach((l) => l.setPath(pts));
+    },
+    /** Calcula la ruta por calles con Google Routes. Regresa { path, distancia (m), duracion (s) } o null. */
+    async ruta(origen, destino) {
+      try {
+        const { Route } = await g.importLibrary('routes');
+        const n = (v) => (typeof v === 'function' ? v() : Number(v));
+        for (const travelMode of ['TWO_WHEELER', 'DRIVING']) {     // moto si hay datos en la zona; si no, auto
+          try {
+            const { routes } = await Route.computeRoutes({
+              origin: { lat: Number(origen.lat), lng: Number(origen.lng) },
+              destination: { lat: Number(destino.lat), lng: Number(destino.lng) },
+              travelMode, fields: ['path', 'distanceMeters', 'durationMillis'],
+            });
+            const r = routes?.[0];
+            if (r?.path?.length > 1) {
+              return {
+                path: r.path.map((p) => [n(p.lat), n(p.lng)]),
+                distancia: Math.round(r.distanceMeters || 0),
+                duracion: Math.round((r.durationMillis || 0) / 1000),
+              };
+            }
+          } catch (e) { console.warn(`Ruta ${travelMode}:`, e.message); }
+        }
+      } catch (e) { console.warn('Google Routes no disponible:', e.message); }
+      return null;
+    },
     punto(k, ll, color, html, tam = 34) {
       if (!ll || ll.lat == null) return null;
       const pos = { lat: Number(ll.lat), lng: Number(ll.lng) };
@@ -75,9 +111,16 @@ function mapaLeaflet(el) {
   const L = window.L;
   const mapa = L.map(el, { zoomControl: false, attributionControl: true });
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapa);
-  const capas = {};
+  const capas = {}, lineas = {};
   return {
     tipo: 'leaflet',
+    linea(k, path, color = '#e4126b') {
+      if (!lineas[k]) {
+        lineas[k] = [L.polyline([], { color: '#ffffff', weight: 9, opacity: 1 }).addTo(mapa), L.polyline([], { color, weight: 5, opacity: 0.95 }).addTo(mapa)];
+      }
+      lineas[k].forEach((l) => l.setLatLngs(path || []));
+    },
+    async ruta() { return null; },                 // sin Google no calculamos rutas por calle
     punto(k, ll, color, html, tam = 34) {
       if (!ll || ll.lat == null) return null;
       const pos = { lat: Number(ll.lat), lng: Number(ll.lng) };

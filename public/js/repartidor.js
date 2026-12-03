@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, distancia, minutos, ic, iniciales } from './comun.js';
+import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, distancia, minutos, ic, iniciales, avanceRuta, submuestra, fmtDistancia } from './comun.js';
 import { crearMapa } from './mapa.js';
 
 const usuario = await requiereRol('repartidor');
@@ -7,6 +7,9 @@ $('#salir').innerHTML = ic('logout', 20);
 $('#salir').addEventListener('click', async () => { pararGPS(); await salir(); });
 
 let activo = null, disponibles = [], yo = null, mapaP = null, encuadrado = false;
+// Ruta por calles: se calcula al empezar cada tramo y solo se recalcula si te desvías (cada cálculo cuesta)
+let rutaActual = null, calculando = false, ultimoIntento = 0;
+const tramoDe = (p) => (p.estado === 'en_camino' ? 'cliente' : 'puesto');
 let conectado = true;
 try { conectado = localStorage.getItem('repConectado') !== 'no'; } catch { /* */ }
 
@@ -82,11 +85,14 @@ function pintarActivo() {
       </div>
       <div class="acciones">${principal}</div>
       <div class="acciones" style="padding-top:0">
-        <a class="btn out" target="_blank" rel="noopener" href="${mapsUrl(enCamino ? destino(p) : origen(p), enCamino ? p.direccion_entrega : p.puesto_nombre)}">${ic('nav', 18)}Cómo llegar</a>
+        <a class="btn out" target="_blank" rel="noopener" href="${mapsUrl(enCamino ? destino(p) : origen(p), enCamino ? p.direccion_entrega : p.puesto_nombre)}">${ic('nav', 18)}Navegar con voz</a>
         <a class="btn out" href="https://wa.me/52${esc(p.cliente_tel)}" target="_blank" rel="noopener">${ic('chat', 18)}Cliente</a>
       </div>
     </article>`;
   mapaP = null; encuadrado = false;
+  const tramo = tramoDe(p);
+  rutaActual = p.ruta && p.ruta_tramo === tramo ? { tramo, path: p.ruta, distancia: p.ruta_distancia, duracion: p.ruta_duracion } : null;
+  if (!rutaActual) ultimoIntento = 0;
   actualizarMapa(); pintarEta(); iniciarGPS();
 }
 
@@ -102,10 +108,38 @@ function pintarDisponibles() {
 function pintarEta() {
   const el = $('#eta'); if (!el || !activo) return;
   if (!yo) { el.textContent = ''; return; }
-  const meta = activo.estado === 'en_camino' ? destino(activo) : origen(activo);
+  const tramo = tramoDe(activo);
+  if (rutaActual?.tramo === tramo) {
+    const av = avanceRuta(rutaActual.path, yo);
+    const seg = rutaActual.duracion * (av.restante / Math.max(rutaActual.distancia, 1));
+    el.textContent = `${fmtDistancia(av.restante)} · ${Math.max(1, Math.round(seg / 60))} min`;
+    return;
+  }
+  const meta = tramo === 'cliente' ? destino(activo) : origen(activo);
   if (!meta) { el.textContent = ''; return; }
   const m = distancia(yo, meta);
-  el.textContent = `${m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.round(m / 10) * 10 + ' m'} · ${minutos(m)} min`;
+  el.textContent = `${fmtDistancia(m)} · ${minutos(m)} min`;
+}
+
+/** Pide la ruta a Google si no hay una para este tramo, o si el repartidor se desvió más de 80 m. */
+async function revisarRuta(m) {
+  if (!activo || !yo || calculando) return;
+  const tramo = tramoDe(activo);
+  const meta = tramo === 'cliente' ? destino(activo) : origen(activo);
+  if (!meta) return;
+  const av = rutaActual?.tramo === tramo ? avanceRuta(rutaActual.path, yo) : null;
+  const ahora = Date.now();
+  const necesita = av ? (av.desvio > 80 && ahora - ultimoIntento > 60000) : ahora - ultimoIntento > 20000;
+  if (!necesita) return;
+  calculando = true; ultimoIntento = ahora;
+  const pedidoId = activo.id;
+  const r = await m.ruta(yo, meta).catch(() => null);
+  calculando = false;
+  if (!r || !activo || activo.id !== pedidoId || tramoDe(activo) !== tramo) return;
+  rutaActual = { tramo, path: submuestra(r.path), distancia: r.distancia, duracion: r.duracion };
+  m.linea('ruta', rutaActual.path);
+  pintarEta();
+  api(`/api/mandaditos/${pedidoId}/ruta`, { method: 'POST', body: rutaActual }).catch(() => {});
 }
 
 async function actualizarMapa() {
@@ -119,7 +153,9 @@ async function actualizarMapa() {
     m.punto('casa', destino(activo), '#14111a', ic('home', 16), 34),
     m.punto('yo', yo, '#1f6f8a', ic('bike', 18), 40),
   ].filter(Boolean);
+  m.linea('ruta', rutaActual?.tramo === tramoDe(activo) ? rutaActual.path : []);
   if (!encuadrado && pts.length) { m.encuadrar(pts, { top: 36, right: 36, bottom: 36, left: 36 }); encuadrado = pts.length > 1; }
+  revisarRuta(m);
 }
 
 /* ---------- acciones ---------- */

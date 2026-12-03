@@ -24,6 +24,23 @@ r.post('/:id/tomar', ah(async (req, res) => {
   res.json({ pedido: { id: p.id, estado: p.estado } });
 }));
 
+/** El celular del repartidor manda la ruta que calculó con Google; se guarda y se reenvía al cliente. */
+r.post('/:id/ruta', ah(async (req, res) => {
+  const d = validar(z.object({
+    tramo: z.enum(['puesto', 'cliente']),
+    path: z.array(z.tuple([z.number().min(-90).max(90), z.number().min(-180).max(180)])).min(2).max(600),
+    distancia: z.number().int().min(0).max(500000),
+    duracion: z.number().int().min(0).max(86400),
+  }), req.body);
+  const p = (await query(
+    `UPDATE pedidos SET ruta = $3, ruta_tramo = $4, ruta_distancia = $5, ruta_duracion = $6, ruta_actualizada = now()
+      WHERE id = $1 AND repartidor_id = $2 AND estado IN ('aceptado','listo','en_camino') RETURNING token`,
+    [Number(req.params.id), req.usuario.id, JSON.stringify(d.path), d.tramo, d.distancia, d.duracion])).rows[0];
+  if (!p) throw new HttpError(409, 'Este mandadito ya no está activo');
+  emitir(`pedido:${p.token}`, 'repartidor:ruta', d);
+  res.json({ ok: true });
+}));
+
 r.post('/:id/:accion', ah(async (req, res) => {
   const accion = { recogido: 'recogido', entregado: 'entregar' }[req.params.accion];
   if (!accion) throw new HttpError(400, 'Acción no válida');

@@ -81,6 +81,7 @@ r.get('/seguimiento/:token', ah(async (req, res) => {
       repartidor: p.repartidor_nombre ? { nombre: p.repartidor_nombre } : null,
     },
     ubicacion,
+    ruta: ubicacion && p.ruta ? { tramo: p.ruta_tramo, path: p.ruta, distancia: p.ruta_distancia, duracion: p.ruta_duracion } : null,
   });
 }));
 

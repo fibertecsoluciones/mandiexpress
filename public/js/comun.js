@@ -139,3 +139,34 @@ export const minutos = (m) => Math.max(1, Math.round((m * 1.3) / 250));
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
+
+/* ---------- rutas ---------- */
+const toLL = (p) => (Array.isArray(p) ? { lat: p[0], lng: p[1] } : p);
+
+/** Largo total de una ruta [[lat,lng],...] en metros. */
+export function largoRuta(path) {
+  let m = 0;
+  for (let i = 1; i < path.length; i++) m += distancia(toLL(path[i - 1]), toLL(path[i]));
+  return m;
+}
+
+/** Qué tanto falta de la ruta desde `pos` y qué tan lejos está `pos` de la ruta (desvío), en metros. */
+export function avanceRuta(path, pos) {
+  if (!path?.length || !pos) return null;
+  let i0 = 0, min = Infinity;
+  path.forEach((p, i) => { const d = distancia(pos, toLL(p)); if (d < min) { min = d; i0 = i; } });
+  let restante = min;
+  for (let i = i0 + 1; i < path.length; i++) restante += distancia(toLL(path[i - 1]), toLL(path[i]));
+  return { restante, desvio: min };
+}
+
+/** Reduce una ruta a máximo `max` puntos (para mandarla al servidor). */
+export function submuestra(path, max = 400) {
+  if (path.length <= max) return path;
+  const paso = Math.ceil(path.length / max);
+  const out = path.filter((_, i) => i % paso === 0);
+  if (out[out.length - 1] !== path[path.length - 1]) out.push(path[path.length - 1]);
+  return out;
+}
+
+export const fmtDistancia = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(10, Math.round(m / 10) * 10)} m`);

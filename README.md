@@ -71,6 +71,8 @@ Sin clave, los mapas usan OpenStreetMap (gratis). Con clave, usan Google Maps; s
 
 La clave de un mapa web siempre es visible en el navegador; lo que la protege son las restricciones del paso 2.
 
+**Rutas por calle (Routes API):** activa también *Routes API* en el mismo proyecto y agrégala a las restricciones de la clave. Solo el celular del repartidor calcula la ruta (al tomar el mandadito, al recogerlo y si se desvía más de 80 m, máximo una vez por minuto); el servidor la guarda y la comparte con el cliente. Sin Routes API la app sigue funcionando con distancia en línea recta.
+
 ## Estructura
 
 ```
