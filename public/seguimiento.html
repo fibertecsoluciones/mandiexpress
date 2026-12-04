@@ -14,7 +14,8 @@
 </head>
 <body>
 <div class="app track">
-  <div class="mapa oculto" id="mapa"></div>
+  <!-- La caja fija es nuestra; el mapa va adentro (Google le cambia la posición a su propio contenedor) -->
+  <div class="mapa oculto" id="mapaCaja"><div class="lienzo" id="mapa"></div></div>
   <div class="sin-mapa" id="sinMapa"><span id="icGrande"></span></div>
   <a class="btn redondo flotante izq" href="/pedidos" aria-label="Mis pedidos" id="icAtras" style="position:fixed;z-index:6"></a>
   <section class="hoja" id="hoja">

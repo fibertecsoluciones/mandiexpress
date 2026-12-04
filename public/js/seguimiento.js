@@ -77,7 +77,7 @@ async function pintarMapa() {
   const hay = [ped.puesto.lat != null, ped.lat != null, !!ubic].some(Boolean);
   const visible = hay && ped.modo === 'domicilio' && !['entregado', 'cancelado'].includes(ped.estado);
   const mostrar = (si) => {
-    $('#mapa').classList.toggle('oculto', !si);
+    $('#mapaCaja').classList.toggle('oculto', !si);
     $('#sinMapa').classList.toggle('oculto', si);
     $('#hoja').classList.toggle('alta', !si);
   };
