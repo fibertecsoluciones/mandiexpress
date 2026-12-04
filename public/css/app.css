@@ -228,8 +228,14 @@ details summary{cursor:pointer;font-weight:700;padding:10px 0}
 
 /* Leaflet: marcadores con estilo */
 .pin-mapa{display:grid;place-items:center;border-radius:50%;color:#fff;font-weight:800;font-size:12px;border:3px solid #fff;box-shadow:0 4px 12px rgba(0,0,0,.3)}
+/* Ondas "en vivo" alrededor de la moto (como DiDi / Mercado Libre) */
+.pin-mapa.pulso{position:relative}
+.pin-mapa.pulso::before,.pin-mapa.pulso::after{content:"";position:absolute;inset:-3px;border-radius:50%;background:var(--c,#1f6f8a);z-index:-1;animation:onda 2.2s ease-out infinite;pointer-events:none}
+.pin-mapa.pulso::after{animation-delay:1.1s}
+@keyframes onda{0%{transform:scale(1);opacity:.55}100%{transform:scale(3.2);opacity:0}}
 .leaflet-control-attribution{font-size:10px}
 
 @media (min-width:600px){.app{box-shadow:0 0 0 1px var(--line)}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 .acciones .btn,.acciones button,.fila button{white-space:nowrap;padding-left:12px;padding-right:12px}
+@media (prefers-reduced-motion:reduce){.pin-mapa.pulso::before,.pin-mapa.pulso::after{display:none}}

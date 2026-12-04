@@ -23,8 +23,23 @@ function cargarGoogle(key) {
   return cargaGoogle;
 }
 
-const pinHTML = (color, html, tam) =>
-  `<div class="pin-mapa" style="width:${tam}px;height:${tam}px;background:${color}">${html}</div>`;
+// Las claves 'rep' (cliente) y 'yo' (repartidor) son la moto: llevan las ondas de "en vivo"
+const CON_PULSO = new Set(['rep', 'yo']);
+const pinHTML = (color, html, tam, pulso = false) =>
+  `<div class="pin-mapa${pulso ? ' pulso' : ''}" style="width:${tam}px;height:${tam}px;background:${color};--c:${color}">${html}</div>`;
+
+/** Mueve suave de `de` a `a` en `ms` milisegundos, llamando paso({lat,lng}) en cada cuadro. */
+function animar(estado, de, a, ms, paso) {
+  cancelAnimationFrame(estado.raf);
+  if (!de || !ms || ms < 50 || matchMedia('(prefers-reduced-motion: reduce)').matches) { paso(a); return; }
+  const t0 = performance.now();
+  const cuadro = (t) => {
+    const f = Math.min(1, (t - t0) / ms);
+    paso({ lat: de.lat + (a.lat - de.lat) * f, lng: de.lng + (a.lng - de.lng) * f });
+    if (f < 1) estado.raf = requestAnimationFrame(cuadro);
+  };
+  estado.raf = requestAnimationFrame(cuadro);
+}
 
 /* ---------- Google Maps ---------- */
 function mapaGoogle(el) {
@@ -34,6 +49,9 @@ function mapaGoogle(el) {
     disableDefaultUI: true, zoomControl: false, gestureHandling: 'greedy', clickableIcons: false,
     styles: [{ featureType: 'poi', stylers: [{ visibility: 'off' }] }, { featureType: 'transit', stylers: [{ visibility: 'off' }] }],
   });
+
+  let tocado = 0;                                   // última vez que la persona movió el mapa con el dedo
+  mapa.addListener('dragstart', () => { tocado = Date.now(); });
 
   // Marcador con HTML propio (no requiere Map ID)
   class Marcador extends g.OverlayView {
@@ -48,20 +66,30 @@ function mapaGoogle(el) {
     onRemove() { this.div.remove(); }
     mover(pos) { this.pos = pos; this.draw(); }
   }
+  const anim = {};
 
   const capas = {}, lineas = {};
   return {
     tipo: 'google',
-    /** Dibuja (o actualiza) una línea de ruta. path = [[lat,lng],...]; vacío la borra. */
-    linea(k, path, color = '#e4126b') {
+    /** Dibuja (o actualiza) una línea. path = [[lat,lng],...]; vacío la borra. borde=false para la parte recorrida. */
+    linea(k, path, color = '#e4126b', borde = true) {
       const pts = (path || []).map(([lat, lng]) => ({ lat, lng }));
       if (!lineas[k]) {
         lineas[k] = [
-          new g.Polyline({ map: mapa, strokeColor: '#ffffff', strokeOpacity: 1, strokeWeight: 9, zIndex: 1 }),
-          new g.Polyline({ map: mapa, strokeColor: color, strokeOpacity: 0.95, strokeWeight: 5, zIndex: 2 }),
+          ...(borde ? [new g.Polyline({ map: mapa, strokeColor: '#ffffff', strokeOpacity: 1, strokeWeight: 9, zIndex: 1, clickable: false })] : []),
+          new g.Polyline({ map: mapa, strokeColor: color, strokeOpacity: borde ? 0.95 : 0.8, strokeWeight: borde ? 5 : 4, zIndex: borde ? 3 : 2, clickable: false }),
         ];
       }
       lineas[k].forEach((l) => l.setPath(pts));
+    },
+    /** Mantiene `pos` a la vista moviendo el mapa suave, salvo que la persona lo haya movido hace poco. */
+    seguir(pos) {
+      if (!pos || Date.now() - tocado < 20000) return;
+      const b = mapa.getBounds(); if (!b) return;
+      const ne = b.getNorthEast(), sw = b.getSouthWest();
+      const mLat = (ne.lat() - sw.lat()) * 0.2, mLng = (ne.lng() - sw.lng()) * 0.2;
+      const dentro = pos.lat < ne.lat() - mLat && pos.lat > sw.lat() + mLat * 2 && pos.lng < ne.lng() - mLng && pos.lng > sw.lng() + mLng;
+      if (!dentro) mapa.panTo(pos);
     },
     /** Calcula la ruta por calles con Google Routes. Regresa { path, distancia (m), duracion (s) } o { error }. */
     async ruta(origen, destino) {
@@ -94,11 +122,12 @@ function mapaGoogle(el) {
       } catch (e) { console.warn('Google Routes no disponible:', e.message); errores.push(`Routes no disponible: ${e.message}`); }
       return { error: errores[errores.length - 1] || 'Google no regresó ruta' };
     },
-    punto(k, ll, color, html, tam = 34) {
+    /** Pone o mueve un marcador. ms > 0 lo desliza suave hasta la nueva posición. */
+    punto(k, ll, color, html, tam = 34, ms = 0) {
       if (!ll || ll.lat == null) return null;
       const pos = { lat: Number(ll.lat), lng: Number(ll.lng) };
-      if (capas[k]) capas[k].mover(pos);
-      else { capas[k] = new Marcador(pos, pinHTML(color, html, tam)); capas[k].setMap(mapa); }
+      if (capas[k]) animar(anim[k] ||= {}, capas[k].pos, pos, ms, (p) => capas[k].mover(p));
+      else { capas[k] = new Marcador(pos, pinHTML(color, html, tam, CON_PULSO.has(k))); capas[k].setMap(mapa); }
       return pos;
     },
     encuadrar(pts, pad = {}) {
@@ -117,21 +146,30 @@ function mapaLeaflet(el) {
   const L = window.L;
   const mapa = L.map(el, { zoomControl: false, attributionControl: true });
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapa);
-  const capas = {}, lineas = {};
+  const capas = {}, lineas = {}, anim = {};
+  let tocado = 0;
+  mapa.on('dragstart', () => { tocado = Date.now(); });
   return {
     tipo: 'leaflet',
-    linea(k, path, color = '#e4126b') {
+    linea(k, path, color = '#e4126b', borde = true) {
       if (!lineas[k]) {
-        lineas[k] = [L.polyline([], { color: '#ffffff', weight: 9, opacity: 1 }).addTo(mapa), L.polyline([], { color, weight: 5, opacity: 0.95 }).addTo(mapa)];
+        lineas[k] = [
+          ...(borde ? [L.polyline([], { color: '#ffffff', weight: 9, opacity: 1, interactive: false }).addTo(mapa)] : []),
+          L.polyline([], { color, weight: borde ? 5 : 4, opacity: borde ? 0.95 : 0.8, interactive: false }).addTo(mapa),
+        ];
       }
       lineas[k].forEach((l) => l.setLatLngs(path || []));
     },
+    seguir(pos) {
+      if (!pos || Date.now() - tocado < 20000) return;
+      if (!mapa.getBounds().pad(-0.2).contains([pos.lat, pos.lng])) mapa.panTo([pos.lat, pos.lng], { animate: true });
+    },
     async ruta() { return { error: 'El mapa no es de Google (OpenStreetMap): no hay ruta por calles' }; },
-    punto(k, ll, color, html, tam = 34) {
+    punto(k, ll, color, html, tam = 34, ms = 0) {
       if (!ll || ll.lat == null) return null;
       const pos = { lat: Number(ll.lat), lng: Number(ll.lng) };
-      if (capas[k]) capas[k].setLatLng(pos);
-      else capas[k] = L.marker(pos, { icon: L.divIcon({ className: '', html: pinHTML(color, html, tam), iconSize: [tam, tam], iconAnchor: [tam / 2, tam / 2] }) }).addTo(mapa);
+      if (capas[k]) { const de = capas[k].getLatLng(); animar(anim[k] ||= {}, { lat: de.lat, lng: de.lng }, pos, ms, (p) => capas[k].setLatLng(p)); }
+      else capas[k] = L.marker(pos, { icon: L.divIcon({ className: '', html: pinHTML(color, html, tam, CON_PULSO.has(k)), iconSize: [tam, tam], iconAnchor: [tam / 2, tam / 2] }) }).addTo(mapa);
       return pos;
     },
     encuadrar(pts, pad = {}) {

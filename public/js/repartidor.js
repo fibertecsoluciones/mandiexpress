@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, distancia, minutos, ic, iniciales, avanceRuta, submuestra, fmtDistancia, avanzarEnRuta } from './comun.js';
+import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, distancia, minutos, ic, iniciales, submuestra, fmtDistancia, avanzarEnRuta, Seguidor } from './comun.js';
 import { crearMapa } from './mapa.js';
 
 const usuario = await requiereRol('repartidor');
@@ -51,7 +51,13 @@ function salirSimulacion() {
 }
 let simTimer = null;
 
-function nuevaPosicion(lat, lng) {
+let ultimaPosT = 0, msAnim = 0;
+function nuevaPosicion(lat, lng, precision = 0) {
+  // Lecturas muy imprecisas (más de 60 m, típico bajo techo) hacen brincar la moto: se ignoran si ya tenemos una
+  if (yo && precision > 60) return;
+  const t = Date.now();
+  msAnim = ultimaPosT ? Math.min(5000, Math.max(300, t - ultimaPosT)) * 0.95 : 0;
+  ultimaPosT = t;
   yo = { lat, lng };
   gpsTxt = SIMULAR ? 'Modo simulación: el repartidor avanza solo por la ruta.' : 'Compartiendo tu ubicación. Deja esta pantalla abierta.';
   const ahora = Date.now();
@@ -81,7 +87,7 @@ function iniciarGPS() {
   }
   if (watchId != null || !navigator.geolocation) return;
   pedirWakeLock();
-  watchId = navigator.geolocation.watchPosition((pos) => nuevaPosicion(pos.coords.latitude, pos.coords.longitude), () => {
+  watchId = navigator.geolocation.watchPosition((pos) => nuevaPosicion(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy), () => {
     gpsTxt = 'Activa la ubicación del celular para que el cliente te vea.';
     if ($('#gps')) $('#gps').textContent = gpsTxt;
   }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
@@ -158,14 +164,22 @@ function pintarDisponibles() {
   </article>`).join('') || `<div class="vacio">${ic('bike', 44)}<p><b>No hay mandaditos por ahora</b></p><p class="m" style="margin-top:4px">Te avisamos en cuanto haya uno.</p></div>`;
 }
 
+// Avance sobre la ruta del tramo actual (pega la posición a la calle y sabe cuánto falta)
+let seguidor = null, rutaSeguida = null, fueraDeRuta = 0;
+function avance() {
+  if (!activo || !yo || rutaActual?.tramo !== tramoDe(activo)) return null;
+  if (rutaSeguida !== rutaActual.path) { seguidor = new Seguidor(rutaActual.path); rutaSeguida = rutaActual.path; fueraDeRuta = 0; }
+  return seguidor.actualizar(yo);
+}
+
 function pintarEta() {
   const el = $('#eta'); if (!el || !activo) return;
   if (!yo) { el.textContent = ''; return; }
   const tramo = tramoDe(activo);
-  if (rutaActual?.tramo === tramo) {
-    const av = avanceRuta(rutaActual.path, yo);
-    const seg = rutaActual.duracion * (av.restante / Math.max(rutaActual.distancia, 1));
-    el.textContent = `${fmtDistancia(av.restante)} · ${Math.max(1, Math.round(seg / 60))} min`;
+  const pr = avance();
+  if (pr) {
+    const seg = rutaActual.duracion * (pr.restante / Math.max(rutaActual.distancia, 1));
+    el.textContent = `${fmtDistancia(pr.restante)} · ${Math.max(1, Math.round(seg / 60))} min`;
     return;
   }
   const meta = tramo === 'cliente' ? destino(activo) : origen(activo);
@@ -193,10 +207,14 @@ async function revisarRuta(m) {
     return;
   }
   if (calculando) return;
-  const av = rutaActual?.tramo === tramo ? avanceRuta(rutaActual.path, yo) : null;
+  const av = avance();
   const ahora = Date.now();
-  if (av) estadoRuta(`lista · ${fmtDistancia(av.restante)}`);
-  const necesita = av ? (av.desvio > 80 && ahora - ultimoIntento > 60000) : ahora - ultimoIntento > 20000;
+  if (av) {
+    fueraDeRuta = av.desvio > 50 ? fueraDeRuta + 1 : 0;
+    estadoRuta(fueraDeRuta ? 'fuera de la ruta…' : `lista · ${fmtDistancia(av.restante)}`);
+  }
+  // Recalcula si de verdad se fue por otra calle: 3 lecturas seguidas a más de 50 m y 30 s desde el último cálculo
+  const necesita = av ? (fueraDeRuta >= 3 && ahora - ultimoIntento > 30000) : ahora - ultimoIntento > 20000;
   if (!necesita) return;
   calculando = true; ultimoIntento = ahora;
   estadoRuta(av ? 'te desviaste, recalculando…' : 'calculando…');
@@ -207,7 +225,8 @@ async function revisarRuta(m) {
   if (!activo || activo.id !== pedidoId || tramoDe(activo) !== tramo) return;
   if (!r || r.error) { estadoRuta(`no se pudo calcular (${r?.error || 'sin respuesta'}). Reintento en 20 s`); return; }
   rutaActual = { tramo, path: submuestra(r.path), distancia: r.distancia, duracion: r.duracion };
-  m.linea('ruta', rutaActual.path);
+  fueraDeRuta = 0;
+  m.linea('ruta', rutaActual.path); m.linea('hecha', [], '#c9c4d1', false);
   estadoRuta(`lista · ${fmtDistancia(r.distancia)}`);
   pintarEta();
   api(`/api/mandaditos/${pedidoId}/ruta`, { method: 'POST', body: rutaActual }).catch(() => {});
@@ -219,13 +238,18 @@ async function actualizarMapa() {
   mapaP ||= crearMapa(el);
   const m = await mapaP;
   if (!m) { el.classList.add('oculto'); return; }
+  const pr = avance();
+  const visto = pr && pr.desvio < 45 ? pr.punto : yo;          // pegado a la calle si el GPS está cerca de la ruta
   const pts = [
     m.punto('puesto', origen(activo), '#e4126b', esc(iniciales(activo.puesto_nombre)), 34),
     m.punto('casa', destino(activo), '#14111a', ic('home', 16), 34),
-    m.punto('yo', yo, '#1f6f8a', ic('bike', 18), 40),
+    m.punto('yo', visto, '#1f6f8a', ic('moto', 18), 40, msAnim),
   ].filter(Boolean);
-  m.linea('ruta', rutaActual?.tramo === tramoDe(activo) ? rutaActual.path : []);
+  const vigente = rutaActual?.tramo === tramoDe(activo);
+  m.linea('ruta', pr ? pr.pendiente : vigente ? rutaActual.path : []);
+  m.linea('hecha', pr ? pr.hecho : [], '#c9c4d1', false);
   if (!encuadrado && pts.length) { m.encuadrar(pts, { top: 36, right: 36, bottom: 36, left: 36 }); encuadrado = pts.length > 1; }
+  else if (visto) m.seguir(visto);
   revisarRuta(m);
 }
 

@@ -1,8 +1,10 @@
-import { $, esc, api, dinero, cant, conectar, distancia, minutos, toast, ic, iniciales, avanceRuta, fmtDistancia } from './comun.js';
+import { $, esc, api, dinero, cant, conectar, distancia, minutos, toast, ic, iniciales, fmtDistancia, Seguidor } from './comun.js';
 import { crearMapa } from './mapa.js';
 
 const token = location.pathname.split('/').pop();
-let ped = null, ubic = null, ruta = null, mapaP = null, encuadrado = false;
+let ped = null, ubic = null, ruta = null, mapaP = null;
+// Seguimiento estilo app de delivery: la moto pegada a la calle, deslizándose, y la línea acortándose
+let seguidor = null, rutaSeguida = null, encuadreDe = null, ultimaUbicT = 0;
 
 $('#icAtras').innerHTML = ic('back');
 
@@ -26,10 +28,16 @@ function barra() {
 /** La ruta solo vale si corresponde al tramo actual (hacia el puesto antes de recoger, hacia la casa después). */
 const rutaVigente = () => (ruta && ped && ((ruta.tramo === 'cliente' && ped.estado === 'en_camino')
   || (ruta.tramo === 'puesto' && ['aceptado', 'listo'].includes(ped.estado))) ? ruta : null);
-const minutosRuta = (r, pos) => {
-  const av = avanceRuta(r.path, pos);
-  return { min: Math.max(1, Math.round((r.duracion * (av.restante / Math.max(r.distancia, 1))) / 60)), m: av.restante };
-};
+/** Avance del repartidor sobre la ruta vigente (o null si no hay ruta o ubicación). */
+function avance() {
+  const rv = rutaVigente();
+  if (!rv || !ubic) return null;
+  if (rutaSeguida !== rv.path) { seguidor = new Seguidor(rv.path); rutaSeguida = rv.path; }
+  return seguidor.actualizar({ lat: Number(ubic.lat), lng: Number(ubic.lng) });
+}
+const minutosRuta = (r, pr) => ({
+  min: Math.max(1, Math.round((r.duracion * (pr.restante / Math.max(r.distancia, 1))) / 60)), m: pr.restante,
+});
 
 function eta() {
   const dest = ped.lat != null ? { lat: ped.lat, lng: ped.lng } : null;
@@ -41,12 +49,12 @@ function eta() {
   if (!ubic) return `${nombre} tomó tu mandadito`;
   const hace = (Date.now() - new Date(ubic.actualizado || ubic.t || Date.now()).getTime()) / 60000;
   const viejo = hace > 2 ? ` · ubicación de hace ${Math.round(hace)} min` : '';
-  const rv = rutaVigente();
-  if (rv && ped.estado === 'en_camino') {
-    const { min, m } = minutosRuta(rv, ubic);
+  const rv = rutaVigente(), pr = rv ? avance() : null;
+  if (pr && ped.estado === 'en_camino') {
+    const { min, m } = minutosRuta(rv, pr);
     return m < 60 ? `${nombre} está llegando${viejo}` : `Llega en ~${min} min · ${fmtDistancia(m)}${viejo}`;
   }
-  if (rv && pu && dest) return `Llega a tu casa en ~${minutosRuta(rv, ubic).min + minutos(distancia(pu, dest))} min${viejo}`;
+  if (pr && pu && dest) return `Llega a tu casa en ~${minutosRuta(rv, pr).min + minutos(distancia(pu, dest))} min${viejo}`;
   if (ped.estado === 'en_camino' && dest) {
     const m = distancia(ubic, dest);
     return m < 60 ? `${nombre} está llegando${viejo}` : `Llega en ~${minutos(m)} min${viejo}`;
@@ -79,17 +87,26 @@ async function pintarMapa() {
   mapaP ||= crearMapa($('#mapa'));
   const m = await mapaP;
   if (!m) { mostrar(false); return; }
+  // La moto se pega a la calle (si el GPS está a menos de 45 m de la ruta) y se desliza hasta su nueva posición
+  const pr = avance();
+  const visto = pr && pr.desvio < 45 ? pr.punto : ubic;
+  const ahora = Date.now();
+  const ms = ultimaUbicT ? Math.min(5000, Math.max(400, ahora - ultimaUbicT)) * 0.95 : 0;
+  ultimaUbicT = ahora;
   const lista = [
     m.punto('puesto', ped.puesto, '#e4126b', esc(iniciales(ped.puesto.nombre)), 34),
     m.punto('casa', { lat: ped.lat, lng: ped.lng }, '#14111a', 'Tú', 34),
-    m.punto('rep', ubic, '#1f6f8a', ic('bike', 18), 40),
+    m.punto('rep', visto, '#1f6f8a', ic('moto', 18), 40, ms),
   ].filter(Boolean);
-  m.linea('ruta', rutaVigente()?.path || []);
-  if (!encuadrado || lista.length > 1) {
-    // Deja espacio abajo para la hoja que tapa parte del mapa
+  // Lo que falta en rosa; lo recorrido en gris
+  m.linea('ruta', pr ? pr.pendiente : rutaVigente()?.path || []);
+  m.linea('hecha', pr ? pr.hecho : [], '#c9c4d1', false);
+  // Encuadra una sola vez por tramo; después el mapa solo sigue a la moto, sin brincar
+  const clave = `${ped.estado === 'en_camino' ? 'cliente' : 'puesto'}:${!!visto}`;
+  if (encuadreDe !== clave) {
     m.encuadrar(lista, { top: 80, left: 50, right: 50, bottom: Math.round(innerHeight * 0.12) + 50 });
-    encuadrado = true;
-  }
+    encuadreDe = clave;
+  } else if (visto) m.seguir(visto);
 }
 
 function pintar() {

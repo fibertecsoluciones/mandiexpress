@@ -186,3 +186,50 @@ export function avanzarEnRuta(path, pos, metros) {
   }
   return cur;
 }
+
+/**
+ * Sigue el avance de un repartidor sobre una ruta, como en las apps de delivery:
+ * pega su posición a la calle (proyección sobre el trazo), avanza siempre hacia adelante
+ * (no "salta" a otra parte de la ruta que pase cerca) y da lo que falta y lo recorrido.
+ */
+export class Seguidor {
+  constructor(path) {
+    this.path = path.map(toLL);
+    this.i = 0;
+    // metros desde cada vértice hasta el final
+    this.suf = new Array(this.path.length).fill(0);
+    for (let k = this.path.length - 2; k >= 0; k--) this.suf[k] = this.suf[k + 1] + distancia(this.path[k], this.path[k + 1]);
+    this.total = this.suf[0];
+  }
+
+  proyectar(pos, desde, hasta) {
+    const kx = 111320 * Math.cos((pos.lat * Math.PI) / 180), ky = 110540;
+    let mejor = null;
+    for (let k = Math.max(0, desde); k < Math.min(this.path.length - 1, hasta); k++) {
+      const A = this.path[k], B = this.path[k + 1];
+      const ax = (A.lng - pos.lng) * kx, ay = (A.lat - pos.lat) * ky, bx = (B.lng - pos.lng) * kx, by = (B.lat - pos.lat) * ky;
+      const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+      const t = l2 ? Math.min(1, Math.max(0, -(ax * dx + ay * dy) / l2)) : 0;
+      const d = Math.hypot(ax + t * dx, ay + t * dy);
+      if (!mejor || d < mejor.desvio) mejor = { i: k, t, desvio: d, punto: { lat: A.lat + (B.lat - A.lat) * t, lng: A.lng + (B.lng - A.lng) * t } };
+    }
+    return mejor;
+  }
+
+  /** Regresa { punto (pegado a la calle), desvio (m), restante (m), pendiente [[lat,lng]], hecho [[lat,lng]] }. */
+  actualizar(pos) {
+    if (!pos || this.path.length < 2) return null;
+    // Primero busca cerca de donde iba (hacia adelante); si no cuadra, en toda la ruta
+    let pr = this.proyectar(pos, this.i - 2, this.i + 40);
+    if (!pr || pr.desvio > 60) {
+      const todo = this.proyectar(pos, 0, this.path.length);
+      if (todo && (!pr || todo.desvio < pr.desvio - 20)) pr = todo;
+    }
+    this.i = pr.i;
+    const p = [pr.punto.lat, pr.punto.lng];
+    pr.restante = distancia(pr.punto, this.path[pr.i + 1]) + this.suf[pr.i + 1];
+    pr.pendiente = [p, ...this.path.slice(pr.i + 1).map((q) => [q.lat, q.lng])];
+    pr.hecho = [...this.path.slice(0, pr.i + 1).map((q) => [q.lat, q.lng]), p];
+    return pr;
+  }
+}
