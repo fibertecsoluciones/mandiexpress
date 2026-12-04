@@ -240,3 +240,65 @@ details summary{cursor:pointer;font-weight:700;padding:10px 0}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 .acciones .btn,.acciones button,.fila button{white-space:nowrap;padding-left:12px;padding-right:12px}
 @media (prefers-reduced-motion:reduce){.pin-mapa.pulso::before,.pin-mapa.pulso::after{display:none}}
+
+/* ===================== UX profesional ===================== */
+/* Diálogo de confirmación (hoja inferior) */
+.dialogo-capa{position:fixed;inset:0;background:rgba(20,17,26,.45);z-index:200;display:flex;align-items:flex-end;justify-content:center;opacity:0;transition:opacity .2s}
+.dialogo-capa.on{opacity:1}
+.dialogo{background:var(--card);width:100%;max-width:560px;border-radius:28px 28px 0 0;padding:24px 20px calc(20px + var(--safe));transform:translateY(40px);transition:transform .25s cubic-bezier(.2,.9,.3,1)}
+.dialogo-capa.on .dialogo{transform:none}
+.dialogo h2{margin-bottom:8px}
+.dialogo .m{margin-bottom:20px;font-size:.95rem}
+.peligro-lleno{background:var(--danger);color:#fff}
+
+/* Mantener presionado: el botón se llena mientras lo sostienes */
+.mantener{position:relative;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+.mantener::before{content:"";position:absolute;inset:0;background:rgba(0,0,0,.22);transform-origin:left;transform:scaleX(var(--p,0));pointer-events:none}
+.mantener>*{position:relative}
+.ayuda-mantener{display:block;text-align:center;font-size:.78rem;color:var(--mute);margin-top:6px}
+
+/* Sin conexión */
+.sin-red{position:fixed;left:0;right:0;top:0;z-index:150;background:var(--ink);color:#fff;text-align:center;font-weight:700;font-size:.88rem;padding:calc(8px + env(safe-area-inset-top,0px)) 12px 8px;transform:translateY(-100%);transition:transform .25s}
+.sin-red.on{transform:none}
+
+/* Siluetas de carga */
+.sk{background:linear-gradient(90deg,#eceaf0 25%,#f6f5f8 50%,#eceaf0 75%);background-size:200% 100%;animation:brillo 1.2s linear infinite;border-radius:8px}
+.sk-linea{height:12px;margin:8px 0}
+.sk-portada{height:116px;border-radius:var(--r-lg) var(--r-lg) 0 0;margin:0}
+.sk-tienda{background:var(--card);border-radius:var(--r-lg);box-shadow:var(--sh);padding:0 0 16px;overflow:hidden}
+.sk-tienda .sk-linea{margin:14px 16px 0}
+@keyframes brillo{to{background-position:-200% 0}}
+
+/* Validación de campos */
+input[aria-invalid=true],textarea[aria-invalid=true]{border-color:var(--danger);background:var(--danger-soft)}
+.campo-err{color:#b42318;font-size:.84rem;font-weight:600;margin:6px 2px 0}
+
+/* Etiquetas de los pasos bajo la barra de progreso */
+.barra-etq{display:grid;grid-template-columns:repeat(var(--n,4),1fr);gap:6px;margin:-10px 0 16px;font-size:.72rem;color:var(--mute);font-weight:600}
+.barra-etq span.d{color:var(--ok)}
+.barra-etq span.c{color:var(--ink);font-weight:800}
+
+/* Tarjeta de pedido en curso en el inicio */
+.en-curso{display:flex;align-items:center;gap:12px;margin:16px 16px 0;background:var(--card);border-radius:var(--r-lg);padding:14px;box-shadow:0 0 0 2px var(--brand),var(--sh)}
+.en-curso .txt{flex:1}
+.en-curso b{display:block}
+.en-curso .vivo{width:10px;height:10px;border-radius:50%;background:var(--brand);flex:none;box-shadow:0 0 0 0 rgba(228,18,107,.5);animation:latido 1.6s infinite}
+@keyframes latido{70%{box-shadow:0 0 0 10px rgba(228,18,107,0)}100%{box-shadow:0 0 0 0 rgba(228,18,107,0)}}
+
+/* Acción principal fija abajo (repartidor) */
+.accion-fija{position:fixed;left:50%;transform:translateX(-50%);bottom:0;width:100%;max-width:560px;z-index:25;padding:20px 16px calc(14px + var(--safe));background:linear-gradient(rgba(246,245,248,0),var(--bg) 30%)}
+.accion-fija>button,.accion-fija>p{width:100%}
+.accion-fija .m{text-align:center;background:var(--card);border-radius:14px;padding:14px;box-shadow:var(--sh)}
+.app.con-accion{padding-bottom:150px!important}
+
+/* Pasos numerados (confirmación) */
+.pasos-num{list-style:none;padding:0;margin:16px 0 0;text-align:left;display:grid;gap:12px}
+.pasos-num li{display:flex;gap:12px;align-items:flex-start}
+.pasos-num i{flex:none;width:28px;height:28px;border-radius:50%;background:var(--brand-soft);color:var(--brand-2);font-style:normal;font-weight:800;display:grid;place-items:center;font-size:.9rem}
+
+/* Espera del pedido para el vendedor */
+.espera{font-size:.75rem;font-weight:800;border-radius:999px;padding:3px 9px;background:var(--warn-soft);color:#b54708;white-space:nowrap}
+.espera.tarde{background:var(--danger);color:#fff;animation:latido-r 1.6s infinite}
+@keyframes latido-r{50%{opacity:.75}}
+
+@media (prefers-reduced-motion:reduce){.sk,.en-curso .vivo,.espera.tarde{animation:none}}

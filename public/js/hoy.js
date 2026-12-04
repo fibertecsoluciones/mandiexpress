@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, conectar, iniciales, ic, CATEGORIAS, navCliente } from './comun.js';
+import { $, esc, api, dinero, conectar, iniciales, ic, CATEGORIAS, navCliente, esqueleto } from './comun.js';
 
 let cat = '', puestos = [], q = '';
 const ENVIO_TXT = (p) => (p.lleva_domicilio ? 'Envío a domicilio' : 'Solo para recoger');
@@ -58,6 +58,27 @@ $('#cats').addEventListener('click', (e) => {
 });
 $('#q').addEventListener('input', (e) => { q = e.target.value.trim(); pintar(); });
 
+/* Tarjeta fija de "tu pedido en curso" (como DiDi / Mercado Libre) */
+const EN_CURSO = { enviado: 'Esperando confirmación', aceptado: 'Lo están preparando', listo: 'Ya está listo', en_camino: 'Va en camino a tu casa' };
+async function pedidoEnCurso() {
+  let mios = [];
+  try { mios = (JSON.parse(localStorage.getItem('misPedidos')) || []).filter((p) => Date.now() - p.fecha < 864e5).slice(0, 3); } catch { /* */ }
+  for (const p of mios) {
+    const d = await api(`/api/seguimiento/${encodeURIComponent(p.token)}`).catch(() => null);
+    const e = d?.pedido?.estado;
+    if (e && EN_CURSO[e]) {
+      $('#enCurso').innerHTML = `<a class="en-curso" href="/p/${esc(p.token)}"><span class="vivo" aria-hidden="true"></span>
+        <span class="txt"><b>Tu pedido de ${esc(p.puesto)}</b><span class="m">${EN_CURSO[e]}${e === 'listo' && d.pedido.modo === 'recoger' ? ': pasa por él' : ''}</span></span>
+        <span class="chip brand">Ver</span></a>`;
+      return;
+    }
+  }
+  $('#enCurso').innerHTML = '';
+}
+
+$('#tiendas').innerHTML = esqueleto(3, 'tienda');
 pintarCats();
 cargar();
+pedidoEnCurso();
+setInterval(pedidoEnCurso, 30000);
 conectar({ tipo: 'hoy' }, { 'puesto:cambio': cargar });

@@ -23,6 +23,9 @@ function barra() {
   const nivel = pasosLista().indexOf(ped.estado);
   $('#barra').style.setProperty('--n', pasos.length);
   $('#barra').innerHTML = ped.estado === 'cancelado' ? '' : pasos.map((_, i) => `<i class="${i < nivel ? 'd' : i === nivel ? 'c' : ''}"></i>`).join('');
+  const NOMBRE = { aceptado: 'Confirmado', listo: 'Listo', en_camino: 'En camino', entregado: ped.modo === 'domicilio' ? 'Entregado' : 'Recogido' };
+  $('#barraEtq').style.setProperty('--n', pasos.length);
+  $('#barraEtq').innerHTML = ped.estado === 'cancelado' ? '' : pasos.map((k, i) => `<span class="${i < nivel ? 'd' : i === nivel ? 'c' : ''}">${NOMBRE[k]}</span>`).join('');
 }
 
 /** La ruta solo vale si corresponde al tramo actual (hacia el puesto antes de recoger, hacia la casa después). */

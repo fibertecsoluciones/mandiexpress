@@ -1,10 +1,14 @@
-import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, ESTADOS, ic } from './comun.js';
+import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, ESTADOS, ic, confirmar, haceCuanto } from './comun.js';
 
 let puesto, productos = [], pedidos = [], editando = null, domicilio = true;
 
 const usuario = await requiereRol('vendedor');
 $('#salir').innerHTML = ic('logout', 20);
-$('#salir').addEventListener('click', salir);
+$('#salir').addEventListener('click', async () => {
+  const activos = pedidos.filter((p) => ['enviado', 'aceptado', 'listo'].includes(p.estado)).length;
+  if (activos && !(await confirmar({ titulo: '¿Salir de tu puesto?', texto: `Tienes ${activos} pedido${activos > 1 ? 's' : ''} sin terminar. Si sales, no te van a sonar los pedidos nuevos.`, si: 'Salir de todos modos' }))) return;
+  salir();
+});
 $('#icPed').innerHTML = ic('receipt', 24);
 $('#icMenu').innerHTML = ic('menu', 24);
 $('#icAj').innerHTML = ic('store', 24);
@@ -101,6 +105,12 @@ const ACCIONES = {
   en_camino: (p) => `<p class="m" style="display:flex;gap:8px;align-items:center">${ic('bike', 18)}En camino con ${esc(p.repartidor_nombre || 'el repartidor')}</p>`,
 };
 
+/** Cuánto lleva el pedido sin aceptar: "Recién llegó" · "Esperando 3 min" (en rojo desde 5 min). */
+function espera(fecha) {
+  const min = Math.floor((Date.now() - new Date(fecha)) / 60000);
+  return min < 1 ? 'Recién llegó' : `Esperando ${haceCuanto(fecha).replace('hace ', '')}`;
+}
+
 function tarjeta(p) {
   const hora = new Date(p.creado).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' });
   const acc = (ACCIONES[p.estado] || (() => ''))(p);
@@ -109,7 +119,7 @@ function tarjeta(p) {
     <div class="cuerpo">
       <div class="datos">
         <span>${ic(p.modo === 'domicilio' ? 'bike' : 'store', 16)}${p.modo === 'domicilio' ? 'A domicilio · ' + esc(p.direccion_entrega || '') : 'Pasa a recoger'}</span>
-        <span>${ic('clock', 16)}${hora} · ${esc(p.metodo_pago)}</span>
+        <span>${ic('clock', 16)}${hora} · ${esc(p.metodo_pago)}${p.estado === 'enviado' ? ` <span class="espera ${Date.now() - new Date(p.creado) > 5 * 60000 ? 'tarde' : ''}">${espera(p.creado)}</span>` : ''}</span>
       </div>
       <ul>${p.items.map((i) => `<li><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}</span><span>${dinero(i.importe)}</span></li>`).join('')}</ul>
       ${p.notas ? `<p class="m" style="background:var(--warn-soft);color:#7a3d00;padding:8px 10px;border-radius:10px">Nota: ${esc(p.notas)}</p>` : ''}
@@ -133,6 +143,9 @@ function pintarPedidos() {
 
 $('#pedidos').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-acc]'); if (!b) return;
+  if (b.dataset.acc === 'cancelar' && !(await confirmar({
+    titulo: `¿Rechazar el pedido #${b.dataset.id}?`, texto: 'El cliente verá que su pedido fue cancelado. Esto no se puede deshacer.', si: 'Sí, rechazar', no: 'No, regresar', peligro: true,
+  }))) return;
   b.disabled = true;
   try { await api(`/api/mi-puesto/pedidos/${b.dataset.id}/${b.dataset.acc}`, { method: 'POST' }); await cargarPedidos(); }
   catch (err) { toast(err.message); b.disabled = false; }
@@ -152,6 +165,7 @@ try {
   await cargarPedidos();
   conectar({ tipo: 'puesto' }, { 'pedido:nuevo': cargarPedidos, 'pedido:estado': cargarPedidos });
   setInterval(cargarPedidos, 60000);
+  setInterval(pintarPedidos, 30000);          // actualiza "Esperando X min"
 } catch (e) {
   $('#tPedidos').innerHTML = `<div class="panel"><p class="err" style="margin:0">${esc(e.message)}</p><p class="m" style="margin-top:10px">Sesión de ${esc(usuario.nombre)}.</p></div>`;
 }

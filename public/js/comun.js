@@ -233,3 +233,105 @@ export class Seguidor {
     return pr;
   }
 }
+
+/* ---------- UX: diálogo de confirmación ---------- */
+/** Hoja inferior para confirmar acciones importantes. Regresa una promesa con true/false. */
+export function confirmar({ titulo, texto = '', si = 'Sí', no = 'Cancelar', peligro = false }) {
+  return new Promise((resolver) => {
+    const previo = document.activeElement;
+    const capa = document.createElement('div');
+    capa.className = 'dialogo-capa';
+    capa.innerHTML = `<div class="dialogo" role="alertdialog" aria-modal="true" aria-labelledby="dlgT" aria-describedby="dlgX">
+      <h2 id="dlgT"></h2><p class="m" id="dlgX"></p>
+      <div class="fila"><button class="out" data-r="0"></button><button class="${peligro ? 'peligro-lleno' : 'pri'}" data-r="1"></button></div></div>`;
+    capa.querySelector('#dlgT').textContent = titulo;
+    capa.querySelector('#dlgX').textContent = texto;
+    capa.querySelector('[data-r="0"]').textContent = no;
+    capa.querySelector('[data-r="1"]').textContent = si;
+    const cerrar = (r) => { capa.classList.remove('on'); setTimeout(() => capa.remove(), 200); document.removeEventListener('keydown', tecla); previo?.focus?.(); resolver(r); };
+    const tecla = (e) => { if (e.key === 'Escape') cerrar(false); };
+    capa.addEventListener('click', (e) => { const b = e.target.closest('[data-r]'); if (b) cerrar(b.dataset.r === '1'); else if (e.target === capa) cerrar(false); });
+    document.addEventListener('keydown', tecla);
+    document.body.append(capa);
+    requestAnimationFrame(() => capa.classList.add('on'));
+    capa.querySelector('[data-r="0"]').focus();
+  });
+}
+
+/* ---------- UX: mantener presionado para confirmar ---------- */
+/**
+ * Convierte un botón en "mantén presionado" (evita toques accidentales, p. ej. en la moto).
+ * Con teclado o lector de pantalla pide confirmación con un diálogo.
+ */
+export function mantenerPresionado(boton, accion, { ms = 900, titulo = '¿Confirmas?' } = {}) {
+  let t0 = 0, raf = 0, listo = false;
+  boton.classList.add('mantener');
+  const fin = () => { cancelAnimationFrame(raf); boton.style.setProperty('--p', 0); boton.classList.remove('presionando'); };
+  const paso = (t) => {
+    const p = Math.min(1, (t - t0) / ms);
+    boton.style.setProperty('--p', p);
+    if (p >= 1) { listo = true; fin(); if (navigator.vibrate) navigator.vibrate(40); accion(); return; }
+    raf = requestAnimationFrame(paso);
+  };
+  boton.addEventListener('pointerdown', (e) => {
+    if (e.button > 0) return;
+    // Captura el dedo: si la pantalla se recorre unos píxeles mientras lo sostiene, no se cancela
+    try { boton.setPointerCapture(e.pointerId); } catch { /* */ }
+    listo = false; t0 = performance.now(); boton.classList.add('presionando'); raf = requestAnimationFrame(paso);
+  });
+  // Solo se cancela al levantar el dedo (o si el sistema cancela el toque)
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((ev) => boton.addEventListener(ev, fin));
+  boton.addEventListener('contextmenu', (e) => e.preventDefault());
+  boton.addEventListener('click', async (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (e.detail === 0 && !listo && await confirmar({ titulo })) accion();   // teclado
+    else if (e.detail > 0 && !listo) toast('Mantén presionado el botón para confirmar');
+  });
+}
+
+/* ---------- UX: aviso de sin conexión ---------- */
+function avisoRed() {
+  let el = document.getElementById('sinRed');
+  if (navigator.onLine) { el?.classList.remove('on'); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'sinRed'; el.className = 'sin-red'; el.setAttribute('role', 'status'); el.textContent = 'Sin conexión. Revisando tu señal…'; document.body.append(el); }
+  requestAnimationFrame(() => el.classList.add('on'));
+}
+addEventListener('online', avisoRed);
+addEventListener('offline', avisoRed);
+if (typeof document !== 'undefined' && document.readyState !== 'loading') avisoRed(); else addEventListener('DOMContentLoaded', avisoRed);
+
+/* ---------- UX: utilidades de presentación ---------- */
+/** "hace 3 min" */
+export function haceCuanto(fecha) {
+  const min = Math.floor((Date.now() - new Date(fecha).getTime()) / 60000);
+  if (min < 1) return 'ahora';
+  if (min < 60) return `hace ${min} min`;
+  const h = Math.floor(min / 60);
+  return `hace ${h} h${min % 60 ? ` ${min % 60} min` : ''}`;
+}
+
+/** Siluetas de carga (skeleton). tipo: 'tienda' | 'producto' | 'fila' */
+export function esqueleto(n = 3, tipo = 'tienda') {
+  const uno = {
+    tienda: '<div class="sk-tienda"><div class="sk sk-portada"></div><div class="sk sk-linea" style="width:60%"></div><div class="sk sk-linea" style="width:85%"></div></div>',
+    producto: '<div class="prod"><div class="txt"><div class="sk sk-linea" style="width:55%"></div><div class="sk sk-linea" style="width:30%"></div></div><div class="sk" style="width:44px;height:44px;border-radius:14px"></div></div>',
+    fila: '<div class="item"><div class="sk" style="width:44px;height:44px;border-radius:14px"></div><div class="txt"><div class="sk sk-linea" style="width:60%"></div><div class="sk sk-linea" style="width:40%"></div></div></div>',
+  }[tipo];
+  return `<div aria-busy="true" aria-label="Cargando">${uno.repeat(n)}</div>`;
+}
+
+/** Formatea un teléfono de 10 dígitos mientras se escribe: 55 1234 5678 */
+export function formatoTelefono(v) {
+  const d = String(v).replace(/\D/g, '').slice(0, 10);
+  return [d.slice(0, 2), d.slice(2, 6), d.slice(6)].filter(Boolean).join(' ');
+}
+
+/** Marca un campo como inválido con su mensaje debajo (o lo limpia con msg vacío). */
+export function marcarCampo(input, msg) {
+  const id = `${input.id}-err`;
+  let el = document.getElementById(id);
+  if (!msg) { input.removeAttribute('aria-invalid'); el?.remove(); return; }
+  input.setAttribute('aria-invalid', 'true');
+  if (!el) { el = document.createElement('p'); el.id = id; el.className = 'campo-err'; input.insertAdjacentElement('afterend', el); input.setAttribute('aria-describedby', id); }
+  el.textContent = msg;
+}

@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, toast, ic, iniciales } from './comun.js';
+import { $, esc, api, dinero, toast, ic, iniciales, esqueleto, formatoTelefono, marcarCampo } from './comun.js';
 
 const slug = decodeURIComponent(location.pathname.slice(1));
 const KEY = `carrito:${slug}`;
@@ -17,6 +17,10 @@ $('#regresar').innerHTML = ic('back');
 $('#ubicarme').innerHTML = `${ic('pin', 20)}Usar mi ubicación actual`;
 $('#icOk').innerHTML = ic('check', 48);
 $('#wa').innerHTML = `${ic('chat', 20)}Enviar por WhatsApp`;
+$('#productos').innerHTML = esqueleto(4, 'producto');
+// Teléfono con formato mientras se escribe, y los errores se quitan al corregir
+$('#telefono').addEventListener('input', (e) => { e.target.value = formatoTelefono(e.target.value); marcarCampo(e.target, ''); });
+for (const id of ['nombre', 'direccion']) $('#' + id).addEventListener('input', (e) => marcarCampo(e.target, ''));
 
 function lineas() {
   return productos.filter((p) => carrito[p.id] > 0 && p.disponible).map((p) => ({ p, c: carrito[p.id], imp: p.precio * carrito[p.id] }));
@@ -115,10 +119,19 @@ $('#form').addEventListener('submit', async (e) => {
     ...(ubic || {}),
   };
   const m = puesto.lleva_domicilio ? modo : 'recoger';
-  if (m === 'domicilio' && !cliente.direccion) return void ($('#err').textContent = 'Escribe la dirección de entrega');
-  if (cliente.nombre.length < 2) return void ($('#err').textContent = 'Escribe tu nombre');
-  if (cliente.telefono.replace(/\D/g, '').length < 10) return void ($('#err').textContent = 'Escribe tu WhatsApp a 10 dígitos');
+  // Validación junto a cada campo; lleva al primero con error
+  const errores = [
+    [$('#direccion'), m === 'domicilio' && !cliente.direccion ? 'Escribe la calle y número para el repartidor' : ''],
+    [$('#nombre'), cliente.nombre.length < 2 ? 'Escribe tu nombre' : ''],
+    [$('#telefono'), cliente.telefono.replace(/\D/g, '').length !== 10 ? 'Tu WhatsApp debe tener 10 dígitos' : ''],
+  ];
+  errores.forEach(([el, msg]) => marcarCampo(el, msg));
+  const primero = errores.find(([, msg]) => msg);
+  if (primero) { primero[0].scrollIntoView({ behavior: 'smooth', block: 'center' }); primero[0].focus({ preventScroll: true }); return; }
+  cliente.telefono = cliente.telefono.replace(/\D/g, '');
+  const resumen = lineas(), totalFinal = subtotal() + envioActual();
   $('#enviar').disabled = true;
+  $('#enviar').firstElementChild.textContent = 'Enviando pedido…';
   try {
     const r = await api('/api/pedidos', { method: 'POST', body: {
       puesto: slug, modo: m, metodo_pago: pago, notas: $('#notas').value.trim() || undefined,
@@ -129,6 +142,10 @@ $('#form').addEventListener('submit', async (e) => {
     guardar('misPedidos', [{ id: r.id, token: r.token, puesto: puesto.nombre, color: puesto.color, total: r.total, fecha: Date.now() }, ...mios]);
     carrito = {}; guardar(KEY, carrito);
     $('#folio').textContent = r.id;
+    $('#paso3t').textContent = m === 'domicilio' ? 'Recíbelo en tu puerta' : 'Pasa a recogerlo';
+    $('#paso3m').textContent = m === 'domicilio' ? 'Verás al repartidor en el mapa.' : `Te avisamos cuando ${puesto.nombre} lo tenga listo.`;
+    $('#resumenListo').innerHTML = `<h2 style="margin-bottom:8px">${esc(puesto.nombre)}</h2>${resumen.map((l) => `<div class="linea"><span>${esc(fmtCant(l.c, l.p.unidad))}${l.p.unidad === 'pieza' ? ' ×' : ''} ${esc(l.p.nombre)}</span><span>${dinero(l.imp)}</span></div>`).join('')}
+      <div class="linea total"><span>Total</span><span>${dinero(totalFinal)}</span></div><p class="m">${m === 'domicilio' ? 'A domicilio' : 'Recoges en el puesto'} · ${esc(pago)}</p>`;
     $('#wa').href = r.whatsapp;
     $('#seg').href = `/p/${r.token}`;
     ver('vListo');
@@ -137,6 +154,7 @@ $('#form').addEventListener('submit', async (e) => {
     if (err.status === 409) { await cargar(); }
   } finally {
     $('#enviar').disabled = false;
+    $('#enviar').firstElementChild.textContent = 'Hacer pedido';
   }
 });
 
@@ -155,5 +173,5 @@ async function cargar() {
 }
 
 const c = leer('cliente', null);
-if (c) { $('#nombre').value = c.nombre || ''; $('#telefono').value = c.telefono || ''; $('#direccion').value = c.direccion || ''; $('#referencia').value = c.referencia || ''; }
+if (c) { $('#nombre').value = c.nombre || ''; $('#telefono').value = formatoTelefono(c.telefono || ''); $('#direccion').value = c.direccion || ''; $('#referencia').value = c.referencia || ''; }
 cargar();

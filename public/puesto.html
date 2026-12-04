@@ -70,9 +70,14 @@
     <div class="exito">
       <div class="circulo" id="icOk"></div>
       <h1>¡Pedido #<span id="folio"></span> enviado!</h1>
-      <p class="m" style="margin:8px auto 24px;max-width:320px">Último paso: avísale al vendedor por WhatsApp. El mensaje ya va escrito.</p>
-      <a class="btn ok blk" id="wa" target="_blank" rel="noopener"></a>
+      <ol class="pasos-num">
+        <li><i>1</i><span><b>Avísale al vendedor</b><br><span class="m">Toca el botón verde: el mensaje ya va escrito.</span></span></li>
+        <li><i>2</i><span><b>Espera su confirmación</b><br><span class="m">Te avisamos en el seguimiento cuando lo acepte.</span></span></li>
+        <li><i>3</i><span><b id="paso3t">Recíbelo en tu puerta</b><br><span class="m" id="paso3m">Verás al repartidor en el mapa.</span></span></li>
+      </ol>
+      <a class="btn ok blk" id="wa" target="_blank" rel="noopener" style="margin-top:20px"></a>
       <a class="btn out blk" id="seg" style="margin-top:10px">Seguir mi pedido</a>
+      <div class="panel" id="resumenListo" style="margin:20px 0 0;text-align:left"></div>
     </div>
   </section>
 </div>

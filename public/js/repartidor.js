@@ -1,10 +1,13 @@
-import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, distancia, minutos, ic, iniciales, submuestra, fmtDistancia, avanzarEnRuta, Seguidor } from './comun.js';
+import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, distancia, minutos, ic, iniciales, submuestra, fmtDistancia, avanzarEnRuta, Seguidor, confirmar, mantenerPresionado } from './comun.js';
 import { crearMapa } from './mapa.js';
 
 const usuario = await requiereRol('repartidor');
 $('#nombre').textContent = `Hola, ${usuario.nombre}`;
 $('#salir').innerHTML = ic('logout', 20);
-$('#salir').addEventListener('click', async () => { pararGPS(); await salir(); });
+$('#salir').addEventListener('click', async () => {
+  if (activo && !(await confirmar({ titulo: '¿Salir con un mandadito en curso?', texto: 'El cliente dejará de ver dónde vas hasta que vuelvas a entrar.', si: 'Salir de todos modos' }))) return;
+  pararGPS(); await salir();
+});
 
 let activo = null, disponibles = [], yo = null, mapaP = null, encuadrado = false;
 // Ruta por calles: se calcula al empezar cada tramo y solo se recalcula si te desvías (cada cálculo cuesta)
@@ -22,7 +25,7 @@ function pintarConexion() {
     $('.ops-head').insertAdjacentHTML('beforeend', '<div id="avisoSim" style="margin-top:12px;background:#e5484d;color:#fff;border-radius:14px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:700"><span>MODO SIMULACIÓN: tu ubicación no es real</span><button class="sm" id="salirSim" style="background:#fff;color:#b42318">Salir</button></div>');
     $('#salirSim').addEventListener('click', () => { salirSimulacion(); toast('Simulación apagada'); if (activo) { pararGPS(); iniciarGPS(); } });
   }
-  $('#bloqueDisp').classList.toggle('oculto', !conectado);
+  $('#bloqueDisp').classList.toggle('oculto', !conectado || !!activo);   // con un mandadito en curso no estorban los disponibles
 }
 $('#conectado').addEventListener('click', () => {
   conectado = !conectado;
@@ -117,13 +120,17 @@ const cobro = (p) => (p.metodo_pago === 'efectivo' ? `Cobrar ${dinero(p.total)} 
 let mapaPedidoId = null, tramoPintado = null;
 
 function pintarActivo() {
-  if (!activo) { $('#activo').innerHTML = ''; mapaP = null; mapaPedidoId = null; tramoPintado = null; pararGPS(); return; }
+  if (!activo) {
+    $('#activo').innerHTML = ''; mapaP = null; mapaPedidoId = null; tramoPintado = null; pararGPS();
+    $('#accionFija').innerHTML = ''; $('#accionFija').classList.add('oculto'); $('.app').classList.remove('con-accion');
+    return;
+  }
   const p = activo;
   const enCamino = p.estado === 'en_camino';
   const principal = enCamino
-    ? `<button class="ok" data-acc="entregado">${ic('check', 20)}Entregado y cobrado</button>`
-    : p.estado === 'listo' ? `<button class="pri" data-acc="recogido">${ic('bag', 20)}Ya lo recogí</button>`
-      : '<p class="m" style="align-self:center">Esperando a que el vendedor lo marque listo…</p>';
+    ? `<button class="ok blk" id="btnEntregar" style="min-height:60px;border-radius:18px">${ic('check', 20)}<span>Mantén presionado: entregado</span></button><span class="ayuda-mantener">Así evitas cerrarlo por un toque accidental</span>`
+    : p.estado === 'listo' ? `<button class="pri blk" data-acc="recogido" style="min-height:60px;border-radius:18px">${ic('bag', 20)}Ya lo recogí</button>`
+      : '<p class="m">Esperando a que el vendedor lo marque listo…</p>';
 
   if (mapaPedidoId !== p.id || !$('#mapa')) {      // mandadito nuevo: se arma todo, incluido el mapa
     $('#activo').innerHTML = '<div id="activoTitulo"></div><div class="mapa-mini" id="mapa"></div><div id="activoTarjeta"></div>';
@@ -139,13 +146,17 @@ function pintarActivo() {
         <p class="m" id="gps" style="margin-top:6px">${esc(gpsTxt)}</p>
         <p class="m" id="rutaEstado" style="margin-top:4px;font-weight:700">${rutaMsg ? `Ruta: ${esc(rutaMsg)}` : ''}</p>
       </div>
-      <div class="acciones">${principal}</div>
-      <div class="acciones" style="padding-top:0">
+      <div class="acciones">
         <a class="btn out" target="_blank" rel="noopener" href="${mapsUrl(enCamino ? destino(p) : origen(p), enCamino ? p.direccion_entrega : p.puesto_nombre)}">${ic('nav', 18)}Navegar con voz</a>
         <a class="btn out" href="https://wa.me/52${esc(p.cliente_tel)}" target="_blank" rel="noopener">${ic('chat', 18)}Cliente</a>
       </div>
     </article>`;
 
+  $('#accionFija').innerHTML = principal;
+  $('#accionFija').classList.remove('oculto');
+  $('.app').classList.add('con-accion');
+  const be = $('#btnEntregar');
+  if (be) mantenerPresionado(be, () => accion(be, 'entregado'), { titulo: '¿Ya entregaste y cobraste?' });
   const tramo = tramoDe(p);
   if (tramo !== tramoPintado) {                    // cambió el tramo (recogió el pedido): nueva ruta y reencuadre
     tramoPintado = tramo; encuadrado = false;
@@ -190,9 +201,11 @@ function pintarEta() {
 
 let rutaMsg = '';
 function estadoRuta(txt) {
-  if (txt !== rutaMsg) { rutaMsg = txt; console.info('[ruta]', txt); }
-  const el = $('#rutaEstado'); if (el) el.textContent = txt ? `Ruta: ${txt}` : '';
+  if (txt !== rutaMsg) { rutaMsg = txt; console.info('[ruta]', txt); }   // el detalle técnico queda en la consola
+  const el = $('#rutaEstado'); if (el) el.textContent = txt ? `Ruta: ${claro(txt)}` : '';
 }
+/** Mensaje corto para el repartidor (sin detalles técnicos). */
+const claro = (t) => (t.startsWith('no se pudo calcular') ? 'no disponible por ahora; usa "Navegar con voz"' : t);
 
 /** Pide la ruta a Google si no hay una para este tramo, o si el repartidor se desvió más de 80 m. */
 async function revisarRuta(m) {
@@ -254,18 +267,21 @@ async function actualizarMapa() {
 }
 
 /* ---------- acciones ---------- */
-document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-tomar],[data-acc]'); if (!t) return;
+async function accion(t, acc) {
   t.disabled = true;
   try {
-    if (t.dataset.tomar) { await api(`/api/mandaditos/${t.dataset.tomar}/tomar`, { method: 'POST' }); toast('Mandadito tomado. Ve al puesto.'); }
+    if (acc === 'tomar') { await api(`/api/mandaditos/${t.dataset.tomar}/tomar`, { method: 'POST' }); toast('Mandadito tomado. Ve al puesto.'); }
     else {
-      await api(`/api/mandaditos/${activo.id}/${t.dataset.acc}`, { method: 'POST' });
-      toast(t.dataset.acc === 'entregado' ? '¡Entregado! Buen trabajo' : 'Vas en camino');
-      if (t.dataset.acc === 'entregado' && SIMULAR) salirSimulacion();     // la simulación dura un solo mandadito
+      await api(`/api/mandaditos/${activo.id}/${acc}`, { method: 'POST' });
+      toast(acc === 'entregado' ? '¡Entregado! Buen trabajo' : 'Vas en camino');
+      if (acc === 'entregado' && SIMULAR) salirSimulacion();     // la simulación dura un solo mandadito
     }
     await cargar(); scrollTo(0, 0);
-  } catch (err) { toast(err.message); await cargar(); }
+  } catch (err) { toast(err.message); t.disabled = false; await cargar(); }
+}
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-tomar],[data-acc]'); if (!t) return;
+  accion(t, t.dataset.tomar ? 'tomar' : t.dataset.acc);
 });
 
 async function cargar() {
@@ -279,6 +295,7 @@ async function cargar() {
   if (conectado && antes.size && !activo && disponibles.some((p) => !antes.has(p.id))) { beep(); toast('¡Hay un mandadito nuevo!'); }
   if (cambio) pintarActivo();
   pintarDisponibles();
+  pintarConexion();
 }
 
 pintarConexion();
