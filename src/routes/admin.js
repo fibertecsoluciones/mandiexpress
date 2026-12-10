@@ -13,7 +13,9 @@ r.use(requiere('admin'));
 
 /* ---------- usuarios ---------- */
 r.get('/usuarios', ah(async (req, res) => {
-  const { rows } = await query('SELECT id, rol, nombre, telefono, activo, creado FROM usuarios ORDER BY rol, nombre');
+  const { rows } = await query(
+    `SELECT u.id, u.rol, u.nombre, u.telefono, u.activo, u.creado, u.puesto_id, p.nombre AS puesto_nombre
+       FROM usuarios u LEFT JOIN puestos p ON p.id = u.puesto_id ORDER BY u.rol, u.nombre`);
   res.json({ usuarios: rows });
 }));
 
@@ -23,15 +25,18 @@ r.post('/usuarios', ah(async (req, res) => {
     nombre: z.string().trim().min(2).max(60),
     telefono: z.string().min(10),
     pin: z.string().regex(/^\d{4,6}$/, 'el PIN debe tener de 4 a 6 dígitos'),
+    puesto_id: z.number().int().positive().nullable().optional(),   // repartidor que trabaja para un puesto
   }), req.body);
+  if (d.puesto_id && d.rol !== 'repartidor') throw new HttpError(400, 'Solo un repartidor puede ser mandadito de un puesto');
+  if (d.puesto_id && !(await query('SELECT 1 FROM puestos WHERE id = $1', [d.puesto_id])).rowCount) throw new HttpError(404, 'Ese puesto no existe');
   const tel = normalizarTelefono(d.telefono);
   const ya = await query('SELECT 1 FROM usuarios WHERE telefono = $1', [tel]);
   if (ya.rowCount) throw new HttpError(409, 'Ya existe un usuario con ese teléfono');
   const hash = await bcrypt.hash(d.pin, 10);
   const u = await tx(async (c) => {
     const x = (await c.query(
-      'INSERT INTO usuarios (rol, nombre, telefono, pin_hash) VALUES ($1,$2,$3,$4) RETURNING id, rol, nombre, telefono, activo',
-      [d.rol, d.nombre, tel, hash])).rows[0];
+      'INSERT INTO usuarios (rol, nombre, telefono, pin_hash, puesto_id) VALUES ($1,$2,$3,$4,$5) RETURNING id, rol, nombre, telefono, activo, puesto_id',
+      [d.rol, d.nombre, tel, hash, d.puesto_id ?? null])).rows[0];
     if (x.rol === 'repartidor') await darBono(x.id, c);        // saldo de bienvenida para que pruebe
     return x;
   });
@@ -43,12 +48,15 @@ r.patch('/usuarios/:id', ah(async (req, res) => {
     activo: z.boolean().optional(),
     pin: z.string().regex(/^\d{4,6}$/).optional(),
     nombre: z.string().trim().min(2).max(60).optional(),
+    puesto_id: z.number().int().positive().nullable().optional(),
   }), req.body);
   const hash = d.pin ? await bcrypt.hash(d.pin, 10) : null;
+  if (d.puesto_id && !(await query('SELECT 1 FROM puestos WHERE id = $1', [d.puesto_id])).rowCount) throw new HttpError(404, 'Ese puesto no existe');
   const u = (await query(
-    `UPDATE usuarios SET activo = COALESCE($2, activo), pin_hash = COALESCE($3, pin_hash), nombre = COALESCE($4, nombre)
-      WHERE id = $1 RETURNING id, rol, nombre, telefono, activo`,
-    [Number(req.params.id), d.activo ?? null, hash, d.nombre ?? null])).rows[0];
+    `UPDATE usuarios SET activo = COALESCE($2, activo), pin_hash = COALESCE($3, pin_hash), nombre = COALESCE($4, nombre),
+            puesto_id = CASE WHEN $5 AND rol = 'repartidor' THEN $6::int ELSE puesto_id END
+      WHERE id = $1 RETURNING id, rol, nombre, telefono, activo, puesto_id`,
+    [Number(req.params.id), d.activo ?? null, hash, d.nombre ?? null, d.puesto_id !== undefined, d.puesto_id ?? null])).rows[0];
   if (!u) throw new HttpError(404, 'Usuario no encontrado');
   res.json({ usuario: u });
 }));

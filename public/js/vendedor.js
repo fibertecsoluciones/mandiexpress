@@ -1,6 +1,6 @@
 import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, ESTADOS, ic, confirmar, haceCuanto } from './comun.js';
 
-let puesto, productos = [], pedidos = [], editando = null, domicilio = true;
+let puesto, productos = [], pedidos = [], propios = [], editando = null, domicilio = true;
 
 const usuario = await requiereRol('vendedor');
 $('#salir').innerHTML = ic('logout', 20);
@@ -34,6 +34,7 @@ function pintarPuesto() {
   domicilio = puesto.lleva_domicilio;
   $('#domicilio').setAttribute('aria-pressed', domicilio);
   $('#copiarLink').innerHTML = `${ic('copy', 20)}${esc(location.host)}/${esc(puesto.slug)}`;
+  pintarPropio();
   $('#pBanco').value = puesto.pago_banco || '';
   $('#pCuenta').value = puesto.pago_cuenta || '';
   $('#pTitular').value = puesto.pago_titular || '';
@@ -57,6 +58,33 @@ $('#ajustes').addEventListener('submit', async (e) => {
     pintarPuesto(); toast('Cambios guardados');
   } catch (err) { toast(err.message); }
 });
+function pintarPropio() {
+  if (!propios.length) {
+    $('#propio').innerHTML = `<h2>Tu propio mandadito</h2><p class="m">¿Ya tienes quien te haga las entregas? Pídele al administrador de Mandi que lo dé de alta como tu mandadito: tus pedidos le llegarán primero a él y tu cliente lo verá en el mapa.</p>`;
+    return;
+  }
+  const min = puesto.soltar_min;
+  $('#propio').innerHTML = `<h2>Tu propio mandadito</h2>
+    <p class="m">${propios.map((r) => `<b>${esc(r.nombre)}</b>`).join(', ')} recibe primero tus pedidos a domicilio. Si no puede, se los pasas a los repartidores de Mandi.</p>
+    <label for="eProp">Precio de tu envío</label>
+    <input id="eProp" type="number" inputmode="decimal" min="0" step="1" placeholder="Vacío = el envío de Mandi según la distancia" value="${puesto.envio_propio ?? ''}">
+    <label for="sMin">Si tu mandadito no lo toma…</label>
+    <select id="sMin">
+      <option value="" ${min == null ? 'selected' : ''}>Esperarlo; yo lo paso a Mandi</option>
+      ${[3, 5, 10, 15].map((m) => `<option value="${m}" ${min === m ? 'selected' : ''}>Pasarlo a Mandi a los ${m} min</option>`).join('')}
+    </select>
+    <p class="err" id="pErr"></p>
+    <button class="pri blk" id="guardarPropio" type="button" style="margin-top:12px">Guardar</button>`;
+}
+$('#propio').addEventListener('click', async (e) => {
+  if (!e.target.closest('#guardarPropio')) return;
+  const v = $('#eProp').value.trim();
+  try {
+    ({ puesto } = await api('/api/mi-puesto', { method: 'PATCH', body: { envio_propio: v === '' ? null : Number(v), soltar_min: $('#sMin').value ? Number($('#sMin').value) : null } }));
+    pintarPropio(); toast('Guardado');
+  } catch (err) { $('#pErr').textContent = err.message; }
+});
+
 $('#transferencia').addEventListener('submit', async (e) => {
   e.preventDefault(); $('#tErr').textContent = '';
   const cuenta = $('#pCuenta').value.trim(), titular = $('#pTitular').value.trim();
@@ -122,6 +150,20 @@ const ACCIONES = {
   en_camino: (p) => `<p class="m" style="display:flex;gap:8px;align-items:center">${ic('bike', 18)}En camino con ${esc(p.repartidor_nombre || 'el repartidor')}</p>`,
 };
 
+/** Quién lleva el pedido; si espera al mandadito del puesto, botón para soltarlo a Mandi. */
+function repartoTxt(p) {
+  if (p.modo !== 'domicilio' || !['aceptado', 'listo', 'en_camino'].includes(p.estado)) return '';
+  if (p.repartidor_nombre) return `<p class="m">${ic('bike', 16)} Lo lleva <b>${esc(p.repartidor_nombre)}</b></p>`;
+  if (p.exclusivo) {
+    const hora = p.se_suelta ? new Date(p.se_suelta).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' }) : null;
+    return `<div style="background:#eef6fb;border-radius:12px;padding:10px 12px;margin-top:4px">
+      <b style="display:block">Esperando a tu mandadito</b>
+      <span class="m">${hora ? `Se pasa solo a los repartidores de Mandi a las ${hora} si tu mandadito no lo toma.` : 'Solo tu mandadito lo puede tomar.'}</span>
+      <button class="out sm blk" data-acc="soltar" data-id="${p.id}" style="margin-top:8px">Mandarlo con un repartidor de Mandi</button></div>`;
+  }
+  return `<p class="m">${ic('bike', 16)} Buscando repartidor de Mandi…</p>`;
+}
+
 /** Cómo le llega el dinero al puesto. */
 function pagoTxt(p) {
   if (p.metodo_pago === 'transferencia') {
@@ -152,6 +194,7 @@ function tarjeta(p) {
       ${p.notas ? `<p class="m" style="background:var(--warn-soft);color:#7a3d00;padding:8px 10px;border-radius:10px">Nota: ${esc(p.notas)}</p>` : ''}
       <div class="linea total" style="font-size:1.05rem"><span>Total</span><span>${dinero(p.subtotal)}</span></div>
       ${pagoTxt(p)}
+      ${repartoTxt(p)}
     </div>
     <div class="acciones">${acc}<a class="btn out redondo" style="flex:none" href="https://wa.me/52${esc(p.cliente_tel)}" target="_blank" rel="noopener" aria-label="WhatsApp del cliente">${ic('chat', 20)}</a></div>
   </article>`;
@@ -175,7 +218,11 @@ $('#pedidos').addEventListener('click', async (e) => {
     titulo: `¿Rechazar el pedido #${b.dataset.id}?`, texto: 'El cliente verá que su pedido fue cancelado. Esto no se puede deshacer.', si: 'Sí, rechazar', no: 'No, regresar', peligro: true,
   }))) return;
   b.disabled = true;
-  try { await api(`/api/mi-puesto/pedidos/${b.dataset.id}/${b.dataset.acc}`, { method: 'POST' }); await cargarPedidos(); }
+  try {
+    await api(`/api/mi-puesto/pedidos/${b.dataset.id}/${b.dataset.acc}`, { method: 'POST' });
+    if (b.dataset.acc === 'soltar') toast('Listo, ya lo ven los repartidores de Mandi');
+    await cargarPedidos();
+  }
   catch (err) { toast(err.message); b.disabled = false; }
 });
 
@@ -188,7 +235,7 @@ async function cargarPedidos() {
 }
 
 try {
-  ({ puesto, productos } = await api('/api/mi-puesto'));
+  ({ puesto, productos, propios = [] } = await api('/api/mi-puesto'));
   pintarPuesto(); pintarProductos();
   await cargarPedidos();
   conectar({ tipo: 'puesto' }, { 'pedido:nuevo': cargarPedidos, 'pedido:estado': cargarPedidos });

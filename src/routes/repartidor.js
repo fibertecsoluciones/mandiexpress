@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { query } from '../db.js';
 import { ah, validar, HttpError } from '../util.js';
 import { requiere } from '../middleware/auth.js';
-import { cambiarEstado, detallePedidos, tomarMandadito, hoySQL, TZ, cuotaServicio } from '../services/pedidos.js';
+import { cambiarEstado, detallePedidos, tomarMandadito, hoySQL, TZ, cuotaServicio, visibleParaRepartidor } from '../services/pedidos.js';
 import { emitir } from '../sockets.js';
 import { saldoDe, reglasSaldo, movimientos, solicitarRecarga } from '../services/saldo.js';
 
@@ -12,7 +12,8 @@ r.use(requiere('repartidor'));
 
 r.get('/', ah(async (req, res) => {
   const [disponibles, mios, ganado] = await Promise.all([
-    detallePedidos(`pe.modo = 'domicilio' AND pe.repartidor_id IS NULL AND pe.estado IN ('aceptado','listo')`, []),
+    // Libres para todos, más los exclusivos de su puesto si es mandadito de un puesto
+    detallePedidos(`pe.modo = 'domicilio' AND pe.repartidor_id IS NULL AND pe.estado IN ('aceptado','listo') AND (${visibleParaRepartidor('$1')})`, [req.usuario.id]),
     detallePedidos(`pe.repartidor_id = $1 AND pe.estado IN ('aceptado','listo','en_camino')`, [req.usuario.id]),
     query(`SELECT COALESCE(SUM(COALESCE(pago_repartidor, envio)),0) AS total, COUNT(*)::int AS viajes FROM pedidos
             WHERE repartidor_id = $1 AND estado = 'entregado' AND ${hoySQL('actualizado', 2)}`, [req.usuario.id, TZ]),

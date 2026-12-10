@@ -44,11 +44,27 @@ async function cargarPedidos() {
 
 /* ---------- usuarios ---------- */
 const ROL = { admin: 'Admin', vendedor: 'Vendedor', repartidor: 'Repartidor' };
+const opcionesPuesto = (sel) => `<option value="">Repartidor de Mandi (para todos)</option>`
+  + puestos.map((p) => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>Mandadito de ${esc(p.nombre)}</option>`).join('');
+const pintarSelPuesto = () => {
+  $('#uPuesto').innerHTML = opcionesPuesto(null);
+  $('#uPuestoCaja').classList.toggle('oculto', $('#uRol').value !== 'repartidor');
+};
+$('#uRol').addEventListener('change', pintarSelPuesto);
+$('#usuarios').addEventListener('change', async (e) => {
+  const s = e.target.closest('[data-liga]'); if (!s) return;
+  try {
+    await api(`/api/admin/usuarios/${s.dataset.liga}`, { method: 'PATCH', body: { puesto_id: s.value ? Number(s.value) : null } });
+    toast(s.value ? 'Ahora es mandadito de ese puesto' : 'Ahora es repartidor de Mandi'); await cargarUsuarios();
+  } catch (err) { toast(err.message); }
+});
+
 async function cargarUsuarios() {
   ({ usuarios } = await api('/api/admin/usuarios'));
   $('#usuarios').innerHTML = usuarios.map((u) => `<div class="item">
     <span class="avatar" style="background:${u.rol === 'vendedor' ? 'var(--brand)' : u.rol === 'repartidor' ? '#1f6f8a' : 'var(--ink)'};width:42px;height:42px">${esc((u.nombre.trim()[0] || '?').toUpperCase())}</span>
-    <span class="txt"><b>${esc(u.nombre)}</b><br><span class="m">${ROL[u.rol]} · ${esc(u.telefono)}</span></span>
+    <span class="txt"><b>${esc(u.nombre)}</b><br><span class="m">${ROL[u.rol]}${u.puesto_nombre ? ` de ${esc(u.puesto_nombre)}` : ''} · ${esc(u.telefono)}</span>
+      ${u.rol === 'repartidor' ? `<select class="sm" data-liga="${u.id}" aria-label="Puesto de ${esc(u.nombre)}" style="margin-top:6px;width:auto;min-height:34px;padding:4px 8px">${opcionesPuesto(u.puesto_id)}</select>` : ''}</span>
     <button class="toggle-hay ${u.activo ? 'on' : 'off'}" data-u="${u.id}">${u.activo ? 'Activo' : 'Bloqueado'}</button></div>`).join('');
   $('#puVendedor').innerHTML = usuarios.filter((u) => u.rol === 'vendedor' && u.activo)
     .map((u) => `<option value="${u.id}">${esc(u.nombre)} · ${esc(u.telefono)}</option>`).join('') || '<option value="">Primero crea un vendedor</option>';
@@ -62,14 +78,16 @@ $('#usuarios').addEventListener('click', async (e) => {
 $('#fUsuario').addEventListener('submit', async (e) => {
   e.preventDefault(); $('#uErr').textContent = '';
   try {
-    await api('/api/admin/usuarios', { method: 'POST', body: { rol: $('#uRol').value, nombre: $('#uNombre').value.trim(), telefono: $('#uTel').value, pin: $('#uPin').value } });
-    e.target.reset(); toast('Usuario creado'); await cargarUsuarios(); cargarSaldos().catch(() => {});
+    const rol = $('#uRol').value, liga = rol === 'repartidor' && $('#uPuesto').value ? Number($('#uPuesto').value) : null;
+    await api('/api/admin/usuarios', { method: 'POST', body: { rol, nombre: $('#uNombre').value.trim(), telefono: $('#uTel').value, pin: $('#uPin').value, puesto_id: liga } });
+    e.target.reset(); pintarSelPuesto(); toast('Usuario creado'); await cargarUsuarios(); cargarSaldos().catch(() => {});
   } catch (err) { $('#uErr').textContent = err.message; }
 });
 
 /* ---------- puestos ---------- */
 async function cargarPuestos() {
   ({ puestos } = await api('/api/admin/puestos'));
+  if (usuarios.length) cargarUsuarios().then(pintarSelPuesto).catch(() => {});
   $('#puestos').innerHTML = puestos.map((p) => `<article class="orden">
     <div class="top"><span style="display:flex;gap:10px;align-items:center"><span class="avatar" style="background:${esc(p.color)};border-radius:12px;width:40px;height:40px;font-size:.9rem">${esc(iniciales(p.nombre))}</span><b>${esc(p.nombre)}</b></span>
       <a class="chip dark" href="/${esc(p.slug)}" target="_blank" rel="noopener">/${esc(p.slug)}</a></div>
@@ -159,7 +177,8 @@ $('#tSaldos').addEventListener('submit', async (e) => {
 });
 
 try {
-  await Promise.all([cargarResumen(), cargarPedidos(), cargarUsuarios(), cargarPuestos(), cargarSaldos()]);
+  await Promise.all([cargarResumen(), cargarPedidos(), cargarPuestos(), cargarSaldos()]);
+  await cargarUsuarios(); pintarSelPuesto();     // después de los puestos, para poder ligar repartidores
 } catch (e) { toast(e.message); }
 if (window.io) {
   const s = window.io();

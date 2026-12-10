@@ -59,6 +59,11 @@
       <label for="uNombre">Nombre</label><input id="uNombre" maxlength="60">
       <label for="uTel">Teléfono (10 dígitos)</label><input id="uTel" type="tel" inputmode="tel">
       <label for="uPin">PIN (4 a 6 dígitos)</label><input id="uPin" inputmode="numeric" maxlength="6">
+      <div id="uPuestoCaja" class="oculto">
+        <label for="uPuesto">¿Es mandadito de un puesto?</label>
+        <select id="uPuesto"></select>
+        <p class="m" style="margin-top:6px">Si es de un puesto, los pedidos de ese puesto le llegan primero a él.</p>
+      </div>
       <p class="err" id="uErr"></p>
       <button class="pri blk" style="margin-top:16px">Crear usuario</button>
     </form>

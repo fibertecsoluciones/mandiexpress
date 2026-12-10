@@ -13,6 +13,7 @@ import vendedor from './routes/vendedor.js';
 import repartidor from './routes/repartidor.js';
 import admin from './routes/admin.js';
 import integracion from './routes/integracion.js';
+import { vigilarExclusivos } from './services/pedidos.js';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const pub = path.join(dir, '..', 'public');
@@ -85,4 +86,5 @@ const server = http.createServer(app);
 iniciarSockets(server, sesion);
 
 const port = Number(process.env.PORT || 3000);
+vigilarExclusivos();
 server.listen(port, () => console.log(`Mandi Express escuchando en http://localhost:${port}`));

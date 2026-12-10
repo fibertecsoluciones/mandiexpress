@@ -3,7 +3,7 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { query } from '../db.js';
 import { ah, validar, HttpError } from '../util.js';
-import { crearPedido, detallePedidos, cuotaServicio, aceptaTransferencia, datosTransferencia } from '../services/pedidos.js';
+import { crearPedido, detallePedidos, cuotaServicio, aceptaTransferencia, datosTransferencia, tieneMandaditoPropio } from '../services/pedidos.js';
 import { calcularEnvio } from '../envio.js';
 
 const r = Router();
@@ -34,26 +34,29 @@ r.get('/hoy', ah(async (req, res) => {
 r.get('/puestos/:slug', ah(async (req, res) => {
   const p = (await query(
     `SELECT id, nombre, slug, categoria, horario, abierto_hoy, lleva_domicilio, color, direccion, lat, lng,
-            pago_cuenta, pago_titular
+            pago_cuenta, pago_titular, envio_propio
        FROM puestos WHERE slug = $1 AND activo`, [req.params.slug])).rows[0];
   if (!p) throw new HttpError(404, 'Ese puesto no existe');
   const productos = (await query(
     `SELECT id, nombre, precio, unidad, foto_url, disponible FROM productos
       WHERE puesto_id = $1 AND activo ORDER BY orden, id`, [p.id])).rows;
-  const { lat, lng, pago_cuenta, pago_titular, ...puesto } = p;
+  const { lat, lng, pago_cuenta, pago_titular, envio_propio, ...puesto } = p;
   puesto.acepta_transferencia = aceptaTransferencia(p);   // los datos de la cuenta se muestran hasta que se hace el pedido
-  // Sin ubicación del cliente todavía: tarifa fija. El navegador pide la cotización exacta al compartir ubicación.
-  res.json({ puesto, productos, envio: calcularEnvio(null, null).envio, servicio: cuotaServicio() });
+  // Con mandadito propio y precio fijado, ese es el envío. Si no, tarifa fija hasta que el cliente comparta su ubicación.
+  const propio = envio_propio != null && await tieneMandaditoPropio({ query }, p.id) ? Number(envio_propio) : null;
+  puesto.envio_fijo = propio != null;
+  res.json({ puesto, productos, envio: propio ?? calcularEnvio(null, null).envio, servicio: cuotaServicio() });
 }));
 
 /** Cotiza el envío desde un puesto a una ubicación. El mismo cálculo que se cobra al crear el pedido. */
 r.get('/puestos/:slug/envio', ah(async (req, res) => {
-  const p = (await query('SELECT lat, lng FROM puestos WHERE slug = $1 AND activo', [req.params.slug])).rows[0];
+  const p = (await query('SELECT id, lat, lng, envio_propio FROM puestos WHERE slug = $1 AND activo', [req.params.slug])).rows[0];
   if (!p) throw new HttpError(404, 'Ese puesto no existe');
   const lat = Number(req.query.lat), lng = Number(req.query.lng);
   const cliente = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
   const { envio, km, exacto } = calcularEnvio(p, cliente);
-  res.json({ envio, km, exacto });
+  const propio = p.envio_propio != null && await tieneMandaditoPropio({ query }, p.id);
+  res.json({ envio: propio ? Number(p.envio_propio) : envio, km, exacto });
 }));
 
 // Máximo 8 pedidos por IP cada 10 minutos, para frenar bromas.

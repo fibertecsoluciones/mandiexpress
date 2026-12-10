@@ -179,7 +179,7 @@ function pintarActivo() {
 function pintarDisponibles() {
   $('#nDisp').textContent = disponibles.length ? `${disponibles.length}` : '';
   $('#disponibles').innerHTML = disponibles.map((p) => `<article class="orden">
-    <div class="top"><span><span class="gana">Ganas ${dinero(ganancia(p))}</span><span class="m km"> · ${kmTxt(p)}</span></span><span class="chip ${p.estado === 'listo' ? 'ok' : 'info'}">${p.estado === 'listo' ? 'Listo' : 'Preparando'}</span></div>
+    <div class="top"><span><span class="gana">Ganas ${dinero(ganancia(p))}</span><span class="m km"> · ${kmTxt(p)}</span></span>${p.exclusivo ? '<span class="chip dark">De tu puesto</span>' : `<span class="chip ${p.estado === 'listo' ? 'ok' : 'info'}">${p.estado === 'listo' ? 'Listo' : 'Preparando'}</span>`}</div>
     <div class="cuerpo">${ruta(p)}<p class="m">${p.items.reduce((s, i) => s + (i.unidad === 'pieza' ? Number(i.cantidad) : 1), 0)} artículos · ${cobro(p)}</p></div>
     <div class="acciones">${activo ? '<button class="dark" disabled>Termina tu mandadito actual</button>'
       : alcanza(p) ? `<button class="dark" data-tomar="${p.id}">Tomar mandadito</button>`

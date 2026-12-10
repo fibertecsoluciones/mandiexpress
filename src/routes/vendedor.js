@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { query } from '../db.js';
 import { ah, validar, HttpError } from '../util.js';
 import { requiere } from '../middleware/auth.js';
-import { cambiarEstado, detallePedidos, hoySQL, TZ, confirmarPago } from '../services/pedidos.js';
+import { cambiarEstado, detallePedidos, hoySQL, TZ, confirmarPago, soltarPedido } from '../services/pedidos.js';
 import { emitir } from '../sockets.js';
 
 const r = Router();
@@ -17,8 +17,11 @@ async function miPuesto(req) {
 
 r.get('/', ah(async (req, res) => {
   const p = await miPuesto(req);
-  const productos = (await query('SELECT * FROM productos WHERE puesto_id = $1 AND activo ORDER BY orden, id', [p.id])).rows;
-  res.json({ puesto: p, productos });
+  const [productos, propios] = await Promise.all([
+    query('SELECT * FROM productos WHERE puesto_id = $1 AND activo ORDER BY orden, id', [p.id]),
+    query(`SELECT id, nombre, telefono FROM usuarios WHERE puesto_id = $1 AND rol = 'repartidor' AND activo ORDER BY nombre`, [p.id]),
+  ]);
+  res.json({ puesto: p, productos: productos.rows, propios: propios.rows });
 }));
 
 r.patch('/', ah(async (req, res) => {
@@ -31,6 +34,9 @@ r.patch('/', ah(async (req, res) => {
     pago_banco: z.string().trim().max(40).optional(),
     pago_cuenta: z.string().trim().max(30).regex(/^[\d\s-]*$/, 'la cuenta solo lleva números').optional(),
     pago_titular: z.string().trim().max(80).optional(),
+    // Mandadito propio: precio de su envío y minutos para soltar el pedido a todos (null = nunca solo)
+    envio_propio: z.number().min(0).max(500).nullable().optional(),
+    soltar_min: z.number().int().min(1).max(120).nullable().optional(),
   }), req.body);
   const vacio = (v) => (v === undefined ? null : v.replace(/\s+/g, ' ').trim());
   const u = (await query(
@@ -38,9 +44,12 @@ r.patch('/', ah(async (req, res) => {
             horario = COALESCE($4, horario),
             pago_banco   = CASE WHEN $5::text IS NULL THEN pago_banco   ELSE NULLIF($5, '') END,
             pago_cuenta  = CASE WHEN $6::text IS NULL THEN pago_cuenta  ELSE NULLIF($6, '') END,
-            pago_titular = CASE WHEN $7::text IS NULL THEN pago_titular ELSE NULLIF($7, '') END
+            pago_titular = CASE WHEN $7::text IS NULL THEN pago_titular ELSE NULLIF($7, '') END,
+            envio_propio = CASE WHEN $8 THEN $9::numeric ELSE envio_propio END,
+            soltar_min   = CASE WHEN $10 THEN $11::int ELSE soltar_min END
       WHERE id = $1 RETURNING *`,
-    [p.id, d.abierto_hoy ?? null, d.lleva_domicilio ?? null, d.horario ?? null, vacio(d.pago_banco), vacio(d.pago_cuenta), vacio(d.pago_titular)])).rows[0];
+    [p.id, d.abierto_hoy ?? null, d.lleva_domicilio ?? null, d.horario ?? null, vacio(d.pago_banco), vacio(d.pago_cuenta), vacio(d.pago_titular),
+      d.envio_propio !== undefined, d.envio_propio ?? null, d.soltar_min !== undefined, d.soltar_min ?? null])).rows[0];
   emitir('hoy', 'puesto:cambio', { id: p.id });
   res.json({ puesto: u });
 }));
@@ -85,6 +94,12 @@ r.get('/pedidos', ah(async (req, res) => {
     `pe.puesto_id = $1 AND (${hoySQL('pe.creado', 2)} OR pe.estado IN ('enviado','aceptado','listo','en_camino'))`,
     [p.id, TZ]);
   res.json({ pedidos });
+}));
+
+/** Su mandadito no puede: el pedido pasa a todos los repartidores de Mandi. */
+r.post('/pedidos/:id/soltar', ah(async (req, res) => {
+  const p = await soltarPedido(Number(req.params.id), req.usuario);
+  res.json({ pedido: { id: p.id } });
 }));
 
 /** Ya me llegó la transferencia del cliente. */
