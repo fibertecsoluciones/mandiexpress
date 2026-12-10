@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { query } from '../db.js';
 import { ah, validar, HttpError } from '../util.js';
 import { requiere } from '../middleware/auth.js';
-import { cambiarEstado, detallePedidos, hoySQL, TZ } from '../services/pedidos.js';
+import { cambiarEstado, detallePedidos, hoySQL, TZ, confirmarPago } from '../services/pedidos.js';
 import { emitir } from '../sockets.js';
 
 const r = Router();
@@ -27,11 +27,20 @@ r.patch('/', ah(async (req, res) => {
     abierto_hoy: z.boolean().optional(),
     lleva_domicilio: z.boolean().optional(),
     horario: z.string().max(60).optional(),
+    // Datos para recibir transferencias (vacío = no recibe transferencias)
+    pago_banco: z.string().trim().max(40).optional(),
+    pago_cuenta: z.string().trim().max(30).regex(/^[\d\s-]*$/, 'la cuenta solo lleva números').optional(),
+    pago_titular: z.string().trim().max(80).optional(),
   }), req.body);
+  const vacio = (v) => (v === undefined ? null : v.replace(/\s+/g, ' ').trim());
   const u = (await query(
     `UPDATE puestos SET abierto_hoy = COALESCE($2, abierto_hoy), lleva_domicilio = COALESCE($3, lleva_domicilio),
-            horario = COALESCE($4, horario) WHERE id = $1 RETURNING *`,
-    [p.id, d.abierto_hoy ?? null, d.lleva_domicilio ?? null, d.horario ?? null])).rows[0];
+            horario = COALESCE($4, horario),
+            pago_banco   = CASE WHEN $5::text IS NULL THEN pago_banco   ELSE NULLIF($5, '') END,
+            pago_cuenta  = CASE WHEN $6::text IS NULL THEN pago_cuenta  ELSE NULLIF($6, '') END,
+            pago_titular = CASE WHEN $7::text IS NULL THEN pago_titular ELSE NULLIF($7, '') END
+      WHERE id = $1 RETURNING *`,
+    [p.id, d.abierto_hoy ?? null, d.lleva_domicilio ?? null, d.horario ?? null, vacio(d.pago_banco), vacio(d.pago_cuenta), vacio(d.pago_titular)])).rows[0];
   emitir('hoy', 'puesto:cambio', { id: p.id });
   res.json({ puesto: u });
 }));
@@ -76,6 +85,12 @@ r.get('/pedidos', ah(async (req, res) => {
     `pe.puesto_id = $1 AND (${hoySQL('pe.creado', 2)} OR pe.estado IN ('enviado','aceptado','listo','en_camino'))`,
     [p.id, TZ]);
   res.json({ pedidos });
+}));
+
+/** Ya me llegó la transferencia del cliente. */
+r.post('/pedidos/:id/pago', ah(async (req, res) => {
+  const p = await confirmarPago(Number(req.params.id), req.usuario);
+  res.json({ pedido: { id: p.id, pago_confirmado: p.pago_confirmado } });
 }));
 
 r.post('/pedidos/:id/:accion', ah(async (req, res) => {

@@ -3,7 +3,8 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { query } from '../db.js';
 import { ah, validar, HttpError } from '../util.js';
-import { crearPedido, detallePedidos } from '../services/pedidos.js';
+import { crearPedido, detallePedidos, cuotaServicio, aceptaTransferencia, datosTransferencia } from '../services/pedidos.js';
+import { calcularEnvio } from '../envio.js';
 
 const r = Router();
 
@@ -32,13 +33,27 @@ r.get('/hoy', ah(async (req, res) => {
 
 r.get('/puestos/:slug', ah(async (req, res) => {
   const p = (await query(
-    `SELECT id, nombre, slug, categoria, horario, abierto_hoy, lleva_domicilio, color, direccion
+    `SELECT id, nombre, slug, categoria, horario, abierto_hoy, lleva_domicilio, color, direccion, lat, lng,
+            pago_cuenta, pago_titular
        FROM puestos WHERE slug = $1 AND activo`, [req.params.slug])).rows[0];
   if (!p) throw new HttpError(404, 'Ese puesto no existe');
   const productos = (await query(
     `SELECT id, nombre, precio, unidad, foto_url, disponible FROM productos
       WHERE puesto_id = $1 AND activo ORDER BY orden, id`, [p.id])).rows;
-  res.json({ puesto: p, productos, envio: Number(process.env.ENVIO_COSTO || 25) });
+  const { lat, lng, pago_cuenta, pago_titular, ...puesto } = p;
+  puesto.acepta_transferencia = aceptaTransferencia(p);   // los datos de la cuenta se muestran hasta que se hace el pedido
+  // Sin ubicación del cliente todavía: tarifa fija. El navegador pide la cotización exacta al compartir ubicación.
+  res.json({ puesto, productos, envio: calcularEnvio(null, null).envio, servicio: cuotaServicio() });
+}));
+
+/** Cotiza el envío desde un puesto a una ubicación. El mismo cálculo que se cobra al crear el pedido. */
+r.get('/puestos/:slug/envio', ah(async (req, res) => {
+  const p = (await query('SELECT lat, lng FROM puestos WHERE slug = $1 AND activo', [req.params.slug])).rows[0];
+  if (!p) throw new HttpError(404, 'Ese puesto no existe');
+  const lat = Number(req.query.lat), lng = Number(req.query.lng);
+  const cliente = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+  const { envio, km, exacto } = calcularEnvio(p, cliente);
+  res.json({ envio, km, exacto });
 }));
 
 // Máximo 8 pedidos por IP cada 10 minutos, para frenar bromas.
@@ -79,7 +94,8 @@ r.get('/seguimiento/:token', ah(async (req, res) => {
   }
   res.json({
     pedido: {
-      id: p.id, estado: p.estado, modo: p.modo, metodo_pago: p.metodo_pago, subtotal: p.subtotal, envio: p.envio,
+      id: p.id, estado: p.estado, modo: p.modo, metodo_pago: p.metodo_pago, subtotal: p.subtotal, envio: p.envio, servicio: p.servicio,
+      pago_confirmado: p.pago_confirmado, transferencia: p.metodo_pago === 'transferencia' ? datosTransferencia(p) : null,
       total: p.total, direccion_entrega: p.direccion_entrega, lat: p.lat, lng: p.lng, creado: p.creado, items: p.items,
       puesto: { nombre: p.puesto_nombre, slug: p.puesto_slug, lat: p.puesto_lat, lng: p.puesto_lng, direccion: p.puesto_direccion },
       repartidor: p.repartidor_nombre ? { nombre: p.repartidor_nombre } : null,
@@ -87,6 +103,21 @@ r.get('/seguimiento/:token', ah(async (req, res) => {
     ubicacion,
     ruta: ubicacion && p.ruta ? { tramo: p.ruta_tramo, path: p.ruta, distancia: p.ruta_distancia, duracion: p.ruta_duracion } : null,
   });
+}));
+
+/** Link personal del cliente (/a/<token>): devuelve sus datos para no volver a escribirlos, y sus pedidos recientes. */
+r.get('/acceso/:token', ah(async (req, res) => {
+  if (!/^[\w-]{16,64}$/.test(req.params.token)) throw new HttpError(404, 'Link no válido');
+  const c = (await query(
+    'SELECT id, nombre, telefono, direccion, referencia, lat, lng FROM clientes WHERE token_acceso = $1', [req.params.token])).rows[0];
+  if (!c) throw new HttpError(404, 'Este link ya no es válido');
+  const { rows: pedidos } = await query(
+    `SELECT pe.id, pe.token, pe.total, pe.estado, pe.creado, pu.nombre AS puesto, pu.color
+       FROM pedidos pe JOIN puestos pu ON pu.id = pe.puesto_id
+      WHERE pe.cliente_id = $1 ORDER BY pe.id DESC LIMIT 10`, [c.id]);
+  const { id, ...cliente } = c;
+  res.set('Cache-Control', 'no-store');
+  res.json({ cliente, pedidos });
 }));
 
 export default r;

@@ -28,6 +28,7 @@ export function iniciarSockets(server, sessionMiddleware) {
           r.rows.forEach((p) => socket.join(`puesto:${p.id}`));
         } else if (msg?.tipo === 'repartidores' && usuario?.rol === 'repartidor') {
           socket.join('repartidores');
+          socket.join(`usuario:${usuario.id}`);          // avisos personales (saldo)
         } else if (msg?.tipo === 'admin' && usuario?.rol === 'admin') {
           socket.join('admin');
         }

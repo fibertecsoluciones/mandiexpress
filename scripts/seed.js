@@ -58,7 +58,14 @@ if (demo) {
   const mari = await usuario('vendedor', 'Mari', '5500000003', '3333');
   await puesto(mari, { nombre: 'Pan de Casa Mari', slug: 'pan-mari', categoria: 'pan', horario: '17:00 a 20:00', domicilio: false, color: '#a16207', lat: lat + 0.001, lng: lng - 0.002 },
     [['Concha', 10], ['Cuernito', 12], ['Rebanada de pay de queso', 35]]);
-  await usuario('repartidor', 'Beto', '5500000009', '9999');
+  const beto = await usuario('repartidor', 'Beto', '5500000009', '9999');
+  // Saldo de bienvenida del repartidor de prueba (una sola vez)
+  await pool.query(
+    `INSERT INTO movimientos_saldo (repartidor_id, tipo, monto, nota)
+     SELECT $1, 'bono', 100, 'Bono de bienvenida' WHERE NOT EXISTS (SELECT 1 FROM movimientos_saldo WHERE repartidor_id = $1 AND tipo = 'bono')`, [beto]);
+  // Doña Lupe recibe transferencias (datos de ejemplo)
+  await pool.query(`UPDATE puestos SET pago_titular = 'Guadalupe Pérez', pago_banco = 'BBVA', pago_cuenta = '012180001234567891'
+                     WHERE slug = 'dona-lupe' AND pago_cuenta IS NULL`);
 }
 
 await pool.end();

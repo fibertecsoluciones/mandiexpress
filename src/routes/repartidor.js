@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { query } from '../db.js';
 import { ah, validar, HttpError } from '../util.js';
 import { requiere } from '../middleware/auth.js';
-import { cambiarEstado, detallePedidos, tomarMandadito, hoySQL, TZ } from '../services/pedidos.js';
+import { cambiarEstado, detallePedidos, tomarMandadito, hoySQL, TZ, cuotaServicio } from '../services/pedidos.js';
 import { emitir } from '../sockets.js';
+import { saldoDe, reglasSaldo, movimientos, solicitarRecarga } from '../services/saldo.js';
 
 const r = Router();
 r.use(requiere('repartidor'));
@@ -13,10 +14,28 @@ r.get('/', ah(async (req, res) => {
   const [disponibles, mios, ganado] = await Promise.all([
     detallePedidos(`pe.modo = 'domicilio' AND pe.repartidor_id IS NULL AND pe.estado IN ('aceptado','listo')`, []),
     detallePedidos(`pe.repartidor_id = $1 AND pe.estado IN ('aceptado','listo','en_camino')`, [req.usuario.id]),
-    query(`SELECT COALESCE(SUM(envio),0) AS total, COUNT(*)::int AS viajes FROM pedidos
+    query(`SELECT COALESCE(SUM(COALESCE(pago_repartidor, envio)),0) AS total, COUNT(*)::int AS viajes FROM pedidos
             WHERE repartidor_id = $1 AND estado = 'entregado' AND ${hoySQL('actualizado', 2)}`, [req.usuario.id, TZ]),
   ]);
-  res.json({ disponibles, activo: mios[0] || null, hoy: ganado.rows[0] });
+  const { saldo, pendiente } = await saldoDe(req.usuario.id);
+  const { minimo } = reglasSaldo();
+  res.json({ disponibles, activo: mios[0] || null, hoy: ganado.rows[0], saldo: { saldo, pendiente, minimo, cuota: cuotaServicio() } });
+}));
+
+/** Saldo Mandi: movimientos y datos para recargar. */
+r.get('/saldo', ah(async (req, res) => {
+  const { saldo, pendiente } = await saldoDe(req.usuario.id);
+  const { minimo, datosRecarga } = reglasSaldo();
+  res.json({ saldo, pendiente, minimo, cuota: cuotaServicio(), datosRecarga, concepto: `MANDI-${req.usuario.id}`, movimientos: await movimientos(req.usuario.id) });
+}));
+
+/** El repartidor avisa que ya transfirió para recargar. Queda pendiente hasta que el admin la confirme. */
+r.post('/recargas', ah(async (req, res) => {
+  const d = validar(z.object({
+    monto: z.number().int().min(20, 'la recarga mínima es de $20').max(5000),
+    referencia: z.string().trim().max(60).optional(),
+  }), req.body);
+  res.status(201).json({ recarga: await solicitarRecarga(req.usuario.id, d.monto, d.referencia) });
 }));
 
 r.post('/:id/tomar', ah(async (req, res) => {

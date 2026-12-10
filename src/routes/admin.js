@@ -1,11 +1,12 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { query } from '../db.js';
+import { query, tx } from '../db.js';
 import { ah, validar, HttpError, normalizarTelefono, slugify, dinero } from '../util.js';
 import { requiere } from '../middleware/auth.js';
 import { detallePedidos, hoySQL, TZ } from '../services/pedidos.js';
 import { emitir } from '../sockets.js';
+import { darBono, resolverRecarga, ajustarSaldo } from '../services/saldo.js';
 
 const r = Router();
 r.use(requiere('admin'));
@@ -26,9 +27,14 @@ r.post('/usuarios', ah(async (req, res) => {
   const tel = normalizarTelefono(d.telefono);
   const ya = await query('SELECT 1 FROM usuarios WHERE telefono = $1', [tel]);
   if (ya.rowCount) throw new HttpError(409, 'Ya existe un usuario con ese teléfono');
-  const u = (await query(
-    'INSERT INTO usuarios (rol, nombre, telefono, pin_hash) VALUES ($1,$2,$3,$4) RETURNING id, rol, nombre, telefono, activo',
-    [d.rol, d.nombre, tel, await bcrypt.hash(d.pin, 10)])).rows[0];
+  const hash = await bcrypt.hash(d.pin, 10);
+  const u = await tx(async (c) => {
+    const x = (await c.query(
+      'INSERT INTO usuarios (rol, nombre, telefono, pin_hash) VALUES ($1,$2,$3,$4) RETURNING id, rol, nombre, telefono, activo',
+      [d.rol, d.nombre, tel, hash])).rows[0];
+    if (x.rol === 'repartidor') await darBono(x.id, c);        // saldo de bienvenida para que pruebe
+    return x;
+  });
   res.status(201).json({ usuario: u });
 }));
 
@@ -75,7 +81,7 @@ r.post('/puestos', ah(async (req, res) => {
   if (!v.rowCount) throw new HttpError(400, 'El usuario elegido no es vendedor');
   const slug = slugify(d.slug || d.nombre);
   if (!slug) throw new HttpError(400, 'El nombre necesita letras o números');
-  if (['api', 'p', 'login', 'vendedor', 'repartidor', 'admin', 'pedidos', 'salud', 'css', 'js', 'img', 'socket.io', 'manifest', 'sw'].includes(slug)) {
+  if (['api', 'p', 'a', 'login', 'integracion', 'vendedor', 'repartidor', 'admin', 'pedidos', 'salud', 'css', 'js', 'img', 'socket.io', 'manifest', 'sw'].includes(slug)) {
     throw new HttpError(400, 'Ese link está reservado, elige otro');
   }
   const ya = await query('SELECT 1 FROM puestos WHERE slug = $1', [slug]);
@@ -114,6 +120,37 @@ r.post('/puestos/:id/productos', ah(async (req, res) => {
     [Number(req.params.id), d.nombre, d.precio, d.unidad])).rows[0];
   emitir('hoy', 'puesto:cambio', { id: x.puesto_id });
   res.status(201).json({ producto: x });
+}));
+
+/* ---------- saldos de repartidores ---------- */
+r.get('/saldos', ah(async (req, res) => {
+  const [reps, pendientes] = await Promise.all([
+    query(`SELECT u.id, u.nombre, u.telefono, u.activo,
+                  COALESCE(SUM(m.monto) FILTER (WHERE m.estado = 'aplicado'), 0) AS saldo,
+                  COALESCE(SUM(-m.monto) FILTER (WHERE m.estado = 'aplicado' AND m.tipo = 'cuota'), 0) AS cuotas
+             FROM usuarios u LEFT JOIN movimientos_saldo m ON m.repartidor_id = u.id
+            WHERE u.rol = 'repartidor' GROUP BY u.id ORDER BY u.nombre`),
+    query(`SELECT m.id, m.monto, m.referencia, m.creado, u.nombre, u.telefono, u.id AS repartidor_id
+             FROM movimientos_saldo m JOIN usuarios u ON u.id = m.repartidor_id
+            WHERE m.tipo = 'recarga' AND m.estado = 'pendiente' ORDER BY m.id`),
+  ]);
+  res.json({ repartidores: reps.rows, pendientes: pendientes.rows });
+}));
+
+r.post('/recargas/:id/:accion', ah(async (req, res) => {
+  const acc = req.params.accion;
+  if (!['confirmar', 'rechazar'].includes(acc)) throw new HttpError(400, 'Acción no válida');
+  res.json({ recarga: await resolverRecarga(Number(req.params.id), acc === 'confirmar', req.usuario.id) });
+}));
+
+r.post('/saldos/:id/ajuste', ah(async (req, res) => {
+  const d = validar(z.object({
+    monto: z.number().min(-5000).max(5000).refine((n) => n !== 0, 'el monto no puede ser 0'),
+    nota: z.string().trim().min(3, 'escribe el motivo').max(120),
+  }), req.body);
+  const rep = await query(`SELECT 1 FROM usuarios WHERE id = $1 AND rol = 'repartidor'`, [Number(req.params.id)]);
+  if (!rep.rowCount) throw new HttpError(404, 'Repartidor no encontrado');
+  res.status(201).json({ movimiento: await ajustarSaldo(Number(req.params.id), d.monto, d.nota, req.usuario.id) });
 }));
 
 /* ---------- pedidos y resumen ---------- */

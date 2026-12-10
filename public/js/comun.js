@@ -55,7 +55,7 @@ export const $ = (s, el = document) => el.querySelector(s);
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-export const dinero = (n) => '$' + Number(n || 0).toLocaleString('es-MX', { maximumFractionDigits: 2 });
+export const dinero = (n) => { const v = Number(n || 0); return (v < 0 ? '-$' : '$') + Math.abs(v).toLocaleString('es-MX', { maximumFractionDigits: 2 }); };
 
 export const cant = (c, unidad) => (unidad === 'pieza' ? `${Number(c)} ×` : `${Number(c)} ${esc(unidad)}`);
 
@@ -140,6 +140,37 @@ export function distancia(a, b) {
 export const minutos = (m) => Math.max(1, Math.round((m * 1.3) / 250));
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
+/* ---------- "Agrega Mandi a tu pantalla de inicio" ---------- */
+// Android/Chrome avisa que se puede instalar; guardamos el aviso para usarlo cuando convenga (después del primer pedido).
+let avisoInstalar = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); avisoInstalar = e; });
+const yaInstalada = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+
+/** Muestra en `el` la invitación a agregar Mandi al inicio del celular, si aplica. */
+export function invitarInstalar(el) {
+  if (!el || yaInstalada()) return;
+  try { if (localStorage.getItem('instalarNo')) return; } catch { /* */ }
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const como = avisoInstalar ? '' : ios
+    ? '<p class="m" style="margin-top:6px">Toca <b>Compartir</b> abajo en Safari y luego <b>Agregar a inicio</b>.</p>'
+    : '<p class="m" style="margin-top:6px">En el menú <b>⋮</b> de tu navegador elige <b>Agregar a pantalla de inicio</b>.</p>';
+  el.innerHTML = `<div class="panel" style="margin:16px 0 0;text-align:left;display:flex;gap:12px;align-items:flex-start">
+    <span class="logo" style="flex:none;width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:var(--brand);color:#fff;font-weight:800">M</span>
+    <div style="flex:1"><b>Agrega Mandi a tu pantalla de inicio</b><p class="m" style="margin-top:2px">La próxima vez entras directo, como una app, sin buscar el link.</p>${como}
+    <div class="fila" style="margin-top:10px">${avisoInstalar ? '<button type="button" class="pri sm" data-instalar>Agregar</button>' : ''}<button type="button" class="out sm" data-instalar-no>Ahora no</button></div></div></div>`;
+  el.onclick = async (e) => {
+    if (e.target.closest('[data-instalar]') && avisoInstalar) {
+      avisoInstalar.prompt();
+      const r = await avisoInstalar.userChoice.catch(() => null);
+      avisoInstalar = null;
+      if (r?.outcome === 'accepted') { el.innerHTML = ''; toast('¡Listo! Ya tienes Mandi en tu inicio'); }
+    } else if (e.target.closest('[data-instalar-no]')) {
+      try { localStorage.setItem('instalarNo', '1'); } catch { /* */ }
+      el.innerHTML = '';
+    }
+  };
+}
 
 
 /* ---------- rutas ---------- */

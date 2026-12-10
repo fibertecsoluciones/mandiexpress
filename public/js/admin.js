@@ -6,13 +6,14 @@ $('#salir').addEventListener('click', salir);
 $('#icHoy').innerHTML = ic('receipt', 24);
 $('#icPu').innerHTML = ic('store', 24);
 $('#icUs').innerHTML = ic('users', 24);
+$('#icSa').innerHTML = ic('money', 24);
 
 let usuarios = [], puestos = [], dom = true;
 
 document.querySelector('.nav').addEventListener('click', (e) => {
   const b = e.target.closest('[data-tab]'); if (!b) return;
   for (const t of document.querySelectorAll('[data-tab]')) t.setAttribute('aria-selected', t === b);
-  for (const k of ['hoy', 'puestos', 'usuarios']) $('#t' + k[0].toUpperCase() + k.slice(1)).classList.toggle('oculto', b.dataset.tab !== k);
+  for (const k of ['hoy', 'puestos', 'saldos', 'usuarios']) $('#t' + k[0].toUpperCase() + k.slice(1)).classList.toggle('oculto', b.dataset.tab !== k);
   scrollTo(0, 0);
 });
 $('#puDom').addEventListener('click', () => { dom = !dom; $('#puDom').setAttribute('aria-pressed', dom); });
@@ -62,7 +63,7 @@ $('#fUsuario').addEventListener('submit', async (e) => {
   e.preventDefault(); $('#uErr').textContent = '';
   try {
     await api('/api/admin/usuarios', { method: 'POST', body: { rol: $('#uRol').value, nombre: $('#uNombre').value.trim(), telefono: $('#uTel').value, pin: $('#uPin').value } });
-    e.target.reset(); toast('Usuario creado'); await cargarUsuarios();
+    e.target.reset(); toast('Usuario creado'); await cargarUsuarios(); cargarSaldos().catch(() => {});
   } catch (err) { $('#uErr').textContent = err.message; }
 });
 
@@ -116,12 +117,54 @@ $('#fPuesto').addEventListener('submit', async (e) => {
   } catch (err) { $('#puErr').textContent = err.message; }
 });
 
+/* ---------- saldos de repartidores ---------- */
+let saldos = { repartidores: [], pendientes: [] }, ajustando = null;
+async function cargarSaldos() {
+  saldos = await api('/api/admin/saldos');
+  const n = saldos.pendientes.length;
+  $('#nPend').textContent = n ? `${n}` : '';
+  $('#nPendNav').innerHTML = n ? `<span class="num">${n}</span>` : '';
+  $('#pendientes').innerHTML = saldos.pendientes.map((m) => `<article class="orden">
+    <div class="top"><b>${esc(m.nombre)} · ${dinero(m.monto)}</b><span class="chip warn">Por confirmar</span></div>
+    <div class="cuerpo"><p class="m">Concepto MANDI-${m.repartidor_id} · ${esc(m.telefono)}${m.referencia ? ` · folio ${esc(m.referencia)}` : ''}<br>${new Date(m.creado).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</p>
+      <p class="m">Revisa en tu banco que llegó antes de confirmar.</p></div>
+    <div class="acciones"><button class="out" data-rec="${m.id}" data-acc="rechazar">No llegó</button><button class="ok" data-rec="${m.id}" data-acc="confirmar">Confirmar ${dinero(m.monto)}</button></div>
+  </article>`).join('') || `<div class="vacio" style="padding:18px">${ic('check', 32)}<p class="m">No hay recargas pendientes</p></div>`;
+  $('#saldos').innerHTML = `<div class="lista-card">${saldos.repartidores.map((r) => `<div class="item" style="flex-wrap:wrap">
+    <span class="txt"><b>${esc(r.nombre)}</b>${r.activo ? '' : ' <span class="chip no">bloqueado</span>'}<br><span class="m">${esc(r.telefono)} · cuotas cobradas ${dinero(r.cuotas)}</span></span>
+    <b style="color:${r.saldo < 0 ? '#b42318' : 'inherit'}">${dinero(r.saldo)}</b>
+    <button class="out sm" data-ajustar="${r.id}">Ajustar</button>
+    ${ajustando === r.id ? `<form data-ajuste="${r.id}" style="flex-basis:100%;display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-top:10px" novalidate>
+      <input name="monto" type="number" inputmode="decimal" step="1" placeholder="+50 o -20" aria-label="Monto">
+      <input name="nota" maxlength="120" placeholder="Motivo (ej. devolución)" aria-label="Motivo">
+      <button class="pri" style="grid-column:1/-1">Guardar ajuste</button></form>` : ''}
+  </div>`).join('') || '<p class="m" style="padding:14px">Aún no hay repartidores.</p>'}</div>`;
+}
+$('#tSaldos').addEventListener('click', async (e) => {
+  const a = e.target.closest('[data-ajustar]');
+  if (a) { ajustando = ajustando === Number(a.dataset.ajustar) ? null : Number(a.dataset.ajustar); return cargarSaldos(); }
+  const b = e.target.closest('[data-rec]'); if (!b) return;
+  b.disabled = true;
+  try { await api(`/api/admin/recargas/${b.dataset.rec}/${b.dataset.acc}`, { method: 'POST' }); toast(b.dataset.acc === 'confirmar' ? 'Recarga confirmada' : 'Recarga rechazada'); }
+  catch (err) { toast(err.message); }
+  await cargarSaldos();
+});
+$('#tSaldos').addEventListener('submit', async (e) => {
+  const f = e.target.closest('[data-ajuste]'); if (!f) return;
+  e.preventDefault();
+  try {
+    await api(`/api/admin/saldos/${f.dataset.ajuste}/ajuste`, { method: 'POST', body: { monto: Number(f.monto.value), nota: f.nota.value.trim() } });
+    ajustando = null; toast('Ajuste guardado'); await cargarSaldos();
+  } catch (err) { toast(err.message); }
+});
+
 try {
-  await Promise.all([cargarResumen(), cargarPedidos(), cargarUsuarios(), cargarPuestos()]);
+  await Promise.all([cargarResumen(), cargarPedidos(), cargarUsuarios(), cargarPuestos(), cargarSaldos()]);
 } catch (e) { toast(e.message); }
 if (window.io) {
   const s = window.io();
-  s.on('connect', () => s.emit('unirse', { tipo: 'hoy' }));
+  s.on('connect', () => { s.emit('unirse', { tipo: 'hoy' }); s.emit('unirse', { tipo: 'admin' }); });
+  s.on('saldo:recarga', () => { toast('Nueva recarga por confirmar'); cargarSaldos().catch(() => {}); });
   s.on('puesto:cambio', () => { cargarPuestos().catch(() => {}); cargarResumen().catch(() => {}); });
 }
 setInterval(() => cargarPedidos().catch(() => {}), 30000);

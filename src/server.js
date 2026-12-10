@@ -12,6 +12,7 @@ import publico from './routes/publico.js';
 import vendedor from './routes/vendedor.js';
 import repartidor from './routes/repartidor.js';
 import admin from './routes/admin.js';
+import integracion from './routes/integracion.js';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const pub = path.join(dir, '..', 'public');
@@ -61,6 +62,7 @@ app.use('/api/auth', auth);
 app.use('/api/mi-puesto', vendedor);
 app.use('/api/mandaditos', repartidor);
 app.use('/api/admin', admin);
+app.use('/api/integracion', integracion);
 app.use('/api', publico);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
 
@@ -69,6 +71,7 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Ruta no encontrada'
 app.use(express.static(pub, { extensions: ['html'], maxAge: 0 }));
 const pagina = (archivo) => (req, res) => res.sendFile(path.join(pub, archivo));
 app.get('/p/:token', pagina('seguimiento.html'));
+app.get('/a/:token', pagina('acceso.html'));
 app.get('/:slug([a-z0-9-]+)', pagina('puesto.html'));
 
 /* ---------- Errores ---------- */

@@ -34,6 +34,12 @@ function pintarPuesto() {
   domicilio = puesto.lleva_domicilio;
   $('#domicilio').setAttribute('aria-pressed', domicilio);
   $('#copiarLink').innerHTML = `${ic('copy', 20)}${esc(location.host)}/${esc(puesto.slug)}`;
+  $('#pBanco').value = puesto.pago_banco || '';
+  $('#pCuenta').value = puesto.pago_cuenta || '';
+  $('#pTitular').value = puesto.pago_titular || '';
+  $('#transTxt').textContent = puesto.pago_cuenta && puesto.pago_titular
+    ? 'Tus clientes ya pueden pagarte por transferencia.'
+    : 'Llena estos datos para que tus clientes puedan pagarte por transferencia.';
 }
 
 $('#abierto').addEventListener('click', async () => {
@@ -50,6 +56,15 @@ $('#ajustes').addEventListener('submit', async (e) => {
     ({ puesto } = await api('/api/mi-puesto', { method: 'PATCH', body: { horario: $('#horario').value.trim(), lleva_domicilio: domicilio } }));
     pintarPuesto(); toast('Cambios guardados');
   } catch (err) { toast(err.message); }
+});
+$('#transferencia').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('#tErr').textContent = '';
+  const cuenta = $('#pCuenta').value.trim(), titular = $('#pTitular').value.trim();
+  if ((cuenta || titular) && (!cuenta || !titular)) { $('#tErr').textContent = 'Escribe la cuenta y el nombre del titular'; return; }
+  try {
+    ({ puesto } = await api('/api/mi-puesto', { method: 'PATCH', body: { pago_banco: $('#pBanco').value.trim(), pago_cuenta: cuenta, pago_titular: titular } }));
+    pintarPuesto(); toast(cuenta ? 'Datos para transferencia guardados' : 'Ya no recibes transferencias');
+  } catch (err) { $('#tErr').textContent = err.message; }
 });
 $('#copiarLink').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(miLink()); toast('Link copiado'); } catch { toast(miLink()); }
@@ -96,14 +111,26 @@ $('#nuevo').addEventListener('submit', async (e) => {
 
 /* ---------- pedidos ---------- */
 const CHIP = { enviado: 'warn', aceptado: 'info', listo: 'ok', en_camino: 'brand', entregado: 'ok', cancelado: 'no' };
+const porPagar = (p) => p.metodo_pago === 'transferencia' && !p.pago_confirmado;
+const botonPago = (p) => `<button class="ok" data-acc="pago" data-id="${p.id}">${ic('check', 18)}Ya me llegó el pago</button>`;
 const ACCIONES = {
   enviado: (p) => `<button class="out" data-acc="cancelar" data-id="${p.id}">Rechazar</button><button class="ok" data-acc="aceptar" data-id="${p.id}">Aceptar</button>`,
-  aceptado: (p) => `<button class="pri" data-acc="listo" data-id="${p.id}">Marcar listo</button>`,
+  aceptado: (p) => (porPagar(p) ? botonPago(p) : `<button class="pri" data-acc="listo" data-id="${p.id}">Marcar listo</button>`),
   listo: (p) => (p.modo === 'recoger'
-    ? `<button class="ok" data-acc="entregado" data-id="${p.id}">Ya lo recogió</button>`
+    ? (porPagar(p) ? botonPago(p) : `<button class="ok" data-acc="entregado" data-id="${p.id}">Ya lo recogió</button>`)
     : `<p class="m" style="display:flex;gap:8px;align-items:center">${ic('bike', 18)}${p.repartidor_nombre ? esc(p.repartidor_nombre) + ' viene por él' : 'Buscando repartidor…'}</p>`),
   en_camino: (p) => `<p class="m" style="display:flex;gap:8px;align-items:center">${ic('bike', 18)}En camino con ${esc(p.repartidor_nombre || 'el repartidor')}</p>`,
 };
+
+/** Cómo le llega el dinero al puesto. */
+function pagoTxt(p) {
+  if (p.metodo_pago === 'transferencia') {
+    return p.pago_confirmado
+      ? `<p class="m" style="color:#08744a;font-weight:700">Transferencia recibida ✓</p>`
+      : `<p class="m" style="background:var(--warn-soft);color:#7a3d00;padding:8px 10px;border-radius:10px">Te va a transferir ${dinero(p.subtotal)}. Revisa tu banco y confírmalo antes de entregarlo.</p>`;
+  }
+  return `<p class="m">${p.modo === 'domicilio' ? 'Efectivo: te paga el repartidor al recoger' : 'Efectivo: te paga al recoger'}</p>`;
+}
 
 /** Cuánto lleva el pedido sin aceptar: "Recién llegó" · "Esperando 3 min" (en rojo desde 5 min). */
 function espera(fecha) {
@@ -119,11 +146,12 @@ function tarjeta(p) {
     <div class="cuerpo">
       <div class="datos">
         <span>${ic(p.modo === 'domicilio' ? 'bike' : 'store', 16)}${p.modo === 'domicilio' ? 'A domicilio · ' + esc(p.direccion_entrega || '') : 'Pasa a recoger'}</span>
-        <span>${ic('clock', 16)}${hora} · ${esc(p.metodo_pago)}${p.estado === 'enviado' ? ` <span class="espera ${Date.now() - new Date(p.creado) > 5 * 60000 ? 'tarde' : ''}">${espera(p.creado)}</span>` : ''}</span>
+        <span>${ic('clock', 16)}${hora}${p.estado === 'enviado' ? ` <span class="espera ${Date.now() - new Date(p.creado) > 5 * 60000 ? 'tarde' : ''}">${espera(p.creado)}</span>` : ''}</span>
       </div>
       <ul>${p.items.map((i) => `<li><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}</span><span>${dinero(i.importe)}</span></li>`).join('')}</ul>
       ${p.notas ? `<p class="m" style="background:var(--warn-soft);color:#7a3d00;padding:8px 10px;border-radius:10px">Nota: ${esc(p.notas)}</p>` : ''}
       <div class="linea total" style="font-size:1.05rem"><span>Total</span><span>${dinero(p.subtotal)}</span></div>
+      ${pagoTxt(p)}
     </div>
     <div class="acciones">${acc}<a class="btn out redondo" style="flex:none" href="https://wa.me/52${esc(p.cliente_tel)}" target="_blank" rel="noopener" aria-label="WhatsApp del cliente">${ic('chat', 20)}</a></div>
   </article>`;

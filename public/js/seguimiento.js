@@ -112,6 +112,27 @@ async function pintarMapa() {
   } else if (visto) m.seguir(visto);
 }
 
+/** Cómo paga el cliente; con transferencia, los datos del puesto hasta que confirme el pago. */
+function cobroTxt() {
+  if (ped.metodo_pago !== 'transferencia') {
+    return `<p class="m" style="margin-top:6px">Pagas ${dinero(ped.total)} en efectivo ${ped.modo === 'domicilio' ? 'al repartidor' : 'al recoger'}.</p>`;
+  }
+  const resto = Number(ped.envio) + Number(ped.servicio || 0);
+  const efectivo = resto ? ` Al repartidor le pagas ${dinero(resto)} en efectivo.` : '';
+  if (ped.pago_confirmado) return `<p class="m" style="margin-top:6px;color:var(--ok);font-weight:700">El puesto confirmó tu transferencia de ${dinero(ped.subtotal)} ✓</p><p class="m">${efectivo.trim()}</p>`;
+  if (['cancelado', 'entregado'].includes(ped.estado) || !ped.transferencia) return '';
+  const t = ped.transferencia;
+  return `<div class="panel" style="margin:12px 0 0;background:var(--warn-soft)">
+    <b>Transfiere ${dinero(ped.subtotal)} a ${esc(t.titular)}</b>
+    <p style="margin-top:4px">${t.banco ? esc(t.banco) + ' · ' : ''}<b>${esc(t.cuenta)}</b></p>
+    <button type="button" class="out sm" data-copiar="${esc(t.cuenta.replace(/\s/g, ''))}" style="margin-top:8px">Copiar cuenta</button>
+    <p class="m" style="margin-top:8px">El puesto lo prepara en cuanto confirme tu pago.${efectivo}</p></div>`;
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-copiar]'); if (!b) return;
+  try { await navigator.clipboard.writeText(b.dataset.copiar); toast('Cuenta copiada'); } catch { toast(b.dataset.copiar); }
+});
+
 function pintar() {
   $('#sub').textContent = `Pedido #${ped.id} · ${ped.puesto.nombre}`;
   $('#titulo').textContent = TITULOS[ped.estado] || '';
@@ -120,8 +141,10 @@ function pintar() {
   $('#persona').innerHTML = ped.estado === 'cancelado' ? '' : persona();
   $('#detalle').innerHTML = `${ped.items.map((i) => `<div class="linea"><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}</span><span>${dinero(i.importe)}</span></div>`).join('')}
     ${ped.envio ? `<div class="linea m"><span>Envío</span><span>${dinero(ped.envio)}</span></div>` : ''}
+    ${ped.servicio ? `<div class="linea m"><span>Servicio Mandi</span><span>${dinero(ped.servicio)}</span></div>` : ''}
     <div class="linea total"><span>Total</span><span>${dinero(ped.total)}</span></div>
-    <p class="m" style="margin-top:6px">Pago: ${esc(ped.metodo_pago)}${ped.modo === 'domicilio' ? ' · ' + esc(ped.direccion_entrega || '') : ''}</p>
+    ${cobroTxt()}
+    ${ped.modo === 'domicilio' ? `<p class="m" style="margin-top:4px">${esc(ped.direccion_entrega || '')}</p>` : ''}
     ${['entregado', 'cancelado'].includes(ped.estado) ? `<a class="btn pri blk" href="/${esc(ped.puesto.slug)}" style="margin-top:16px">Volver a pedir</a>` : ''}`;
   pintarMapa();
 }
@@ -143,6 +166,7 @@ async function cargar() {
 
 conectar({ tipo: 'pedido', token }, {
   'pedido:estado': cargar,
+  'pedido:pago': () => { cargar(); toast('El puesto confirmó tu pago'); },
   'repartidor:ubicacion': (u) => { if (!ped) return; ubic = u; $('#eta').innerHTML = eta(); pintarMapa(); },
   'repartidor:ruta': (r) => { if (!ped) return; ruta = r; $('#eta').innerHTML = eta(); pintarMapa(); },
 });

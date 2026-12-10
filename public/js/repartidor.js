@@ -113,7 +113,16 @@ function ruta(p) {
     <div><i></i><span><b>${esc(p.puesto_nombre)}</b><br><span class="m">${esc(p.puesto_direccion || 'Recoger en el puesto')}</span></span></div>
     <div><i></i><span><b>${esc(p.cliente_nombre)}</b><br><span class="m">${esc(p.direccion_entrega || '')}${p.referencia ? ` · ${esc(p.referencia)}` : ''}</span></span></div></div>`;
 }
-const cobro = (p) => (p.metodo_pago === 'efectivo' ? `Cobrar ${dinero(p.total)} en efectivo` : 'Ya pagado por transferencia');
+// Lo que gana el repartidor (parte del envío) y los km estimados del puesto a la casa
+const ganancia = (p) => Number(p.pago_repartidor ?? p.envio);
+const kmTxt = (p) => (p.envio_km != null ? `${Number(p.envio_km).toLocaleString('es-MX')} km` : 'distancia sin calcular');
+// Qué cobra al cliente: con transferencia los productos ya se pagaron al puesto y solo cobra envío + servicio
+const aCobrar = (p) => (p.metodo_pago === 'transferencia' ? Number(p.envio) + Number(p.servicio || 0) : Number(p.total));
+const cobro = (p) => (p.metodo_pago === 'transferencia'
+  ? `Productos pagados por transferencia · cobra ${dinero(aCobrar(p))} en efectivo`
+  : `Paga ${dinero(p.subtotal)} al puesto · cobra ${dinero(p.total)} en efectivo`);
+let saldo = { saldo: 0, pendiente: 0, minimo: -20, cuota: 5 };
+const alcanza = (p) => saldo.saldo - Number(p.servicio || 0) >= saldo.minimo;
 
 // El mapa se crea una sola vez por mandadito (cada creación es una "carga" que cobra Google).
 // Al cambiar de estado solo se actualizan el título y la tarjeta; el mapa se queda.
@@ -143,6 +152,7 @@ function pintarActivo() {
       <div class="cuerpo">${ruta(p)}
         <ul>${p.items.map((i) => `<li><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}</span></li>`).join('')}</ul>
         <p style="font-weight:700">${ic('money', 18).replace('class="ic"', 'class="ic" style="display:inline;vertical-align:-3px;margin-right:6px"')}${cobro(p)}</p>
+        <p class="m" style="margin-top:4px">Envío ${dinero(p.envio)} · tú ganas <b style="color:var(--ok)">${dinero(ganancia(p))}</b> · ${kmTxt(p)}</p>
         <p class="m" id="gps" style="margin-top:6px">${esc(gpsTxt)}</p>
         <p class="m" id="rutaEstado" style="margin-top:4px;font-weight:700">${rutaMsg ? `Ruta: ${esc(rutaMsg)}` : ''}</p>
       </div>
@@ -169,9 +179,11 @@ function pintarActivo() {
 function pintarDisponibles() {
   $('#nDisp').textContent = disponibles.length ? `${disponibles.length}` : '';
   $('#disponibles').innerHTML = disponibles.map((p) => `<article class="orden">
-    <div class="top"><span class="gana">${dinero(p.envio)}</span><span class="chip ${p.estado === 'listo' ? 'ok' : 'info'}">${p.estado === 'listo' ? 'Listo' : 'Preparando'}</span></div>
+    <div class="top"><span><span class="gana">Ganas ${dinero(ganancia(p))}</span><span class="m km"> · ${kmTxt(p)}</span></span><span class="chip ${p.estado === 'listo' ? 'ok' : 'info'}">${p.estado === 'listo' ? 'Listo' : 'Preparando'}</span></div>
     <div class="cuerpo">${ruta(p)}<p class="m">${p.items.reduce((s, i) => s + (i.unidad === 'pieza' ? Number(i.cantidad) : 1), 0)} artículos · ${cobro(p)}</p></div>
-    <div class="acciones"><button class="dark" data-tomar="${p.id}" ${activo ? 'disabled' : ''}>${activo ? 'Termina tu mandadito actual' : 'Tomar mandadito'}</button></div>
+    <div class="acciones">${activo ? '<button class="dark" disabled>Termina tu mandadito actual</button>'
+      : alcanza(p) ? `<button class="dark" data-tomar="${p.id}">Tomar mandadito</button>`
+        : '<button class="out" data-ver-saldo>Recarga tu saldo para tomarlo</button>'}</div>
   </article>`).join('') || `<div class="vacio">${ic('bike', 44)}<p><b>No hay mandaditos por ahora</b></p><p class="m" style="margin-top:4px">Te avisamos en cuanto haya uno.</p></div>`;
 }
 
@@ -291,6 +303,8 @@ async function cargar() {
   disponibles = d.disponibles;
   activo = d.activo;
   $('#kGanado').textContent = dinero(d.hoy.total);
+  saldo = d.saldo || saldo;
+  pintarSaldo();
   $('#kViajes').textContent = d.hoy.viajes;
   if (conectado && antes.size && !activo && disponibles.some((p) => !antes.has(p.id))) { beep(); toast('¡Hay un mandadito nuevo!'); }
   if (cambio) pintarActivo();
@@ -298,7 +312,74 @@ async function cargar() {
   pintarConexion();
 }
 
+/* ---------- saldo Mandi (prepago: la cuota de cada entrega se descuenta sola) ---------- */
+let verSaldo = false, detalleSaldo = null;
+const TIPO = { bono: 'Bono de bienvenida', recarga: 'Recarga', cuota: 'Cuota Mandi', ajuste: 'Ajuste' };
+function pintarSaldo() {
+  const cuota = saldo.cuota || 5;
+  const bajo = saldo.saldo < cuota * 2;
+  $('#saldoCaja').innerHTML = `<div class="panel saldo ${bajo ? 'bajo' : ''}">
+    <div class="fila" style="align-items:center">
+      <span><span class="m">Saldo Mandi</span><b style="display:block;font-size:1.6rem">${dinero(saldo.saldo)}</b>
+        <span class="m">${saldo.pendiente ? `Recarga de ${dinero(saldo.pendiente)} por confirmar` : bajo ? 'Recarga para seguir tomando mandaditos' : `Te alcanza para ${Math.max(0, Math.floor((saldo.saldo - saldo.minimo) / cuota))} mandaditos`}</span></span>
+      <button class="${bajo ? 'pri' : 'out'} sm" data-ver-saldo style="flex:none">${verSaldo ? 'Cerrar' : 'Recargar'}</button>
+    </div>
+    <div id="saldoDetalle" class="${verSaldo ? '' : 'oculto'}"></div></div>`;
+  if (verSaldo) pintarDetalleSaldo();
+}
+function pintarDetalleSaldo() {
+  const el = $('#saldoDetalle'); if (!el) return;
+  if (!detalleSaldo) { el.innerHTML = '<p class="m" style="margin-top:12px">Cargando…</p>'; return; }
+  const d = detalleSaldo;
+  el.innerHTML = `<div style="margin-top:14px;border-top:1px solid var(--line);padding-top:14px">
+    <b>1. Transfiere a Mandi</b>
+    <p class="m" style="white-space:pre-line;margin-top:4px">${esc(d.datosRecarga || 'Pide los datos de la cuenta al administrador.')}</p>
+    <p style="margin-top:6px">Concepto: <b>${esc(d.concepto)}</b></p>
+    <form id="fRecarga" novalidate style="margin-top:12px"><b>2. Avísanos cuánto transferiste</b>
+      <div class="seg" id="montos" style="margin-top:8px">${[50, 100, 200, 300].map((m) => `<button type="button" data-monto="${m}" aria-pressed="${m === 100}">${dinero(m)}</button>`).join('')}</div>
+      <label for="rRef">Folio o clave de rastreo (opcional)</label><input id="rRef" maxlength="60" inputmode="text">
+      <p class="err" id="rErr"></p>
+      <button class="pri blk" style="margin-top:10px">Ya transferí</button>
+    </form>
+    <p class="m" style="margin-top:10px">El administrador revisa tu transferencia y tu saldo se actualiza solo.</p>
+    <h3 style="margin:16px 0 6px;font-size:1rem">Movimientos</h3>
+    ${d.movimientos.map((m) => `<div class="linea"><span>${TIPO[m.tipo] || m.tipo}${m.pedido_id ? ` #${m.pedido_id}` : ''}${m.estado !== 'aplicado' ? ` <span class="chip ${m.estado === 'pendiente' ? 'warn' : 'no'}">${m.estado === 'pendiente' ? 'por confirmar' : 'rechazada'}</span>` : ''}<br><span class="m">${new Date(m.creado).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' })}</span></span>
+      <b style="color:${m.monto < 0 ? 'var(--ink)' : '#08744a'}">${m.monto > 0 ? '+' : ''}${dinero(m.monto)}</b></div>`).join('') || '<p class="m">Sin movimientos.</p>'}</div>`;
+}
+async function cargarSaldo() {
+  detalleSaldo = await api('/api/mandaditos/saldo');
+  saldo = { saldo: detalleSaldo.saldo, pendiente: detalleSaldo.pendiente, minimo: detalleSaldo.minimo, cuota: detalleSaldo.cuota };
+  pintarSaldo();
+}
+let montoRecarga = 100;
+document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-ver-saldo]')) {
+    verSaldo = !verSaldo; pintarSaldo();
+    if (verSaldo) { cargarSaldo().catch((err) => toast(err.message)); $('#saldoCaja').scrollIntoView({ behavior: 'smooth' }); }
+    return;
+  }
+  const m = e.target.closest('[data-monto]');
+  if (m) { montoRecarga = Number(m.dataset.monto); for (const b of document.querySelectorAll('[data-monto]')) b.setAttribute('aria-pressed', b === m); }
+});
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'fRecarga') return;
+  e.preventDefault();
+  const b = e.target.querySelector('button.pri'); b.disabled = true;
+  try {
+    await api('/api/mandaditos/recargas', { method: 'POST', body: { monto: montoRecarga, referencia: $('#rRef').value.trim() || undefined } });
+    toast('Listo. Te avisamos cuando se confirme tu recarga');
+    await cargarSaldo();
+  } catch (err) { $('#rErr').textContent = err.message; b.disabled = false; }
+});
+
 pintarConexion();
 await cargar();
-conectar({ tipo: 'repartidores' }, { 'mandaditos:cambio': () => cargar().catch(() => {}) });
+conectar({ tipo: 'repartidores' }, {
+  'mandaditos:cambio': () => cargar().catch(() => {}),
+  'saldo:cambio': (x) => {
+    if (x?.estado === 'aplicado') { beep(); toast('¡Tu recarga ya está en tu saldo!'); }
+    else if (x?.estado === 'rechazado') toast('Tu recarga no se pudo confirmar. Revisa con el administrador.');
+    cargar().catch(() => {}); if (verSaldo) cargarSaldo().catch(() => {});
+  },
+});
 setInterval(() => cargar().catch(() => {}), 30000);

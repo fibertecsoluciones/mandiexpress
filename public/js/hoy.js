@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, conectar, iniciales, ic, CATEGORIAS, navCliente, esqueleto } from './comun.js';
+import { $, esc, api, dinero, conectar, iniciales, ic, CATEGORIAS, navCliente, esqueleto, invitarInstalar } from './comun.js';
 
 let cat = '', puestos = [], q = '';
 const ENVIO_TXT = (p) => (p.lleva_domicilio ? 'Envío a domicilio' : 'Solo para recoger');
@@ -82,3 +82,6 @@ cargar();
 pedidoEnCurso();
 setInterval(pedidoEnCurso, 30000);
 conectar({ tipo: 'hoy' }, { 'puesto:cambio': cargar });
+
+// Quien ya pidió alguna vez ve la invitación a agregar Mandi a su pantalla de inicio
+try { if ((JSON.parse(localStorage.getItem('misPedidos')) || []).length) setTimeout(() => invitarInstalar($('#instalar')), 1500); } catch { /* */ }
