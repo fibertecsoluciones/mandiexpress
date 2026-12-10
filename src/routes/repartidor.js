@@ -63,7 +63,7 @@ r.post('/:id/ruta', ah(async (req, res) => {
 r.post('/:id/:accion', ah(async (req, res) => {
   const accion = { recogido: 'recogido', entregado: 'entregar' }[req.params.accion];
   if (!accion) throw new HttpError(400, 'Acción no válida');
-  const p = await cambiarEstado(Number(req.params.id), accion, req.usuario);
+  const p = await cambiarEstado(Number(req.params.id), accion, req.usuario, { codigo: req.body?.codigo });
   res.json({ pedido: { id: p.id, estado: p.estado } });
 }));
 

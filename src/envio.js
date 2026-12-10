@@ -1,27 +1,31 @@
 /**
- * Costo del mandadito según la distancia del puesto a la casa del cliente.
- * Todo se ajusta con variables en Railway, sin tocar código.
+ * Costo del mandadito. El cliente ve UN solo número: "Envío $X".
  *
- *   envío = ENVIO_BASE + ENVIO_POR_KM × km   (mínimo ENVIO_MIN, máximo ENVIO_MAX, redondeado a $5)
+ *   envío = ENVIO_BASE + ENVIO_POR_KM × km + CUOTA_SERVICIO   (redondeado a $5, mínimo ENVIO_MIN, máximo ENVIO_MAX)
  *
- * Con los valores de fábrica ($20 + $6/km), 5 km por calle cuestan $50, igual que un mandadito en la zona.
- * Para una tarifa fija: ENVIO_POR_KM=0 y ENVIO_MIN = ENVIO_MAX = la tarifa.
+ * Dentro de ese envío van los $6 de Mandi (CUOTA_SERVICIO). El repartidor gana el envío menos esa cuota,
+ * y la cuota se descuenta sola de su saldo al entregar (o del saldo del puesto, si entrega su mandadito propio).
+ *
+ * Con los valores de fábrica ($12 por km + $6): 1 km → $30, 3 km → $40, 5 km → $65, 8 km → $100.
  * Los km por calle se estiman con la línea recta × ENVIO_FACTOR_CALLES (1.3), así no se gasta Google.
  */
 const num = (v, def) => (v === undefined || v === '' || Number.isNaN(Number(v)) ? def : Number(v));
 
+/** Lo que gana Mandi por cada pedido a domicilio. Ya va incluido en el envío que ve el cliente. */
+export const cuotaServicio = () => { const n = num(process.env.CUOTA_SERVICIO, 6); return n >= 0 ? n : 6; };
+
 export function tarifa() {
   const e = process.env;
   return {
-    base: num(e.ENVIO_BASE, 20),
-    porKm: num(e.ENVIO_POR_KM, 6),
-    min: num(e.ENVIO_MIN, 25),
-    max: num(e.ENVIO_MAX, 70),
+    base: num(e.ENVIO_BASE, 0),
+    porKm: num(e.ENVIO_POR_KM, 12),
+    min: num(e.ENVIO_MIN, 30),
+    max: num(e.ENVIO_MAX, 150),
     redondeo: num(e.ENVIO_REDONDEO, 5),
     factorCalles: num(e.ENVIO_FACTOR_CALLES, 1.3),
-    pctRepartidor: num(e.ENVIO_REPARTIDOR_PCT, 100),   // el repartidor se queda con todo el envío; Mandi gana con la cuota de servicio
-    // Si no hay ubicación del cliente o del puesto, se cobra esta tarifa fija
-    sinUbicacion: num(e.ENVIO_COSTO, 35),
+    cuota: cuotaServicio(),
+    // Si no hay ubicación del cliente o del puesto, se cobra esta tarifa fija (ya con la cuota de Mandi)
+    sinUbicacion: num(e.ENVIO_COSTO, 45),
   };
 }
 
@@ -37,19 +41,20 @@ const tieneCoords = (p) => p && p.lat != null && p.lng != null && Number.isFinit
 
 /**
  * Calcula el envío. `puesto` y `cliente` con { lat, lng }.
- * Regresa { envio, km (por calle, estimado; null si no se pudo), repartidor, plataforma, exacto }.
+ * Regresa { envio (lo que paga el cliente), km (por calle, estimado; null si no se pudo),
+ *           cuota (de Mandi, incluida en el envío), repartidor (envío − cuota), exacto }.
  */
 export function calcularEnvio(puesto, cliente, t = tarifa()) {
   let envio, km = null;
   if (tieneCoords(puesto) && tieneCoords(cliente)) {
     const a = { lat: Number(puesto.lat), lng: Number(puesto.lng) }, b = { lat: Number(cliente.lat), lng: Number(cliente.lng) };
     km = Math.round((metros(a, b) / 1000) * t.factorCalles * 10) / 10;
-    const bruto = t.base + t.porKm * km;
+    const bruto = t.base + t.porKm * km + t.cuota;
     const r = t.redondeo > 0 ? Math.round(bruto / t.redondeo) * t.redondeo : Math.round(bruto);
     envio = Math.min(t.max, Math.max(t.min, r));
   } else {
-    envio = t.sinUbicacion;
+    envio = Math.max(t.min, t.sinUbicacion);
   }
-  const repartidor = Math.round((envio * t.pctRepartidor) / 100);
-  return { envio, km, repartidor, plataforma: envio - repartidor, exacto: km !== null };
+  envio = Math.max(envio, t.cuota);   // nunca menos que la cuota: el repartidor no puede salir perdiendo
+  return { envio, km, cuota: t.cuota, repartidor: envio - t.cuota, exacto: km !== null };
 }

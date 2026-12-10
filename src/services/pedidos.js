@@ -1,11 +1,16 @@
 import { query, tx } from '../db.js';
 import { HttpError, normalizarTelefono, token, telefonoWhatsApp, dinero } from '../util.js';
 import { emitir } from '../sockets.js';
-import { calcularEnvio } from '../envio.js';
+import { randomInt } from 'node:crypto';
+import { calcularEnvio, cuotaServicio } from '../envio.js';
 import { cobrarCuota, revisarSaldoParaTomar, alcanza } from './saldo.js';
 
-/** Cuota de servicio de Mandi por pedido a domicilio (la paga el cliente). */
-export const cuotaServicio = () => { const n = Number(process.env.CUOTA_SERVICIO ?? 5); return Number.isFinite(n) && n >= 0 ? n : 5; };
+/** Cuota de Mandi por pedido a domicilio. Va incluida en el envío; se descuenta del saldo de quien entrega. */
+export { cuotaServicio };
+
+/** Intentos de código de entrega antes de bloquear (luego solo el admin puede marcarlo entregado). */
+const MAX_INTENTOS = 5;
+const nuevoCodigo = () => String(randomInt(0, 10000)).padStart(4, '0');
 export const aceptaTransferencia = (p) => !!(p.pago_cuenta && p.pago_titular);
 
 export const TZ = process.env.TZ_NEGOCIO || 'America/Mexico_City';
@@ -57,7 +62,8 @@ export async function crearPedido(d) {
     const env = d.modo === 'domicilio' ? calcularEnvio(puesto, d.cliente) : { envio: 0, km: null, repartidor: null };
     // Si el puesto entrega con su propio mandadito y fijó su precio, se usa ese
     const envio = d.modo === 'domicilio' && puesto.envio_propio != null && await entregaPropia(c, puesto.id) ? Number(puesto.envio_propio) : env.envio;
-    const servicio = d.modo === 'domicilio' ? cuotaServicio() : 0;
+    // La cuota de Mandi va DENTRO del envío: el cliente no la ve aparte ni la paga de más
+    const servicio = d.modo === 'domicilio' ? Math.min(cuotaServicio(), envio) : 0;
 
     const tel = normalizarTelefono(d.cliente.telefono);
     const cli = await c.query(
@@ -72,12 +78,13 @@ export async function crearPedido(d) {
 
     const ins = await c.query(
       `INSERT INTO pedidos (puesto_id, cliente_id, modo, metodo_pago, subtotal, envio, total,
-                            direccion_entrega, referencia, lat, lng, notas, token, envio_km, pago_repartidor, servicio)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
-      [puesto.id, cli.rows[0].id, d.modo, d.metodo_pago, subtotal, envio, subtotal + envio + servicio,
+                            direccion_entrega, referencia, lat, lng, notas, token, envio_km, pago_repartidor, servicio, codigo_entrega)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
+      [puesto.id, cli.rows[0].id, d.modo, d.metodo_pago, subtotal, envio, subtotal + envio,
        d.modo === 'domicilio' ? d.cliente.direccion : null, d.cliente.referencia || null,
        d.modo === 'domicilio' ? d.cliente.lat ?? null : null, d.modo === 'domicilio' ? d.cliente.lng ?? null : null,
-       d.notas || null, token(), env.km, d.modo === 'domicilio' ? envio : null, servicio]);
+       d.notas || null, token(), env.km, d.modo === 'domicilio' ? envio - servicio : null, servicio,
+       d.modo === 'domicilio' ? nuevoCodigo() : null]);
     const ped = ins.rows[0];
     for (const l of lineas) {
       await c.query(
@@ -94,7 +101,7 @@ export async function crearPedido(d) {
   const texto = [
     `Hola ${puesto.vendedor_nombre}, quiero hacer un pedido por Mandi Express:`,
     ...lineas.map((l) => `• ${fmtCant(l.cantidad, l.p.unidad)} ${l.p.nombre} — ${dinero(l.importe)}`),
-    `*Productos: ${dinero(ped.subtotal)}*${ped.envio ? ` + envío ${dinero(ped.envio)}${ped.envio_km != null ? ` (${ped.envio_km} km)` : ''}` : ''}${ped.servicio ? ` + servicio ${dinero(ped.servicio)}` : ''}`,
+    `*Productos: ${dinero(ped.subtotal)}*${ped.envio ? ` + envío ${dinero(ped.envio)}` : ''}`,
     ped.modo === 'domicilio' ? `Mandadito a: ${ped.direccion_entrega}${ped.referencia ? ` (${ped.referencia})` : ''}` : 'Paso a recoger',
     ped.metodo_pago === 'transferencia' ? `Pago: te transfiero ${dinero(ped.subtotal)} de los productos` : 'Pago: efectivo',
     `A nombre de: ${cliente.nombre}`,
@@ -104,7 +111,7 @@ export async function crearPedido(d) {
 
   emitir(`puesto:${puesto.id}`, 'pedido:nuevo', { id: ped.id });
   return {
-    id: ped.id, token: ped.token, total: ped.total, subtotal: ped.subtotal, envio: ped.envio, servicio: ped.servicio, seguimiento, whatsapp,
+    id: ped.id, token: ped.token, total: ped.total, subtotal: ped.subtotal, envio: ped.envio, codigo: ped.codigo_entrega, seguimiento, whatsapp,
     acceso: cliente.acceso ? `${base}/a/${cliente.acceso}` : null,
     transferencia: ped.metodo_pago === 'transferencia' ? datosTransferencia(puesto) : null,
   };
@@ -121,7 +128,7 @@ function fmtCant(c, unidad) {
 }
 
 /** Cambia el estado de un pedido validando rol, dueño y transición. */
-export async function cambiarEstado(pedidoId, accion, usuario) {
+export async function cambiarEstado(pedidoId, accion, usuario, extra = {}) {
   const t = TRANSICIONES[accion];
   if (!t) throw new HttpError(400, 'Acción no válida');
   if (t.rol !== usuario.rol) throw new HttpError(403, 'No puedes hacer esto');
@@ -140,6 +147,20 @@ export async function cambiarEstado(pedidoId, accion, usuario) {
     if (sale && p.metodo_pago === 'transferencia' && !p.pago_confirmado) {
       throw new HttpError(409, 'Primero confirma que te llegó la transferencia');
     }
+    if (accion === 'entregar' && p.codigo_entrega) {
+      // El cliente da el código al recibir: así nadie marca "entregado" sin haber llegado
+      if (p.codigo_intentos >= MAX_INTENTOS) {
+        return { error: new HttpError(423, 'Ya no puedes intentar más. Llama al cliente o a Mandi para cerrar este pedido.') };
+      }
+      const dado = String(extra.codigo ?? '').replace(/\D/g, '');
+      if (!dado) return { error: new HttpError(400, 'Pide al cliente su código de entrega') };
+      if (dado !== p.codigo_entrega) {
+        const n = (await c.query('UPDATE pedidos SET codigo_intentos = codigo_intentos + 1 WHERE id = $1 RETURNING codigo_intentos', [p.id])).rows[0].codigo_intentos;
+        const quedan = MAX_INTENTOS - n;
+        return { error: new HttpError(400, quedan > 0 ? `Código incorrecto. Te quedan ${quedan} intento${quedan === 1 ? '' : 's'}.`
+          : 'Código incorrecto. Ya no puedes intentar más: llama al cliente o a Mandi.') };
+      }
+    }
     const u = await c.query('UPDATE pedidos SET estado = $2, actualizado = now() WHERE id = $1 RETURNING *', [p.id, t.a]);
     if (accion === 'aceptar' && p.modo === 'domicilio' && await entregaPropia(c, p.puesto_id)) {
       // Primero solo para su mandadito; se suelta a todos al vencer (o nunca, si el puesto no puso tiempo)
@@ -152,6 +173,22 @@ export async function cambiarEstado(pedidoId, accion, usuario) {
     if (accion === 'entregar') await cobrarCuota(c, u.rows[0]);
     await c.query('INSERT INTO pedido_eventos (pedido_id, estado, usuario_id) VALUES ($1,$2,$3)', [p.id, t.a, usuario.id]);
     return u.rows[0];
+  });
+  if (p.error) throw p.error;   // el intento fallido ya quedó guardado
+  avisarCambio(p);
+  return p;
+}
+
+/** El admin cierra un pedido a domicilio sin código (el cliente no contestó, se le olvidó, se bloqueó). */
+export async function entregarSinCodigo(pedidoId, admin) {
+  const p = await tx(async (c) => {
+    const r = await c.query(
+      `UPDATE pedidos SET estado = 'entregado', actualizado = now()
+        WHERE id = $1 AND modo = 'domicilio' AND estado = 'en_camino' RETURNING *`, [pedidoId]);
+    if (!r.rowCount) throw new HttpError(409, 'Solo se puede cerrar un mandadito que va en camino');
+    await cobrarCuota(c, r.rows[0]);
+    await c.query('INSERT INTO pedido_eventos (pedido_id, estado, usuario_id) VALUES ($1,$2,$3)', [pedidoId, 'entregado', admin.id]);
+    return r.rows[0];
   });
   avisarCambio(p);
   return p;
@@ -166,7 +203,9 @@ export async function tomarMandadito(pedidoId, usuario) {
   if (!pe) throw new HttpError(404, 'Ese mandadito ya no existe');
   await revisarSaldoParaTomar(usuario.id, pe);
   const r = await query(
-    `UPDATE pedidos pe SET repartidor_id = $1, actualizado = now()
+    `UPDATE pedidos pe SET repartidor_id = $1, actualizado = now(),
+            -- El mandadito del puesto se queda con todo el envío (la cuota la paga el puesto); el de Mandi, envío − cuota
+            pago_repartidor = pe.envio - CASE WHEN (SELECT puesto_id FROM usuarios WHERE id = $1) IS NOT NULL THEN 0 ELSE pe.servicio END
       WHERE pe.id = $2 AND pe.repartidor_id IS NULL AND pe.modo = 'domicilio' AND pe.estado IN ('aceptado','listo')
         AND (${visibleParaRepartidor('$1')})
       RETURNING pe.*`, [usuario.id, pedidoId]);
@@ -274,5 +313,7 @@ export async function detallePedidos(where, params) {
        LEFT JOIN usuarios r ON r.id = pe.repartidor_id
       WHERE ${where}
       ORDER BY pe.id DESC`, params);
+  // El código de entrega solo lo ve el cliente
+  for (const r of rows) { r.pide_codigo = !!r.codigo_entrega; delete r.codigo_entrega; delete r.codigo_intentos; }
   return rows;
 }

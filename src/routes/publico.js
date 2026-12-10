@@ -3,7 +3,7 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { query } from '../db.js';
 import { ah, validar, HttpError } from '../util.js';
-import { crearPedido, detallePedidos, cuotaServicio, aceptaTransferencia, datosTransferencia, entregaPropia } from '../services/pedidos.js';
+import { crearPedido, detallePedidos, aceptaTransferencia, datosTransferencia, entregaPropia } from '../services/pedidos.js';
 import { calcularEnvio } from '../envio.js';
 
 const r = Router();
@@ -60,7 +60,7 @@ r.get('/puestos/:slug', ah(async (req, res) => {
   puesto.entrega_propia = p.lleva_domicilio && await entregaPropia({ query }, p.id);
   const propio = puesto.entrega_propia && envio_propio != null ? Number(envio_propio) : null;
   puesto.envio_fijo = propio != null;
-  res.json({ puesto, productos, envio: propio ?? calcularEnvio(null, null).envio, servicio: cuotaServicio() });
+  res.json({ puesto, productos, envio: propio ?? calcularEnvio(null, null).envio });
 }));
 
 /** Cotiza el envío desde un puesto a una ubicación. El mismo cálculo que se cobra al crear el pedido. */
@@ -106,13 +106,16 @@ r.post('/pedidos', limitePedidos, ah(async (req, res) => {
 r.get('/seguimiento/:token', ah(async (req, res) => {
   const [p] = await detallePedidos('pe.token = $1', [req.params.token]);
   if (!p) throw new HttpError(404, 'No encontramos ese pedido');
+  // El código de entrega solo se muestra aquí, al dueño del link, mientras el pedido no se entrega
+  const codigo = ['entregado', 'cancelado'].includes(p.estado) ? null
+    : (await query('SELECT codigo_entrega FROM pedidos WHERE id = $1', [p.id])).rows[0]?.codigo_entrega || null;
   let ubicacion = null;
   if (p.repartidor_id && ['aceptado', 'listo', 'en_camino'].includes(p.estado)) {
     ubicacion = (await query('SELECT lat, lng, actualizado FROM ubicaciones WHERE repartidor_id = $1', [p.repartidor_id])).rows[0] || null;
   }
   res.json({
     pedido: {
-      id: p.id, estado: p.estado, modo: p.modo, metodo_pago: p.metodo_pago, subtotal: p.subtotal, envio: p.envio, servicio: p.servicio,
+      id: p.id, estado: p.estado, modo: p.modo, metodo_pago: p.metodo_pago, subtotal: p.subtotal, envio: p.envio, codigo,
       pago_confirmado: p.pago_confirmado, transferencia: p.metodo_pago === 'transferencia' ? datosTransferencia(p) : null,
       total: p.total, direccion_entrega: p.direccion_entrega, lat: p.lat, lng: p.lng, creado: p.creado, items: p.items,
       puesto: { nombre: p.puesto_nombre, slug: p.puesto_slug, lat: p.puesto_lat, lng: p.puesto_lng, direccion: p.puesto_direccion },
