@@ -1,9 +1,11 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db.js';
 import { ah, validar, HttpError } from '../util.js';
 import { requiere } from '../middleware/auth.js';
-import { cambiarEstado, detallePedidos, hoySQL, TZ, confirmarPago, soltarPedido } from '../services/pedidos.js';
+import { cambiarEstado, detallePedidos, hoySQL, TZ, confirmarPago, soltarPedido, cuotaServicio } from '../services/pedidos.js';
+import { estadoDeCuenta, solicitarRecarga } from '../services/saldo.js';
+import { guardarImagen, borrarImagen } from '../services/imagenes.js';
 import { emitir } from '../sockets.js';
 
 const r = Router();
@@ -19,7 +21,7 @@ r.get('/', ah(async (req, res) => {
   const p = await miPuesto(req);
   const [productos, propios] = await Promise.all([
     query('SELECT * FROM productos WHERE puesto_id = $1 AND activo ORDER BY orden, id', [p.id]),
-    query(`SELECT id, nombre, telefono FROM usuarios WHERE puesto_id = $1 AND rol = 'repartidor' AND activo ORDER BY nombre`, [p.id]),
+    query(`SELECT id, nombre, telefono, vehiculo FROM usuarios WHERE puesto_id = $1 AND rol = 'repartidor' AND activo AND estado = 'aprobado' ORDER BY nombre`, [p.id]),
   ]);
   res.json({ puesto: p, productos: productos.rows, propios: propios.rows });
 }));
@@ -85,6 +87,51 @@ r.patch('/productos/:id', ah(async (req, res) => {
   if (!x) throw new HttpError(404, 'Producto no encontrado');
   emitir('hoy', 'puesto:cambio', { id: p.id });
   res.json({ producto: x });
+}));
+
+/* ---------- fotos de productos ---------- */
+// La foto llega ya reducida desde el celular (JPEG/WebP de ~100 KB)
+r.put('/productos/:id/foto', express.raw({ type: ['image/jpeg', 'image/webp', 'image/png'], limit: '700kb' }), ah(async (req, res) => {
+  const p = await miPuesto(req);
+  const prod = (await query('SELECT id, foto_id FROM productos WHERE id = $1 AND puesto_id = $2', [Number(req.params.id), p.id])).rows[0];
+  if (!prod) throw new HttpError(404, 'Producto no encontrado');
+  const foto = await guardarImagen(req.body, req.get('content-type'));
+  await query('UPDATE productos SET foto_id = $2 WHERE id = $1', [prod.id, foto]);
+  if (prod.foto_id) await borrarImagen(prod.foto_id);
+  emitir('hoy', 'puesto:cambio', { id: p.id });
+  res.json({ producto: { id: prod.id, foto_id: foto } });
+}));
+
+r.delete('/productos/:id/foto', ah(async (req, res) => {
+  const p = await miPuesto(req);
+  const prod = (await query('SELECT id, foto_id FROM productos WHERE id = $1 AND puesto_id = $2', [Number(req.params.id), p.id])).rows[0];
+  if (!prod) throw new HttpError(404, 'Producto no encontrado');
+  await query('UPDATE productos SET foto_id = NULL WHERE id = $1', [prod.id]);
+  if (prod.foto_id) await borrarImagen(prod.foto_id);
+  res.json({ producto: { id: prod.id, foto_id: null } });
+}));
+
+/* ---------- saldo del puesto (paga la cuota de las entregas de su mandadito) ---------- */
+r.get('/saldo', ah(async (req, res) => {
+  const p = await miPuesto(req);
+  res.json({ ...(await estadoDeCuenta({ puesto_id: p.id })), cuota: cuotaServicio() });
+}));
+
+r.post('/recargas', ah(async (req, res) => {
+  const p = await miPuesto(req);
+  const d = validar(z.object({
+    monto: z.number().int().min(20, 'la recarga mínima es de $20').max(5000),
+    referencia: z.string().trim().max(60).optional(),
+  }), req.body);
+  res.status(201).json({ recarga: await solicitarRecarga({ puesto_id: p.id }, d.monto, d.referencia) });
+}));
+
+/** Ya no trabaja para el puesto: deja de recibir sus pedidos. */
+r.delete('/mandaditos/:id', ah(async (req, res) => {
+  const p = await miPuesto(req);
+  const u = await query(`UPDATE usuarios SET puesto_id = NULL, activo = false WHERE id = $1 AND puesto_id = $2 RETURNING id`, [Number(req.params.id), p.id]);
+  if (!u.rowCount) throw new HttpError(404, 'Ese mandadito no es de tu puesto');
+  res.json({ ok: true });
 }));
 
 /** Pedidos de hoy del puesto (y los de días anteriores que sigan abiertos). */

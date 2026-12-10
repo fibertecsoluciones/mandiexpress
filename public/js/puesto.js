@@ -43,14 +43,16 @@ function pintarTienda() {
     </div>
     <div class="meta" style="margin-top:14px">
       ${puesto.horario ? `<span>${ic('clock', 16)}${esc(puesto.horario)}</span>` : ''}
-      <span>${ic(puesto.lleva_domicilio ? 'bike' : 'store', 16)}${puesto.lleva_domicilio ? 'Envío según distancia' : 'Solo para recoger'}</span>
-    </div>`;
+      <span>${ic(puesto.lleva_domicilio ? 'bike' : 'store', 16)}${!puesto.lleva_domicilio ? 'Solo para recoger'
+        : puesto.entrega_propia ? `Entrega propia del puesto${puesto.envio_fijo ? ' · ' + dinero(envio) : ''}` : 'Envío según distancia'}</span>
+    </div>
+    ${puesto.entrega_propia ? '<span class="chip propia" style="margin-top:10px">🛵 Este puesto tiene su propio mandadito</span>' : ''}`;
   $('#productos').innerHTML = productos.map((p) => {
     const c = carrito[p.id] || 0, puede = p.disponible && puesto.abierto_hoy;
     const ctrl = !puede ? '<span class="chip no">Agotado</span>'
       : c ? `<div class="stepper"><button type="button" data-menos="${p.id}" aria-label="Quitar uno de ${esc(p.nombre)}">${ic('minus', 18)}</button><output>${esc(fmtCant(c, p.unidad))}</output><button type="button" data-mas="${p.id}" aria-label="Agregar ${esc(p.nombre)}">${ic('plus', 18)}</button></div>`
         : `<button type="button" class="mas" data-mas="${p.id}" aria-label="Agregar ${esc(p.nombre)}">${ic('plus', 22)}</button>`;
-    return `<div class="prod ${puede ? '' : 'agotado'}"><div class="txt"><b>${esc(p.nombre)}</b>
+    return `<div class="prod ${puede ? '' : 'agotado'}">${p.foto_id ? `<img class="prod-foto" src="/img/p/${p.foto_id}" alt="" loading="lazy">` : ''}<div class="txt"><b>${esc(p.nombre)}</b>
       <span class="m">${p.unidad !== 'pieza' ? 'Por ' + esc(p.unidad) : 'Por pieza'}</span>
       <span class="precio">${dinero(p.precio)}</span></div>${ctrl}</div>`;
   }).join('') || `<div class="vacio">${ic('bag', 40)}<p>Este puesto aún no tiene productos.</p></div>`;
@@ -63,13 +65,13 @@ function pintarPedido() {
   $('#nomTienda').textContent = puesto.nombre;
   $('#lineas').innerHTML = lineas().map((l) => `<div class="linea"><span>${esc(fmtCant(l.c, l.p.unidad))}${l.p.unidad === 'pieza' ? ' ×' : ''} ${esc(l.p.nombre)}</span><b>${dinero(l.imp)}</b></div>`).join('')
     + `<div class="linea m"><span>Subtotal</span><span>${dinero(subtotal())}</span></div>`
-    + (envioActual() ? `<div class="linea m"><span>Envío${envioKm != null ? ` · ${envioKm.toLocaleString('es-MX')} km` : ubic ? '' : ' (comparte tu ubicación para el precio exacto)'}</span><span>${dinero(envioActual())}</span></div>` : '')
+    + (envioActual() ? `<div class="linea m"><span>${puesto.entrega_propia ? 'Envío del puesto' : 'Envío'}${puesto.envio_fijo ? '' : envioKm != null ? ` · ${envioKm.toLocaleString('es-MX')} km` : ubic ? '' : ' (comparte tu ubicación para el precio exacto)'}</span><span>${dinero(envioActual())}</span></div>` : '')
     + (servicioActual() ? `<div class="linea m"><span>Servicio Mandi</span><span>${dinero(servicioActual())}</span></div>` : '')
     + `<div class="linea total"><span>Total</span><span>${dinero(totalActual())}</span></div>`
     + (pago === 'transferencia' ? `<p class="m" style="margin-top:6px">Transfieres ${dinero(subtotal())} al puesto${aDomicilio() ? ` y pagas ${dinero(envioActual() + servicioActual())} de envío y servicio en efectivo al recibir` : ''}.</p>` : '');
   const opt = (grupo, k, l, sub, sel) => `<button type="button" data-${grupo}="${k}" aria-pressed="${sel}">${l}<small>${sub}</small></button>`;
   $('#modos').innerHTML = puesto.lleva_domicilio
-    ? opt('modo', 'domicilio', 'A domicilio', '+' + dinero(envio + servicio), modo === 'domicilio') + opt('modo', 'recoger', 'Paso a recoger', 'Gratis', modo === 'recoger')
+    ? opt('modo', 'domicilio', puesto.entrega_propia ? 'Entrega del puesto' : 'A domicilio', '+' + dinero(envio + servicio), modo === 'domicilio') + opt('modo', 'recoger', 'Paso a recoger', 'Gratis', modo === 'recoger')
     : opt('modo', 'recoger', 'Paso a recoger', 'Este puesto no lleva', true);
   $('#modos').style.gridTemplateColumns = puesto.lleva_domicilio ? '' : '1fr';
   if (!puesto.acepta_transferencia) pago = 'efectivo';

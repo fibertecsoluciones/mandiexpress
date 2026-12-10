@@ -122,7 +122,8 @@ const cobro = (p) => (p.metodo_pago === 'transferencia'
   ? `Productos pagados por transferencia · cobra ${dinero(aCobrar(p))} en efectivo`
   : `Paga ${dinero(p.subtotal)} al puesto · cobra ${dinero(p.total)} en efectivo`);
 let saldo = { saldo: 0, pendiente: 0, minimo: -20, cuota: 5 };
-const alcanza = (p) => saldo.saldo - Number(p.servicio || 0) >= saldo.minimo;
+let miPuesto = null;   // si es mandadito de un puesto, su puesto paga la cuota
+const alcanza = (p) => !!miPuesto || saldo.saldo - Number(p.servicio || 0) >= saldo.minimo;
 
 // El mapa se crea una sola vez por mandadito (cada creación es una "carga" que cobra Google).
 // Al cambiar de estado solo se actualizan el título y la tarjeta; el mapa se queda.
@@ -303,6 +304,7 @@ async function cargar() {
   disponibles = d.disponibles;
   activo = d.activo;
   $('#kGanado').textContent = dinero(d.hoy.total);
+  miPuesto = d.puesto;
   saldo = d.saldo || saldo;
   pintarSaldo();
   $('#kViajes').textContent = d.hoy.viajes;
@@ -316,6 +318,10 @@ async function cargar() {
 let verSaldo = false, detalleSaldo = null;
 const TIPO = { bono: 'Bono de bienvenida', recarga: 'Recarga', cuota: 'Cuota Mandi', ajuste: 'Ajuste' };
 function pintarSaldo() {
+  if (miPuesto) {
+    $('#saldoCaja').innerHTML = `<div class="panel"><span class="m">Eres mandadito de</span><b style="display:block;font-size:1.15rem">${esc(miPuesto)}</b><span class="m">Te llegan sus pedidos. La cuota de Mandi la paga el puesto.</span></div>`;
+    return;
+  }
   const cuota = saldo.cuota || 5;
   const bajo = saldo.saldo < cuota * 2;
   $('#saldoCaja').innerHTML = `<div class="panel saldo ${bajo ? 'bajo' : ''}">

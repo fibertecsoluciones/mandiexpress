@@ -306,3 +306,13 @@ input[aria-invalid=true],textarea[aria-invalid=true]{border-color:var(--danger);
 /* Saldo Mandi del repartidor */
 .panel.saldo.bajo{box-shadow:inset 0 0 0 2px var(--warn)}
 .panel.saldo .fila{justify-content:space-between}
+
+/* Fotos de productos */
+.foto-prod{flex:none;width:58px;height:58px;min-height:0;padding:0;border-radius:14px;border:1.5px dashed var(--line);background:var(--bg);color:var(--mute);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:.7rem;font-weight:700;overflow:hidden}
+.foto-prod img{width:100%;height:100%;object-fit:cover}
+.foto-prod:has(img){border:0}
+.foto-prod.subiendo{opacity:.5;animation:pulsoFoto 1s infinite alternate}
+@keyframes pulsoFoto{to{opacity:.25}}
+.prod-foto{flex:none;width:64px;height:64px;border-radius:14px;object-fit:cover;background:var(--bg)}
+.tienda-foto{width:100%;height:110px;object-fit:cover;border-radius:14px;margin-bottom:10px;display:block}
+.chip.propia{background:#e7f6ee;color:#08744a}

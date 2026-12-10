@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, toast, requiereRol, salir, ESTADOS, ic, iniciales } from './comun.js';
+import { $, esc, api, dinero, toast, requiereRol, salir, ESTADOS, ic, iniciales, confirmar } from './comun.js';
 
 await requiereRol('admin');
 $('#salir').innerHTML = ic('logout', 20);
@@ -59,11 +59,41 @@ $('#usuarios').addEventListener('change', async (e) => {
   } catch (err) { toast(err.message); }
 });
 
+const VEH = { moto: 'Moto', bici: 'Bici', auto: 'Auto', pie: 'A pie' };
+const CAT = { comida: 'Comida', verdura: 'Frutas y verduras', pan: 'Pan', productos: 'Productos', servicios: 'Servicios' };
+function pintarSolicitudes() {
+  const pend = usuarios.filter((u) => u.estado === 'pendiente');
+  $('#nSolNav').innerHTML = pend.length ? `<span class="num">${pend.length}</span>` : '';
+  $('#solicitudesCaja').innerHTML = pend.length ? `<div class="sec"><h2>Registros por validar</h2><span class="m">${pend.length}</span></div>`
+    + pend.map((u) => `<article class="orden">
+      <div class="top"><b>${esc(u.rol === 'vendedor' ? (u.mi_puesto || u.nombre) : u.nombre)}</b><span class="chip warn">${u.rol === 'vendedor' ? 'Puesto nuevo' : 'Repartidor nuevo'}</span></div>
+      <div class="cuerpo"><p class="m">
+        ${u.rol === 'vendedor'
+          ? `Dueño: <b>${esc(u.nombre)}</b> · ${esc(u.telefono)}<br>${esc(CAT[u.mi_puesto_categoria] || '')} · ${esc(u.mi_puesto_direccion || '')}${u.mi_puesto_horario ? ' · ' + esc(u.mi_puesto_horario) : ''}<br>Link: /${esc(u.mi_puesto_slug || '')}`
+          : `${esc(u.telefono)} · ${esc(VEH[u.vehiculo] || '')}<br>${u.puesto_solicitado_nombre ? `Mandadito de <b>${esc(u.puesto_solicitado_nombre)}</b>` : 'Repartidor de Mandi (para todos)'}`}
+        <br>Se registró ${new Date(u.registrado || u.creado).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</p>
+        <p class="m">Antes de aprobar, márcale por WhatsApp para confirmar que es quien dice.</p></div>
+      <div class="acciones"><a class="btn out redondo" style="flex:none" href="https://wa.me/52${esc(u.telefono)}" target="_blank" rel="noopener" aria-label="WhatsApp">${ic('chat', 20)}</a>
+        <button class="out" data-sol="${u.id}" data-acc="rechazar">Rechazar</button><button class="ok" data-sol="${u.id}" data-acc="aprobar">Aprobar</button></div>
+    </article>`).join('') : '';
+}
+$('#solicitudesCaja').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-sol]'); if (!b) return;
+  if (b.dataset.acc === 'rechazar' && !(await confirmar({ titulo: '¿Rechazar este registro?', texto: 'No podrá entrar a Mandi con ese teléfono.', si: 'Sí, rechazar', peligro: true }))) return;
+  b.disabled = true;
+  try {
+    await api(`/api/admin/usuarios/${b.dataset.sol}/${b.dataset.acc}`, { method: 'POST' });
+    toast(b.dataset.acc === 'aprobar' ? 'Aprobado. Avísale por WhatsApp que ya puede entrar.' : 'Registro rechazado');
+    await Promise.all([cargarUsuarios(), cargarPuestos(), cargarSaldos()]);
+  } catch (err) { toast(err.message); b.disabled = false; }
+});
+
 async function cargarUsuarios() {
   ({ usuarios } = await api('/api/admin/usuarios'));
-  $('#usuarios').innerHTML = usuarios.map((u) => `<div class="item">
+  pintarSolicitudes();
+  $('#usuarios').innerHTML = usuarios.filter((u) => u.estado !== 'pendiente').map((u) => `<div class="item">
     <span class="avatar" style="background:${u.rol === 'vendedor' ? 'var(--brand)' : u.rol === 'repartidor' ? '#1f6f8a' : 'var(--ink)'};width:42px;height:42px">${esc((u.nombre.trim()[0] || '?').toUpperCase())}</span>
-    <span class="txt"><b>${esc(u.nombre)}</b><br><span class="m">${ROL[u.rol]}${u.puesto_nombre ? ` de ${esc(u.puesto_nombre)}` : ''} · ${esc(u.telefono)}</span>
+    <span class="txt"><b>${esc(u.nombre)}</b>${u.estado === 'rechazado' ? ' <span class="chip no">rechazado</span>' : ''}<br><span class="m">${ROL[u.rol]}${u.puesto_nombre ? ` de ${esc(u.puesto_nombre)}` : ''}${u.mi_puesto ? ` · ${esc(u.mi_puesto)}` : ''} · ${esc(u.telefono)}</span>
       ${u.rol === 'repartidor' ? `<select class="sm" data-liga="${u.id}" aria-label="Puesto de ${esc(u.nombre)}" style="margin-top:6px;width:auto;min-height:34px;padding:4px 8px">${opcionesPuesto(u.puesto_id)}</select>` : ''}</span>
     <button class="toggle-hay ${u.activo ? 'on' : 'off'}" data-u="${u.id}">${u.activo ? 'Activo' : 'Bloqueado'}</button></div>`).join('');
   $('#puVendedor').innerHTML = usuarios.filter((u) => u.rol === 'vendedor' && u.activo)
@@ -144,23 +174,33 @@ async function cargarSaldos() {
   $('#nPendNav').innerHTML = n ? `<span class="num">${n}</span>` : '';
   $('#pendientes').innerHTML = saldos.pendientes.map((m) => `<article class="orden">
     <div class="top"><b>${esc(m.nombre)} · ${dinero(m.monto)}</b><span class="chip warn">Por confirmar</span></div>
-    <div class="cuerpo"><p class="m">Concepto MANDI-${m.repartidor_id} · ${esc(m.telefono)}${m.referencia ? ` · folio ${esc(m.referencia)}` : ''}<br>${new Date(m.creado).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</p>
+    <div class="cuerpo"><p class="m">${m.puesto_id ? 'Puesto · ' : ''}Concepto MANDI-${m.puesto_id ? 'P' + m.puesto_id : m.repartidor_id} · ${esc(m.telefono)}${m.referencia ? ` · folio ${esc(m.referencia)}` : ''}<br>${new Date(m.creado).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</p>
       <p class="m">Revisa en tu banco que llegó antes de confirmar.</p></div>
     <div class="acciones"><button class="out" data-rec="${m.id}" data-acc="rechazar">No llegó</button><button class="ok" data-rec="${m.id}" data-acc="confirmar">Confirmar ${dinero(m.monto)}</button></div>
   </article>`).join('') || `<div class="vacio" style="padding:18px">${ic('check', 32)}<p class="m">No hay recargas pendientes</p></div>`;
   $('#saldos').innerHTML = `<div class="lista-card">${saldos.repartidores.map((r) => `<div class="item" style="flex-wrap:wrap">
     <span class="txt"><b>${esc(r.nombre)}</b>${r.activo ? '' : ' <span class="chip no">bloqueado</span>'}<br><span class="m">${esc(r.telefono)} · cuotas cobradas ${dinero(r.cuotas)}</span></span>
     <b style="color:${r.saldo < 0 ? '#b42318' : 'inherit'}">${dinero(r.saldo)}</b>
-    <button class="out sm" data-ajustar="${r.id}">Ajustar</button>
-    ${ajustando === r.id ? `<form data-ajuste="${r.id}" style="flex-basis:100%;display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-top:10px" novalidate>
+    <button class="out sm" data-ajustar="r${r.id}">Ajustar</button>
+    ${ajustando === 'r' + r.id ? `<form data-ajuste="repartidor/${r.id}" style="flex-basis:100%;display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-top:10px" novalidate>
       <input name="monto" type="number" inputmode="decimal" step="1" placeholder="+50 o -20" aria-label="Monto">
       <input name="nota" maxlength="120" placeholder="Motivo (ej. devolución)" aria-label="Motivo">
       <button class="pri" style="grid-column:1/-1">Guardar ajuste</button></form>` : ''}
   </div>`).join('') || '<p class="m" style="padding:14px">Aún no hay repartidores.</p>'}</div>`;
+  $('#saldosPuestos').innerHTML = `<div class="lista-card">${saldos.puestos.map((p) => `<div class="item" style="flex-wrap:wrap">
+    <span class="txt"><b>${esc(p.nombre)}</b><br><span class="m">${p.mandaditos ? `${p.mandaditos} mandadito${p.mandaditos > 1 ? 's' : ''} propio${p.mandaditos > 1 ? 's' : ''}` : 'Sin mandadito propio'} · cuotas ${dinero(p.cuotas)}</span></span>
+    <b style="color:${p.saldo < 0 ? '#b42318' : 'inherit'}">${dinero(p.saldo)}</b>
+    <button class="out sm" data-ajustar="p${p.id}">Ajustar</button>
+    ${ajustando === 'p' + p.id ? formAjuste(`puesto/${p.id}`) : ''}
+  </div>`).join('') || '<p class="m" style="padding:14px">Aún no hay puestos.</p>'}</div>`;
 }
+const formAjuste = (ruta) => `<form data-ajuste="${ruta}" style="flex-basis:100%;display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-top:10px" novalidate>
+      <input name="monto" type="number" inputmode="decimal" step="1" placeholder="+50 o -20" aria-label="Monto">
+      <input name="nota" maxlength="120" placeholder="Motivo (ej. devolución)" aria-label="Motivo">
+      <button class="pri" style="grid-column:1/-1">Guardar ajuste</button></form>`;
 $('#tSaldos').addEventListener('click', async (e) => {
   const a = e.target.closest('[data-ajustar]');
-  if (a) { ajustando = ajustando === Number(a.dataset.ajustar) ? null : Number(a.dataset.ajustar); return cargarSaldos(); }
+  if (a) { ajustando = ajustando === a.dataset.ajustar ? null : a.dataset.ajustar; return cargarSaldos(); }
   const b = e.target.closest('[data-rec]'); if (!b) return;
   b.disabled = true;
   try { await api(`/api/admin/recargas/${b.dataset.rec}/${b.dataset.acc}`, { method: 'POST' }); toast(b.dataset.acc === 'confirmar' ? 'Recarga confirmada' : 'Recarga rechazada'); }
@@ -184,6 +224,7 @@ if (window.io) {
   const s = window.io();
   s.on('connect', () => { s.emit('unirse', { tipo: 'hoy' }); s.emit('unirse', { tipo: 'admin' }); });
   s.on('saldo:recarga', () => { toast('Nueva recarga por confirmar'); cargarSaldos().catch(() => {}); });
+  s.on('registro:nuevo', () => { toast('Nuevo registro por validar'); cargarUsuarios().catch(() => {}); });
   s.on('puesto:cambio', () => { cargarPuestos().catch(() => {}); cargarResumen().catch(() => {}); });
 }
 setInterval(() => cargarPedidos().catch(() => {}), 30000);

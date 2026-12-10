@@ -50,6 +50,7 @@
       <button class="pri blk" style="margin-top:16px">Guardar cambios</button>
     </form>
     <div class="panel" id="propio"></div>
+    <div class="panel oculto" id="saldoPuesto"></div>
     <form class="panel" id="transferencia" novalidate>
       <h2>Pagos por transferencia</h2>
       <p class="m" id="transTxt" style="margin-bottom:6px"></p>
@@ -71,5 +72,6 @@
 </div>
 <script src="/socket.io/socket.io.js"></script>
 <script type="module" src="/js/vendedor.js"></script>
+<input type="file" id="fotoInput" accept="image/*" hidden>
 </body>
 </html>

@@ -2,7 +2,7 @@ import { query, tx } from '../db.js';
 import { HttpError, normalizarTelefono, token, telefonoWhatsApp, dinero } from '../util.js';
 import { emitir } from '../sockets.js';
 import { calcularEnvio } from '../envio.js';
-import { cobrarCuota, revisarSaldoParaTomar } from './saldo.js';
+import { cobrarCuota, revisarSaldoParaTomar, alcanza } from './saldo.js';
 
 /** Cuota de servicio de Mandi por pedido a domicilio (la paga el cliente). */
 export const cuotaServicio = () => { const n = Number(process.env.CUOTA_SERVICIO ?? 5); return Number.isFinite(n) && n >= 0 ? n : 5; };
@@ -56,7 +56,7 @@ export async function crearPedido(d) {
     // Envío por distancia, calculado aquí con la ubicación del puesto y del cliente
     const env = d.modo === 'domicilio' ? calcularEnvio(puesto, d.cliente) : { envio: 0, km: null, repartidor: null };
     // Si el puesto entrega con su propio mandadito y fijó su precio, se usa ese
-    const envio = d.modo === 'domicilio' && puesto.envio_propio != null && await tieneMandaditoPropio(c, puesto.id) ? Number(puesto.envio_propio) : env.envio;
+    const envio = d.modo === 'domicilio' && puesto.envio_propio != null && await entregaPropia(c, puesto.id) ? Number(puesto.envio_propio) : env.envio;
     const servicio = d.modo === 'domicilio' ? cuotaServicio() : 0;
 
     const tel = normalizarTelefono(d.cliente.telefono);
@@ -141,7 +141,7 @@ export async function cambiarEstado(pedidoId, accion, usuario) {
       throw new HttpError(409, 'Primero confirma que te llegó la transferencia');
     }
     const u = await c.query('UPDATE pedidos SET estado = $2, actualizado = now() WHERE id = $1 RETURNING *', [p.id, t.a]);
-    if (accion === 'aceptar' && p.modo === 'domicilio' && await tieneMandaditoPropio(c, p.puesto_id)) {
+    if (accion === 'aceptar' && p.modo === 'domicilio' && await entregaPropia(c, p.puesto_id)) {
       // Primero solo para su mandadito; se suelta a todos al vencer (o nunca, si el puesto no puso tiempo)
       const ex = await c.query(
         `UPDATE pedidos pe SET exclusivo_hasta = CASE WHEN pu.soltar_min IS NULL THEN 'infinity'::timestamptz
@@ -162,9 +162,9 @@ export async function tomarMandadito(pedidoId, usuario) {
   const activo = await query(
     `SELECT 1 FROM pedidos WHERE repartidor_id = $1 AND estado IN ('aceptado','listo','en_camino') LIMIT 1`, [usuario.id]);
   if (activo.rowCount) throw new HttpError(409, 'Primero termina tu mandadito actual');
-  const pe = (await query('SELECT servicio FROM pedidos WHERE id = $1', [pedidoId])).rows[0];
+  const pe = (await query('SELECT servicio, puesto_id FROM pedidos WHERE id = $1', [pedidoId])).rows[0];
   if (!pe) throw new HttpError(404, 'Ese mandadito ya no existe');
-  await revisarSaldoParaTomar(usuario.id, Number(pe.servicio || 0));
+  await revisarSaldoParaTomar(usuario.id, pe);
   const r = await query(
     `UPDATE pedidos pe SET repartidor_id = $1, actualizado = now()
       WHERE pe.id = $2 AND pe.repartidor_id IS NULL AND pe.modo = 'domicilio' AND pe.estado IN ('aceptado','listo')
@@ -172,25 +172,37 @@ export async function tomarMandadito(pedidoId, usuario) {
       RETURNING pe.*`, [usuario.id, pedidoId]);
   if (!r.rowCount) {
     const ex = await query(`SELECT 1 FROM pedidos WHERE id = $1 AND repartidor_id IS NULL AND exclusivo_hasta > now()`, [pedidoId]);
-    throw new HttpError(409, ex.rowCount ? 'Ese mandadito es para el repartidor del puesto' : 'Otro repartidor ya lo tomó');
+    const mio = await query(`SELECT 1 FROM usuarios WHERE id = $1 AND puesto_id IS NOT NULL`, [usuario.id]);
+    throw new HttpError(409, ex.rowCount ? 'Ese mandadito es para el repartidor del puesto'
+      : mio.rowCount ? 'Solo puedes tomar los pedidos de tu puesto' : 'Otro repartidor ya lo tomó');
   }
   avisarCambio(r.rows[0]);
   return r.rows[0];
 }
 
-/** ¿El puesto tiene al menos un mandadito propio activo? */
+/** ¿El puesto tiene al menos un mandadito propio activo y aprobado? */
 export async function tieneMandaditoPropio(c, puestoId) {
-  const r = await c.query(`SELECT 1 FROM usuarios WHERE puesto_id = $1 AND rol = 'repartidor' AND activo LIMIT 1`, [puestoId]);
+  const r = await c.query(`SELECT 1 FROM usuarios WHERE puesto_id = $1 AND rol = 'repartidor' AND activo AND estado = 'aprobado' LIMIT 1`, [puestoId]);
   return r.rowCount > 0;
 }
 
 /**
+ * ¿Este puesto entrega con su propio mandadito? Necesita tener uno y saldo para pagar la cuota.
+ * Sin saldo, sus pedidos se van con los repartidores de Mandi (el cliente siempre recibe su pedido).
+ */
+export async function entregaPropia(c, puestoId) {
+  return (await tieneMandaditoPropio(c, puestoId)) && alcanza({ puesto_id: puestoId }, cuotaServicio(), c);
+}
+
+/**
  * Condición SQL (sobre "pe") para que un repartidor vea o tome un mandadito:
- * libre para todos, o exclusivo de su puesto.
+ * - el mandadito de un puesto solo ve los pedidos de su puesto;
+ * - un repartidor de Mandi ve los que no están reservados para el mandadito del puesto.
  */
 export const visibleParaRepartidor = (param) =>
-  `pe.exclusivo_hasta IS NULL OR pe.exclusivo_hasta <= now()
-   OR pe.puesto_id = (SELECT puesto_id FROM usuarios WHERE id = ${param})`;
+  `CASE WHEN (SELECT puesto_id FROM usuarios WHERE id = ${param}) IS NOT NULL
+        THEN pe.puesto_id = (SELECT puesto_id FROM usuarios WHERE id = ${param})
+        ELSE pe.exclusivo_hasta IS NULL OR pe.exclusivo_hasta <= now() END`;
 
 /** El puesto suelta el pedido a todos los repartidores de Mandi (su mandadito no puede). */
 export async function soltarPedido(pedidoId, usuario) {

@@ -3,11 +3,13 @@ import { HttpError } from '../util.js';
 import { emitir } from '../sockets.js';
 
 /**
- * Saldo Mandi del repartidor (prepago).
- * - Recibe un bono de bienvenida al darlo de alta.
- * - Recarga por transferencia a la cuenta de Mandi; el admin la confirma con un toque.
- * - Al entregar un pedido se descuenta la cuota de servicio de ese pedido.
- * - Puede tomar mandaditos mientras su saldo, después de la cuota, no baje de SALDO_MINIMO.
+ * Saldo Mandi (prepago). Hay dos tipos de cuenta:
+ * - Repartidor de Mandi: paga la cuota de servicio de cada pedido que entrega.
+ * - Puesto: paga la cuota de los pedidos que entrega su propio mandadito (el efectivo es del puesto).
+ * Regla: la cuota se le cobra a quien se queda con el efectivo del cliente.
+ *
+ * Cada cuenta recibe un bono de bienvenida, recarga por transferencia (el admin la confirma con un toque)
+ * y puede trabajar mientras su saldo, después de la cuota, no baje de SALDO_MINIMO.
  */
 const num = (v, def) => (v === undefined || v === '' || Number.isNaN(Number(v)) ? def : Number(v));
 export const reglasSaldo = () => ({
@@ -16,54 +18,93 @@ export const reglasSaldo = () => ({
   datosRecarga: (process.env.RECARGA_DATOS || '').replace(/\\n/g, '\n'),   // en Railway se escribe \n para saltar de línea
 });
 
-export async function saldoDe(repartidorId, c = { query }) {
+/** Cuenta: { repartidor_id } o { puesto_id }. Devuelve la columna y el id. */
+function col(cuenta) {
+  if (cuenta?.puesto_id) return ['puesto_id', cuenta.puesto_id];
+  if (cuenta?.repartidor_id) return ['repartidor_id', cuenta.repartidor_id];
+  throw new Error('Cuenta de saldo no válida');
+}
+const sala = (cuenta) => (cuenta.puesto_id ? `puesto:${cuenta.puesto_id}` : `usuario:${cuenta.repartidor_id}`);
+export const conceptoDe = (cuenta) => (cuenta.puesto_id ? `MANDI-P${cuenta.puesto_id}` : `MANDI-${cuenta.repartidor_id}`);
+
+export async function saldoDe(cuenta, c = { query }) {
+  const [k, id] = col(cuenta);
   const r = await c.query(
     `SELECT COALESCE(SUM(monto) FILTER (WHERE estado = 'aplicado'), 0) AS saldo,
             COALESCE(SUM(monto) FILTER (WHERE estado = 'pendiente'), 0) AS pendiente
-       FROM movimientos_saldo WHERE repartidor_id = $1`, [repartidorId]);
+       FROM movimientos_saldo WHERE ${k} = $1`, [id]);
   return { saldo: Number(r.rows[0].saldo), pendiente: Number(r.rows[0].pendiente) };
 }
 
-export async function darBono(repartidorId, c = { query }) {
-  const { bono } = reglasSaldo();
-  if (bono <= 0) return;
-  await c.query(`INSERT INTO movimientos_saldo (repartidor_id, tipo, monto, nota) VALUES ($1,'bono',$2,'Bono de bienvenida')`, [repartidorId, bono]);
+/** ¿Le alcanza para pagar una cuota más sin bajar del mínimo? */
+export async function alcanza(cuenta, cuota, c = { query }) {
+  const { saldo } = await saldoDe(cuenta, c);
+  return saldo - cuota >= reglasSaldo().minimo;
 }
 
-/** Lanza un error si con este mandadito el saldo bajaría del mínimo. */
-export async function revisarSaldoParaTomar(repartidorId, cuota, c = { query }) {
-  const { minimo } = reglasSaldo();
-  const { saldo } = await saldoDe(repartidorId, c);
-  if (saldo - cuota < minimo) {
-    throw new HttpError(402, `Tu saldo Mandi es de $${saldo.toFixed(0)}. Recarga para seguir tomando mandaditos.`);
-  }
+export async function darBono(cuenta, c = { query }) {
+  const { bono } = reglasSaldo();
+  if (bono <= 0) return;
+  const [k, id] = col(cuenta);
+  await c.query(`INSERT INTO movimientos_saldo (${k}, tipo, monto, nota) VALUES ($1,'bono',$2,'Bono de bienvenida')`, [id, bono]);
+}
+
+/**
+ * Qué cuenta paga la cuota de un pedido que entrega este repartidor:
+ * si es el mandadito del mismo puesto, paga el puesto; si no, el repartidor.
+ */
+export async function cuentaQuePaga(repartidorId, puestoDelPedido, c = { query }) {
+  const r = await c.query('SELECT puesto_id FROM usuarios WHERE id = $1', [repartidorId]);
+  const suPuesto = r.rows[0]?.puesto_id;
+  return suPuesto && suPuesto === puestoDelPedido ? { puesto_id: suPuesto } : { repartidor_id: repartidorId };
+}
+
+/** Lanza un error si con este mandadito el saldo de quien paga bajaría del mínimo. */
+export async function revisarSaldoParaTomar(repartidorId, pedido, c = { query }) {
+  const cuenta = await cuentaQuePaga(repartidorId, pedido.puesto_id, c);
+  if (await alcanza(cuenta, Number(pedido.servicio || 0), c)) return;
+  const { saldo } = await saldoDe(cuenta, c);
+  throw new HttpError(402, cuenta.puesto_id
+    ? `El saldo Mandi del puesto es de $${saldo.toFixed(0)}. Pídele al puesto que recargue.`
+    : `Tu saldo Mandi es de $${saldo.toFixed(0)}. Recarga para seguir tomando mandaditos.`);
 }
 
 /** Descuenta la cuota del pedido al entregarlo (una sola vez por pedido). Va dentro de la transacción del cambio de estado. */
 export async function cobrarCuota(c, pedido) {
   const cuota = Number(pedido.servicio || 0);
   if (!pedido.repartidor_id || cuota <= 0) return;
+  const cuenta = await cuentaQuePaga(pedido.repartidor_id, pedido.puesto_id, c);
+  const [k, id] = col(cuenta);
   await c.query(
-    `INSERT INTO movimientos_saldo (repartidor_id, tipo, monto, pedido_id, nota)
+    `INSERT INTO movimientos_saldo (${k}, tipo, monto, pedido_id, nota)
      VALUES ($1,'cuota',$2,$3,$4) ON CONFLICT DO NOTHING`,
-    [pedido.repartidor_id, -cuota, pedido.id, `Cuota del pedido #${pedido.id}`]);
+    [id, -cuota, pedido.id, `Cuota del pedido #${pedido.id}`]);
 }
 
-export async function movimientos(repartidorId, limite = 20) {
+export async function movimientos(cuenta, limite = 20) {
+  const [k, id] = col(cuenta);
   const { rows } = await query(
     `SELECT id, tipo, monto, estado, pedido_id, referencia, nota, creado
-       FROM movimientos_saldo WHERE repartidor_id = $1 ORDER BY id DESC LIMIT $2`, [repartidorId, limite]);
+       FROM movimientos_saldo WHERE ${k} = $1 ORDER BY id DESC LIMIT $2`, [id, limite]);
   return rows;
 }
 
-/** El repartidor avisa que ya transfirió. Queda pendiente hasta que el admin la confirme. */
-export async function solicitarRecarga(repartidorId, monto, referencia) {
-  const ya = await query(`SELECT COUNT(*)::int AS n FROM movimientos_saldo WHERE repartidor_id = $1 AND tipo = 'recarga' AND estado = 'pendiente'`, [repartidorId]);
+/** Todo lo que necesita una pantalla de saldo: saldo, movimientos y cómo recargar. */
+export async function estadoDeCuenta(cuenta) {
+  const { saldo, pendiente } = await saldoDe(cuenta);
+  const { minimo, datosRecarga } = reglasSaldo();
+  return { saldo, pendiente, minimo, datosRecarga, concepto: conceptoDe(cuenta), movimientos: await movimientos(cuenta) };
+}
+
+/** Avisa que ya transfirió. Queda pendiente hasta que el admin la confirme. */
+export async function solicitarRecarga(cuenta, monto, referencia) {
+  const [k, id] = col(cuenta);
+  const ya = await query(`SELECT COUNT(*)::int AS n FROM movimientos_saldo WHERE ${k} = $1 AND tipo = 'recarga' AND estado = 'pendiente'`, [id]);
   if (ya.rows[0].n >= 3) throw new HttpError(409, 'Ya tienes recargas esperando confirmación. Espera a que las revisen.');
   const m = (await query(
-    `INSERT INTO movimientos_saldo (repartidor_id, tipo, monto, estado, referencia, nota)
+    `INSERT INTO movimientos_saldo (${k}, tipo, monto, estado, referencia, nota)
      VALUES ($1,'recarga',$2,'pendiente',$3,'Recarga por transferencia') RETURNING *`,
-    [repartidorId, monto, referencia || null])).rows[0];
+    [id, monto, referencia || null])).rows[0];
   emitir('admin', 'saldo:recarga', { id: m.id });
   return m;
 }
@@ -78,15 +119,16 @@ export async function resolverRecarga(id, aprobar, adminId) {
     if (!r.rowCount) throw new HttpError(409, 'Esa recarga ya fue revisada');
     return r.rows[0];
   });
-  emitir(`usuario:${m.repartidor_id}`, 'saldo:cambio', { id: m.id, estado: m.estado });
+  emitir(sala(m), 'saldo:cambio', { id: m.id, estado: m.estado });
   return m;
 }
 
 /** Ajuste manual del admin (devolución, corrección). */
-export async function ajustarSaldo(repartidorId, monto, nota, adminId) {
+export async function ajustarSaldo(cuenta, monto, nota, adminId) {
+  const [k, id] = col(cuenta);
   const m = (await query(
-    `INSERT INTO movimientos_saldo (repartidor_id, tipo, monto, nota, resuelto_por, resuelto)
-     VALUES ($1,'ajuste',$2,$3,$4,now()) RETURNING *`, [repartidorId, monto, nota, adminId])).rows[0];
-  emitir(`usuario:${repartidorId}`, 'saldo:cambio', { id: m.id });
+    `INSERT INTO movimientos_saldo (${k}, tipo, monto, nota, resuelto_por, resuelto)
+     VALUES ($1,'ajuste',$2,$3,$4,now()) RETURNING *`, [id, monto, nota, adminId])).rows[0];
+  emitir(sala(cuenta), 'saldo:cambio', { id: m.id });
   return m;
 }

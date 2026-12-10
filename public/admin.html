@@ -52,6 +52,8 @@
   </section>
 
   <section id="tUsuarios" class="oculto">
+    <div id="solicitudesCaja"></div>
+    <div class="sec"><h2>Usuarios</h2></div>
     <div class="lista-card" id="usuarios"></div>
     <form class="panel" id="fUsuario" novalidate>
       <h2>Nuevo usuario</h2>
@@ -74,6 +76,9 @@
     <div id="pendientes"></div>
     <div class="sec"><h2>Saldo de repartidores</h2></div>
     <div id="saldos"></div>
+    <div class="sec"><h2>Saldo de puestos</h2></div>
+    <p class="m" style="margin:0 4px 8px">Pagan la cuota de las entregas que hace su propio mandadito.</p>
+    <div id="saldosPuestos"></div>
     <p class="m" style="margin:8px 4px 24px">Cada entrega descuenta la cuota de servicio del saldo del repartidor. Puede tomar mandaditos hasta quedar en el saldo mínimo (variable SALDO_MINIMO). Los datos que ve para recargar salen de la variable RECARGA_DATOS.</p>
   </section>
 
@@ -81,7 +86,7 @@
     <button role="tab" data-tab="hoy" aria-selected="true"><span id="icHoy"></span><span>Hoy</span></button>
     <button role="tab" data-tab="puestos" aria-selected="false"><span id="icPu"></span><span>Puestos</span></button>
     <button role="tab" data-tab="saldos" aria-selected="false"><span id="icSa"></span><span>Saldos</span><span id="nPendNav"></span></button>
-    <button role="tab" data-tab="usuarios" aria-selected="false"><span id="icUs"></span><span>Usuarios</span></button>
+    <button role="tab" data-tab="usuarios" aria-selected="false"><span id="icUs"></span><span>Usuarios</span><span id="nSolNav"></span></button>
   </nav>
 </div>
 <script src="/socket.io/socket.io.js"></script>

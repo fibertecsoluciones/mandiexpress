@@ -7,6 +7,7 @@ import { requiere } from '../middleware/auth.js';
 import { detallePedidos, hoySQL, TZ } from '../services/pedidos.js';
 import { emitir } from '../sockets.js';
 import { darBono, resolverRecarga, ajustarSaldo } from '../services/saldo.js';
+import { SLUGS_RESERVADOS } from './auth.js';
 
 const r = Router();
 r.use(requiere('admin'));
@@ -14,8 +15,14 @@ r.use(requiere('admin'));
 /* ---------- usuarios ---------- */
 r.get('/usuarios', ah(async (req, res) => {
   const { rows } = await query(
-    `SELECT u.id, u.rol, u.nombre, u.telefono, u.activo, u.creado, u.puesto_id, p.nombre AS puesto_nombre
-       FROM usuarios u LEFT JOIN puestos p ON p.id = u.puesto_id ORDER BY u.rol, u.nombre`);
+    `SELECT u.id, u.rol, u.nombre, u.telefono, u.activo, u.creado, u.puesto_id, p.nombre AS puesto_nombre,
+            u.estado, u.vehiculo, u.registrado, ps.nombre AS puesto_solicitado_nombre,
+            mp.nombre AS mi_puesto, mp.slug AS mi_puesto_slug, mp.categoria AS mi_puesto_categoria, mp.direccion AS mi_puesto_direccion, mp.horario AS mi_puesto_horario
+       FROM usuarios u
+       LEFT JOIN puestos p  ON p.id = u.puesto_id
+       LEFT JOIN puestos ps ON ps.id = u.puesto_solicitado
+       LEFT JOIN puestos mp ON mp.usuario_id = u.id
+      ORDER BY (u.estado = 'pendiente') DESC, u.rol, u.nombre`);
   res.json({ usuarios: rows });
 }));
 
@@ -37,10 +44,31 @@ r.post('/usuarios', ah(async (req, res) => {
     const x = (await c.query(
       'INSERT INTO usuarios (rol, nombre, telefono, pin_hash, puesto_id) VALUES ($1,$2,$3,$4,$5) RETURNING id, rol, nombre, telefono, activo, puesto_id',
       [d.rol, d.nombre, tel, hash, d.puesto_id ?? null])).rows[0];
-    if (x.rol === 'repartidor') await darBono(x.id, c);        // saldo de bienvenida para que pruebe
+    if (x.rol === 'repartidor' && !x.puesto_id) await darBono({ repartidor_id: x.id }, c);   // saldo de bienvenida (el mandadito de un puesto no lo necesita)
     return x;
   });
   res.status(201).json({ usuario: u });
+}));
+
+/** Validar a quien se registró solo. */
+r.post('/usuarios/:id/:accion(aprobar|rechazar)', ah(async (req, res) => {
+  const id = Number(req.params.id), aprobar = req.params.accion === 'aprobar';
+  const u = await tx(async (c) => {
+    const x = (await c.query(
+      `UPDATE usuarios SET estado = $2 WHERE id = $1 AND estado = 'pendiente' RETURNING *`, [id, aprobar ? 'aprobado' : 'rechazado'])).rows[0];
+    if (!x) throw new HttpError(409, 'Ese registro ya fue revisado');
+    if (!aprobar) return x;
+    if (x.rol === 'vendedor') {
+      const pu = (await c.query('UPDATE puestos SET activo = true WHERE usuario_id = $1 RETURNING id', [x.id])).rows;
+      for (const p of pu) await darBono({ puesto_id: p.id }, c);
+    } else if (x.rol === 'repartidor') {
+      if (x.puesto_solicitado) await c.query('UPDATE usuarios SET puesto_id = puesto_solicitado WHERE id = $1', [x.id]);
+      else await darBono({ repartidor_id: x.id }, c);
+    }
+    return x;
+  });
+  emitir('hoy', 'puesto:cambio', {});
+  res.json({ usuario: { id: u.id, estado: aprobar ? 'aprobado' : 'rechazado' } });
 }));
 
 r.patch('/usuarios/:id', ah(async (req, res) => {
@@ -89,7 +117,7 @@ r.post('/puestos', ah(async (req, res) => {
   if (!v.rowCount) throw new HttpError(400, 'El usuario elegido no es vendedor');
   const slug = slugify(d.slug || d.nombre);
   if (!slug) throw new HttpError(400, 'El nombre necesita letras o números');
-  if (['api', 'p', 'a', 'login', 'integracion', 'vendedor', 'repartidor', 'admin', 'pedidos', 'salud', 'css', 'js', 'img', 'socket.io', 'manifest', 'sw'].includes(slug)) {
+  if (SLUGS_RESERVADOS.includes(slug)) {
     throw new HttpError(400, 'Ese link está reservado, elige otro');
   }
   const ya = await query('SELECT 1 FROM puestos WHERE slug = $1', [slug]);
@@ -98,6 +126,7 @@ r.post('/puestos', ah(async (req, res) => {
     `INSERT INTO puestos (usuario_id, nombre, slug, categoria, horario, lleva_domicilio, color, direccion, lat, lng)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
     [d.usuario_id, d.nombre, slug, d.categoria, d.horario || null, d.lleva_domicilio, d.color, d.direccion || null, d.lat ?? null, d.lng ?? null])).rows[0];
+  await darBono({ puesto_id: p.id });
   emitir('hoy', 'puesto:cambio', { id: p.id });
   res.status(201).json({ puesto: p });
 }));
@@ -137,12 +166,22 @@ r.get('/saldos', ah(async (req, res) => {
                   COALESCE(SUM(m.monto) FILTER (WHERE m.estado = 'aplicado'), 0) AS saldo,
                   COALESCE(SUM(-m.monto) FILTER (WHERE m.estado = 'aplicado' AND m.tipo = 'cuota'), 0) AS cuotas
              FROM usuarios u LEFT JOIN movimientos_saldo m ON m.repartidor_id = u.id
-            WHERE u.rol = 'repartidor' GROUP BY u.id ORDER BY u.nombre`),
-    query(`SELECT m.id, m.monto, m.referencia, m.creado, u.nombre, u.telefono, u.id AS repartidor_id
-             FROM movimientos_saldo m JOIN usuarios u ON u.id = m.repartidor_id
+            WHERE u.rol = 'repartidor' AND u.puesto_id IS NULL AND u.estado = 'aprobado' GROUP BY u.id ORDER BY u.nombre`),
+    query(`SELECT m.id, m.monto, m.referencia, m.creado, m.repartidor_id, m.puesto_id,
+                  COALESCE(u.nombre, pu.nombre) AS nombre, COALESCE(u.telefono, v.telefono) AS telefono
+             FROM movimientos_saldo m
+             LEFT JOIN usuarios u ON u.id = m.repartidor_id
+             LEFT JOIN puestos pu ON pu.id = m.puesto_id LEFT JOIN usuarios v ON v.id = pu.usuario_id
             WHERE m.tipo = 'recarga' AND m.estado = 'pendiente' ORDER BY m.id`),
   ]);
-  res.json({ repartidores: reps.rows, pendientes: pendientes.rows });
+  const puestosSaldo = await query(
+    `SELECT p.id, p.nombre, p.activo,
+            COALESCE(SUM(m.monto) FILTER (WHERE m.estado = 'aplicado'), 0) AS saldo,
+            COALESCE(SUM(-m.monto) FILTER (WHERE m.estado = 'aplicado' AND m.tipo = 'cuota'), 0) AS cuotas,
+            (SELECT COUNT(*)::int FROM usuarios r WHERE r.puesto_id = p.id AND r.rol = 'repartidor' AND r.activo) AS mandaditos
+       FROM puestos p LEFT JOIN movimientos_saldo m ON m.puesto_id = p.id
+      GROUP BY p.id ORDER BY p.nombre`);
+  res.json({ repartidores: reps.rows, puestos: puestosSaldo.rows, pendientes: pendientes.rows });
 }));
 
 r.post('/recargas/:id/:accion', ah(async (req, res) => {
@@ -151,14 +190,15 @@ r.post('/recargas/:id/:accion', ah(async (req, res) => {
   res.json({ recarga: await resolverRecarga(Number(req.params.id), acc === 'confirmar', req.usuario.id) });
 }));
 
-r.post('/saldos/:id/ajuste', ah(async (req, res) => {
+r.post('/saldos/:tipo(repartidor|puesto)/:id/ajuste', ah(async (req, res) => {
   const d = validar(z.object({
     monto: z.number().min(-5000).max(5000).refine((n) => n !== 0, 'el monto no puede ser 0'),
     nota: z.string().trim().min(3, 'escribe el motivo').max(120),
   }), req.body);
-  const rep = await query(`SELECT 1 FROM usuarios WHERE id = $1 AND rol = 'repartidor'`, [Number(req.params.id)]);
-  if (!rep.rowCount) throw new HttpError(404, 'Repartidor no encontrado');
-  res.status(201).json({ movimiento: await ajustarSaldo(Number(req.params.id), d.monto, d.nota, req.usuario.id) });
+  const id = Number(req.params.id), esPuesto = req.params.tipo === 'puesto';
+  const existe = await query(esPuesto ? 'SELECT 1 FROM puestos WHERE id = $1' : `SELECT 1 FROM usuarios WHERE id = $1 AND rol = 'repartidor'`, [id]);
+  if (!existe.rowCount) throw new HttpError(404, esPuesto ? 'Puesto no encontrado' : 'Repartidor no encontrado');
+  res.status(201).json({ movimiento: await ajustarSaldo(esPuesto ? { puesto_id: id } : { repartidor_id: id }, d.monto, d.nota, req.usuario.id) });
 }));
 
 /* ---------- pedidos y resumen ---------- */

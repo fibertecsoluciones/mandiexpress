@@ -59,13 +59,21 @@ $('#ajustes').addEventListener('submit', async (e) => {
   } catch (err) { toast(err.message); }
 });
 function pintarPropio() {
+  const link = `${location.origin}/registro?codigo=${encodeURIComponent(puesto.codigo || '')}`;
+  const invitar = `<div style="background:var(--bg);border-radius:12px;padding:12px;margin-top:10px">
+      <span class="m">Código de tu puesto</span><b style="display:block;font-size:1.4rem;letter-spacing:.12em">${esc(puesto.codigo || '—')}</b>
+      <p class="m" style="margin-top:4px">Tu mandadito se registra en Mandi con este código. Lo validamos y queda ligado a tu puesto.</p>
+      <div class="fila" style="margin-top:8px"><button class="out sm" type="button" data-copiar-link="${esc(link)}">${ic('copy', 16)}Copiar link</button>
+      <a class="btn out sm" href="https://wa.me/?text=${encodeURIComponent(`Regístrate como mandadito de ${puesto.nombre} en Mandi Express: ${link}`)}" target="_blank" rel="noopener">${ic('chat', 16)}Mandar por WhatsApp</a></div></div>`;
   if (!propios.length) {
-    $('#propio').innerHTML = `<h2>Tu propio mandadito</h2><p class="m">¿Ya tienes quien te haga las entregas? Pídele al administrador de Mandi que lo dé de alta como tu mandadito: tus pedidos le llegarán primero a él y tu cliente lo verá en el mapa.</p>`;
+    $('#propio').innerHTML = `<h2>Tu propio mandadito</h2><p class="m">¿Ya tienes quien te haga las entregas? Que se registre con tu código: tus pedidos le llegarán primero a él y tu cliente lo verá en el mapa.</p>${invitar}`;
+    $('#saldoPuesto').classList.add('oculto');
     return;
   }
   const min = puesto.soltar_min;
   $('#propio').innerHTML = `<h2>Tu propio mandadito</h2>
-    <p class="m">${propios.map((r) => `<b>${esc(r.nombre)}</b>`).join(', ')} recibe primero tus pedidos a domicilio. Si no puede, se los pasas a los repartidores de Mandi.</p>
+    ${propios.map((r) => `<div class="item" style="padding:8px 0"><span class="txt"><b>${esc(r.nombre)}</b><br><span class="m">${esc(r.telefono)}${r.vehiculo ? ' · ' + esc(r.vehiculo) : ''}</span></span><button class="ghost sm" type="button" data-quitar-rep="${r.id}">Quitar</button></div>`).join('')}
+    <p class="m" style="margin-top:6px">Recibe primero tus pedidos a domicilio. Tus clientes ven "Entrega propia del puesto".</p>
     <label for="eProp">Precio de tu envío</label>
     <input id="eProp" type="number" inputmode="decimal" min="0" step="1" placeholder="Vacío = el envío de Mandi según la distancia" value="${puesto.envio_propio ?? ''}">
     <label for="sMin">Si tu mandadito no lo toma…</label>
@@ -74,9 +82,55 @@ function pintarPropio() {
       ${[3, 5, 10, 15].map((m) => `<option value="${m}" ${min === m ? 'selected' : ''}>Pasarlo a Mandi a los ${m} min</option>`).join('')}
     </select>
     <p class="err" id="pErr"></p>
-    <button class="pri blk" id="guardarPropio" type="button" style="margin-top:12px">Guardar</button>`;
+    <button class="pri blk" id="guardarPropio" type="button" style="margin-top:12px">Guardar</button>
+    <details style="margin-top:14px"><summary class="m" style="cursor:pointer">Agregar otro mandadito</summary>${invitar}</details>`;
+  $('#saldoPuesto').classList.remove('oculto');
+  cargarSaldoPuesto().catch(() => {});
 }
+
+/* ---------- saldo del puesto: paga los $5 de las entregas de su mandadito ---------- */
+let saldoP = null, montoRecarga = 100;
+const TIPO_MOV = { bono: 'Bono de bienvenida', recarga: 'Recarga', cuota: 'Cuota Mandi', ajuste: 'Ajuste' };
+async function cargarSaldoPuesto() { saldoP = await api('/api/mi-puesto/saldo'); pintarSaldoPuesto(); }
+function pintarSaldoPuesto() {
+  const d = saldoP; if (!d) return;
+  const bajo = d.saldo - d.cuota < d.minimo;
+  $('#saldoPuesto').innerHTML = `<h2>Saldo Mandi del puesto</h2>
+    <b style="display:block;font-size:1.6rem;color:${bajo ? '#b42318' : 'inherit'}">${dinero(d.saldo)}</b>
+    <p class="m">${bajo ? 'Sin saldo, tus pedidos se van con los repartidores de Mandi. Recarga para que los lleve tu mandadito.'
+      : `Cada entrega de tu mandadito descuenta ${dinero(d.cuota)} (el servicio que paga tu cliente).`}${d.pendiente ? ` Recarga de ${dinero(d.pendiente)} por confirmar.` : ''}</p>
+    <details style="margin-top:10px" ${bajo ? 'open' : ''}><summary style="cursor:pointer;font-weight:700">Recargar</summary>
+      <p class="m" style="white-space:pre-line;margin-top:8px">${esc(d.datosRecarga || 'Pide los datos de la cuenta al administrador.')}</p>
+      <p style="margin-top:6px">Concepto: <b>${esc(d.concepto)}</b></p>
+      <div class="seg" style="margin-top:8px">${[100, 200, 300, 500].map((m) => `<button type="button" data-monto-p="${m}" aria-pressed="${m === montoRecarga}">${dinero(m)}</button>`).join('')}</div>
+      <label for="rRefP">Folio o clave de rastreo (opcional)</label><input id="rRefP" maxlength="60">
+      <p class="err" id="rErrP"></p>
+      <button class="pri blk" type="button" id="recargarP" style="margin-top:10px">Ya transferí</button>
+    </details>
+    <details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">Movimientos</summary>
+      ${d.movimientos.map((m) => `<div class="linea"><span>${TIPO_MOV[m.tipo] || m.tipo}${m.pedido_id ? ` #${m.pedido_id}` : ''}${m.estado !== 'aplicado' ? ` · ${m.estado === 'pendiente' ? 'por confirmar' : 'rechazada'}` : ''}</span><b>${m.monto > 0 ? '+' : ''}${dinero(m.monto)}</b></div>`).join('') || '<p class="m">Sin movimientos.</p>'}
+    </details>`;
+}
+$('#saldoPuesto').addEventListener('click', async (e) => {
+  const m = e.target.closest('[data-monto-p]');
+  if (m) { montoRecarga = Number(m.dataset.montoP); for (const b of document.querySelectorAll('[data-monto-p]')) b.setAttribute('aria-pressed', b === m); return; }
+  if (!e.target.closest('#recargarP')) return;
+  try {
+    await api('/api/mi-puesto/recargas', { method: 'POST', body: { monto: montoRecarga, referencia: $('#rRefP').value.trim() || undefined } });
+    toast('Listo. Te avisamos cuando se confirme tu recarga'); await cargarSaldoPuesto();
+  } catch (err) { $('#rErrP').textContent = err.message; }
+});
 $('#propio').addEventListener('click', async (e) => {
+  const cl = e.target.closest('[data-copiar-link]');
+  if (cl) { try { await navigator.clipboard.writeText(cl.dataset.copiarLink); toast('Link copiado'); } catch { toast(cl.dataset.copiarLink); } return; }
+  const q = e.target.closest('[data-quitar-rep]');
+  if (q) {
+    const r = propios.find((x) => x.id === Number(q.dataset.quitarRep));
+    if (!(await confirmar({ titulo: `¿Quitar a ${r.nombre}?`, texto: 'Ya no recibirá tus pedidos ni podrá entrar como tu mandadito.', si: 'Sí, quitar', peligro: true }))) return;
+    try { await api(`/api/mi-puesto/mandaditos/${r.id}`, { method: 'DELETE' }); propios = propios.filter((x) => x.id !== r.id); pintarPropio(); toast('Mandadito quitado'); }
+    catch (err) { toast(err.message); }
+    return;
+  }
   if (!e.target.closest('#guardarPropio')) return;
   const v = $('#eProp').value.trim();
   try {
@@ -104,11 +158,44 @@ function pintarProductos() {
     ? `<div class="item" style="display:block"><b>${esc(p.nombre)}</b>
          <div class="fila" style="margin-top:10px"><input type="number" inputmode="decimal" min="0" step="0.5" value="${p.precio}" id="precio-${p.id}" aria-label="Precio de ${esc(p.nombre)}">
          <button class="pri" data-guardar="${p.id}">Guardar</button></div>
-         <div class="fila" style="margin-top:8px"><button class="ghost" data-quitar="${p.id}">Quitar del menú</button><button class="out" data-cancelar>Cancelar</button></div></div>`
-    : `<div class="item"><button class="txt" style="background:none;min-height:0;padding:0;display:block;text-align:left" data-editar="${p.id}">
+         <div class="fila" style="margin-top:8px"><button class="ghost" data-quitar="${p.id}">Quitar del menú</button>${p.foto_id ? `<button class="ghost" data-sin-foto="${p.id}">Quitar foto</button>` : ''}<button class="out" data-cancelar>Cancelar</button></div></div>`
+    : `<div class="item"><button class="foto-prod" data-foto="${p.id}" aria-label="${p.foto_id ? 'Cambiar' : 'Agregar'} foto de ${esc(p.nombre)}">${p.foto_id ? `<img src="/img/p/${p.foto_id}" alt="" loading="lazy">` : `${ic('camera', 22)}<span>Foto</span>`}</button>
+       <button class="txt" style="background:none;min-height:0;padding:0;display:block;text-align:left" data-editar="${p.id}">
          <b>${esc(p.nombre)}</b><br><span class="m">${dinero(p.precio)}${p.unidad !== 'pieza' ? ' / ' + esc(p.unidad) : ''} · editar</span></button>
        <button class="toggle-hay ${p.disponible ? 'on' : 'off'}" data-hay="${p.id}">${p.disponible ? 'Hay' : 'Se acabó'}</button></div>`).join('')
     || `<div class="vacio">${ic('menu', 40)}<p>Aún no tienes productos. Agrega el primero abajo.</p></div>`;
+}
+
+/* ---------- fotos: se reducen en el celular antes de subirlas (más rápido y sin gastar datos) ---------- */
+let fotoPara = null;
+async function reducirFoto(archivo, max = 900) {
+  const img = await createImageBitmap(archivo).catch(() => null);
+  if (!img) throw new Error('No se pudo leer la foto. Prueba con otra.');
+  const k = Math.min(1, max / Math.max(img.width, img.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return new Promise((ok, mal) => c.toBlob((b) => (b ? ok(b) : mal(new Error('No se pudo preparar la foto'))), 'image/jpeg', 0.82));
+}
+$('#fotoInput').addEventListener('change', async (e) => {
+  const archivo = e.target.files?.[0]; if (!archivo || !fotoPara) return;
+  const id = fotoPara; fotoPara = null;
+  const btn = document.querySelector(`[data-foto="${id}"]`); if (btn) btn.classList.add('subiendo');
+  try {
+    const blob = await reducirFoto(archivo);
+    const r = await fetch(`/api/mi-puesto/productos/${id}/foto`, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'No se pudo subir la foto');
+    productos = productos.map((p) => (p.id === id ? { ...p, foto_id: d.producto.foto_id } : p));
+    pintarProductos(); toast('Foto lista');
+  } catch (err) { toast(err.message); btn?.classList.remove('subiendo'); }
+});
+async function quitarFoto(id) {
+  try {
+    await api(`/api/mi-puesto/productos/${id}/foto`, { method: 'DELETE' });
+    productos = productos.map((p) => (p.id === id ? { ...p, foto_id: null } : p));
+    editando = null; pintarProductos(); toast('Foto quitada');
+  } catch (err) { toast(err.message); }
 }
 
 async function cambiarProducto(id, body, msg) {
@@ -125,6 +212,8 @@ $('#productos').addEventListener('click', (e) => {
   else if (t.dataset.editar) { editando = Number(t.dataset.editar); pintarProductos(); }
   else if (t.dataset.guardar) { const id = Number(t.dataset.guardar); cambiarProducto(id, { precio: Number($(`#precio-${id}`).value) }, 'Precio actualizado'); }
   else if (t.dataset.quitar) { cambiarProducto(Number(t.dataset.quitar), { activo: false }, 'Producto quitado'); }
+  else if (t.dataset.foto) { fotoPara = Number(t.dataset.foto); $('#fotoInput').value = ''; $('#fotoInput').click(); }
+  else if (t.dataset.sinFoto) { quitarFoto(Number(t.dataset.sinFoto)); }
   else if ('cancelar' in t.dataset) { editando = null; pintarProductos(); }
 });
 
@@ -238,7 +327,10 @@ try {
   ({ puesto, productos, propios = [] } = await api('/api/mi-puesto'));
   pintarPuesto(); pintarProductos();
   await cargarPedidos();
-  conectar({ tipo: 'puesto' }, { 'pedido:nuevo': cargarPedidos, 'pedido:estado': cargarPedidos });
+  conectar({ tipo: 'puesto' }, {
+    'pedido:nuevo': cargarPedidos, 'pedido:estado': cargarPedidos,
+    'saldo:cambio': (x) => { if (x?.estado === 'aplicado') toast('¡Tu recarga ya está en tu saldo!'); if (propios.length) cargarSaldoPuesto().catch(() => {}); },
+  });
   setInterval(cargarPedidos, 60000);
   setInterval(pintarPedidos, 30000);          // actualiza "Esperando X min"
 } catch (e) {

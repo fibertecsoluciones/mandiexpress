@@ -14,6 +14,7 @@ import repartidor from './routes/repartidor.js';
 import admin from './routes/admin.js';
 import integracion from './routes/integracion.js';
 import { vigilarExclusivos } from './services/pedidos.js';
+import { servirImagen } from './services/imagenes.js';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const pub = path.join(dir, '..', 'public');
@@ -69,6 +70,7 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Ruta no encontrada'
 
 /* ---------- Páginas ---------- */
 // maxAge 0: el navegador revisa con ETag si cambió; así una versión nueva nunca se mezcla con archivos viejos
+app.get('/img/p/:id', servirImagen);   // fotos de productos (en la base de datos)
 app.use(express.static(pub, { extensions: ['html'], maxAge: 0 }));
 const pagina = (archivo) => (req, res) => res.sendFile(path.join(pub, archivo));
 app.get('/p/:token', pagina('seguimiento.html'));

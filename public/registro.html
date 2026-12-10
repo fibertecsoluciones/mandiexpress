@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#e4126b">
+<title>Regístrate · Mandi Express</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/img/icono.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div class="app">
+  <main class="splash" id="vForm">
+    <a class="marca" href="/"><span class="logo">M</span>Mandi Express</a>
+    <h1>Únete a Mandi</h1>
+    <p>Regístrate y te avisamos cuando tu cuenta esté aprobada.</p>
+    <form id="form" class="tarjeta" novalidate>
+      <div class="seg" id="tipo" role="radiogroup" aria-label="¿Qué quieres hacer?">
+        <button type="button" data-tipo="puesto" aria-pressed="true">Quiero vender</button>
+        <button type="button" data-tipo="repartidor" aria-pressed="false">Quiero repartir</button>
+      </div>
+
+      <h2 style="margin:18px 0 0;font-size:1rem">Tus datos</h2>
+      <label for="nombre">Tu nombre</label><input id="nombre" maxlength="60" autocomplete="name">
+      <label for="telefono">Teléfono (WhatsApp)</label><input id="telefono" type="tel" inputmode="tel" autocomplete="tel" placeholder="10 dígitos">
+      <label for="pin">Crea un PIN de 4 a 6 números</label><input id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" placeholder="••••">
+      <p class="m" style="margin-top:4px">Con tu teléfono y este PIN entras a Mandi.</p>
+
+      <div id="cPuesto">
+        <h2 style="margin:18px 0 0;font-size:1rem">Tu puesto</h2>
+        <label for="pNombre">Nombre del puesto</label><input id="pNombre" maxlength="60" placeholder="Tamales Doña Lupe">
+        <label for="pCat">¿Qué vendes?</label>
+        <select id="pCat"><option value="comida">Comida</option><option value="verdura">Frutas y verduras</option><option value="pan">Pan</option><option value="productos">Productos</option><option value="servicios">Servicios</option></select>
+        <label for="pDir">¿Dónde está?</label><input id="pDir" maxlength="160" placeholder="Calle, número y colonia">
+        <label for="pHor">Horario (opcional)</label><input id="pHor" maxlength="60" placeholder="7:00 a 11:00">
+        <label class="fila" style="justify-content:space-between;align-items:center;margin-top:14px"><span>Llevo a domicilio</span><input id="pDom" type="checkbox" checked style="width:auto"></label>
+      </div>
+
+      <div id="cRep" class="oculto">
+        <h2 style="margin:18px 0 0;font-size:1rem">Para repartir</h2>
+        <label for="veh">¿En qué repartes?</label>
+        <div class="seg" id="veh" style="margin-top:6px">
+          <button type="button" data-veh="moto" aria-pressed="true">Moto</button><button type="button" data-veh="bici" aria-pressed="false">Bici</button>
+          <button type="button" data-veh="auto" aria-pressed="false">Auto</button><button type="button" data-veh="pie" aria-pressed="false">A pie</button>
+        </div>
+        <label for="codigo">¿Repartes para un puesto? Código del puesto (opcional)</label>
+        <input id="codigo" maxlength="10" autocapitalize="characters" placeholder="Te lo da el puesto, ej. A1B2C3">
+        <p class="m" style="margin-top:4px">Con el código, te llegan primero los pedidos de ese puesto. Sin código, repartes para todos.</p>
+      </div>
+
+      <p class="err" id="err"></p>
+      <button class="pri blk" id="enviar" style="margin-top:16px">Enviar registro</button>
+      <p class="m" style="text-align:center;margin-top:12px">¿Ya tienes cuenta? <a href="/login">Entra aquí</a></p>
+    </form>
+  </main>
+
+  <main class="exito oculto" id="vListo">
+    <div class="circulo" id="okIc"></div>
+    <h1>¡Registro enviado!</h1>
+    <p class="m" id="listoTxt" style="margin-top:8px"></p>
+    <a class="btn pri blk" href="/login" style="margin-top:20px">Ir a entrar</a>
+  </main>
+</div>
+<script type="module" src="/js/registro.js"></script>
+</body>
+</html>

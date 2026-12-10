@@ -27,7 +27,7 @@ function pintar() {
   $('#tiendas').innerHTML = lista.map((p) => {
     const desde = p.productos.length ? Math.min(...p.productos.map((x) => x.precio)) : null;
     return `<a class="tienda ${p.abierto_hoy ? '' : 'cerrada'}" href="/${esc(p.slug)}">
-      <div class="portada" style="background-color:${esc(p.color)}">
+      <div class="portada" style="background-color:${esc(p.color)}${p.foto_id ? `;background-image:url(/img/p/${p.foto_id});background-size:cover;background-position:center` : ''}">
         <span class="badge chip ${p.abierto_hoy ? 'ok' : 'no'}">${p.abierto_hoy ? 'Abierto' : 'Cerrado hoy'}</span>
         <span class="ini" style="color:${esc(p.color)}">${esc(iniciales(p.nombre))}</span>
       </div>

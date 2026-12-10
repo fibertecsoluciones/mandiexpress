@@ -3,7 +3,9 @@ import bcrypt from 'bcryptjs';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { query } from '../db.js';
-import { ah, validar, normalizarTelefono } from '../util.js';
+import { ah, validar, normalizarTelefono, slugify, HttpError } from '../util.js';
+import { tx } from '../db.js';
+import { emitir } from '../sockets.js';
 
 const r = Router();
 
@@ -16,11 +18,84 @@ r.post('/login', limite, ah(async (req, res) => {
   const { rows } = await query('SELECT * FROM usuarios WHERE telefono = $1 AND activo', [normalizarTelefono(d.telefono)]);
   const u = rows[0];
   if (!u || !(await bcrypt.compare(d.pin, u.pin_hash))) return res.status(401).json({ error: 'Teléfono o PIN incorrectos' });
+  if (u.estado === 'pendiente') return res.status(403).json({ error: 'Tu registro está en revisión. Te avisamos cuando esté aprobado.' });
+  if (u.estado === 'rechazado') return res.status(403).json({ error: 'Tu registro no fue aprobado. Escríbenos si crees que es un error.' });
   req.session.regenerate((err) => {
     if (err) return res.status(500).json({ error: 'No se pudo iniciar sesión' });
     req.session.usuario = { id: u.id, rol: u.rol, nombre: u.nombre };
     res.json({ usuario: req.session.usuario });
   });
+}));
+
+/* ---------- registro propio (el admin lo valida) ---------- */
+const limiteRegistro = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false,
+  message: { error: 'Demasiados registros desde esta conexión. Intenta más tarde.' } });
+export const SLUGS_RESERVADOS = ['api', 'p', 'a', 'login', 'registro', 'integracion', 'vendedor', 'repartidor', 'admin', 'pedidos', 'salud', 'css', 'js', 'img', 'socket.io', 'manifest', 'sw'];
+
+/** Busca un link libre para el puesto: tamales-lupe, tamales-lupe-2, … */
+async function slugLibre(c, nombre) {
+  const base = slugify(nombre) || 'puesto';
+  for (let i = 1; i < 50; i++) {
+    const s = i === 1 ? base : `${base}-${i}`;
+    if (SLUGS_RESERVADOS.includes(s)) continue;
+    if (!(await c.query('SELECT 1 FROM puestos WHERE slug = $1', [s])).rowCount) return s;
+  }
+  throw new HttpError(409, 'Elige otro nombre para tu puesto');
+}
+
+const COLORES = ['#e4126b', '#7c3aed', '#0e9f6e', '#d97706', '#2563eb', '#db2777', '#0891b2', '#65a30d'];
+
+r.post('/registro', limiteRegistro, ah(async (req, res) => {
+  const base = {
+    nombre: z.string().trim().min(2, 'escribe tu nombre').max(60),
+    telefono: z.string().min(10, 'el teléfono lleva 10 dígitos'),
+    pin: z.string().regex(/^\d{4,6}$/, 'el PIN debe tener de 4 a 6 dígitos'),
+  };
+  const d = validar(z.discriminatedUnion('tipo', [
+    z.object({
+      tipo: z.literal('puesto'), ...base,
+      puesto: z.object({
+        nombre: z.string().trim().min(3, 'escribe el nombre de tu puesto').max(60),
+        categoria: z.enum(['comida', 'verdura', 'pan', 'productos', 'servicios']),
+        direccion: z.string().trim().min(5, 'escribe dónde está tu puesto').max(160),
+        horario: z.string().trim().max(60).optional(),
+        lleva_domicilio: z.boolean().default(true),
+      }),
+    }),
+    z.object({
+      tipo: z.literal('repartidor'), ...base,
+      vehiculo: z.enum(['moto', 'bici', 'pie', 'auto']),
+      codigo_puesto: z.string().trim().max(10).optional(),
+    }),
+  ]), req.body);
+  const tel = normalizarTelefono(d.telefono);
+  if (tel.length !== 10) throw new HttpError(400, 'El teléfono lleva 10 dígitos');
+  if ((await query('SELECT 1 FROM usuarios WHERE telefono = $1', [tel])).rowCount) {
+    throw new HttpError(409, 'Ya hay una cuenta con ese teléfono. Inicia sesión o escríbenos.');
+  }
+  let puestoDe = null;
+  if (d.tipo === 'repartidor' && d.codigo_puesto) {
+    puestoDe = (await query('SELECT id, nombre FROM puestos WHERE codigo = upper($1)', [d.codigo_puesto])).rows[0];
+    if (!puestoDe) throw new HttpError(404, 'No encontramos un puesto con ese código. Pídeselo de nuevo al puesto.');
+  }
+  const hash = await bcrypt.hash(d.pin, 10);
+  const r2 = await tx(async (c) => {
+    const u = (await c.query(
+      `INSERT INTO usuarios (rol, nombre, telefono, pin_hash, estado, vehiculo, puesto_solicitado, registrado)
+       VALUES ($1,$2,$3,$4,'pendiente',$5,$6,now()) RETURNING id`,
+      [d.tipo === 'puesto' ? 'vendedor' : 'repartidor', d.nombre, tel, hash, d.tipo === 'repartidor' ? d.vehiculo : null, puestoDe?.id ?? null])).rows[0];
+    if (d.tipo === 'puesto') {
+      const slug = await slugLibre(c, d.puesto.nombre);
+      await c.query(
+        `INSERT INTO puestos (usuario_id, nombre, slug, categoria, horario, lleva_domicilio, color, direccion, activo)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false)`,
+        [u.id, d.puesto.nombre, slug, d.puesto.categoria, d.puesto.horario || null, d.puesto.lleva_domicilio,
+          COLORES[Math.floor(Math.random() * COLORES.length)], d.puesto.direccion]);
+    }
+    return u;
+  });
+  emitir('admin', 'registro:nuevo', { id: r2.id });
+  res.status(201).json({ ok: true, puesto: puestoDe?.nombre || null });
 }));
 
 r.post('/logout', (req, res) => {

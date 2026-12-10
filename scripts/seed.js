@@ -63,6 +63,10 @@ if (demo) {
   await pool.query(
     `INSERT INTO movimientos_saldo (repartidor_id, tipo, monto, nota)
      SELECT $1, 'bono', 100, 'Bono de bienvenida' WHERE NOT EXISTS (SELECT 1 FROM movimientos_saldo WHERE repartidor_id = $1 AND tipo = 'bono')`, [beto]);
+  // Bono de bienvenida de los puestos de prueba (una sola vez)
+  await pool.query(`INSERT INTO movimientos_saldo (puesto_id, tipo, monto, nota)
+                    SELECT p.id, 'bono', 100, 'Bono de bienvenida' FROM puestos p
+                     WHERE NOT EXISTS (SELECT 1 FROM movimientos_saldo m WHERE m.puesto_id = p.id AND m.tipo = 'bono')`);
   // Doña Lupe recibe transferencias (datos de ejemplo)
   await pool.query(`UPDATE puestos SET pago_titular = 'Guadalupe Pérez', pago_banco = 'BBVA', pago_cuenta = '012180001234567891'
                      WHERE slug = 'dona-lupe' AND pago_cuenta IS NULL`);

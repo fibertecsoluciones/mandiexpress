@@ -3,7 +3,7 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { query } from '../db.js';
 import { ah, validar, HttpError } from '../util.js';
-import { crearPedido, detallePedidos, cuotaServicio, aceptaTransferencia, datosTransferencia, tieneMandaditoPropio } from '../services/pedidos.js';
+import { crearPedido, detallePedidos, cuotaServicio, aceptaTransferencia, datosTransferencia, entregaPropia } from '../services/pedidos.js';
 import { calcularEnvio } from '../envio.js';
 
 const r = Router();
@@ -23,6 +23,7 @@ r.get('/config', (req, res) => {
 r.get('/hoy', ah(async (req, res) => {
   const { rows } = await query(
     `SELECT p.id, p.nombre, p.slug, p.categoria, p.horario, p.abierto_hoy, p.lleva_domicilio, p.color,
+            (SELECT x.foto_id FROM productos x WHERE x.puesto_id = p.id AND x.activo AND x.foto_id IS NOT NULL ORDER BY x.orden, x.id LIMIT 1) AS foto_id,
             COALESCE((SELECT json_agg(json_build_object('nombre', x.nombre, 'precio', x.precio, 'unidad', x.unidad) ORDER BY x.orden, x.id)
                       FROM productos x WHERE x.puesto_id = p.id AND x.activo AND x.disponible), '[]') AS productos
        FROM puestos p
@@ -38,12 +39,14 @@ r.get('/puestos/:slug', ah(async (req, res) => {
        FROM puestos WHERE slug = $1 AND activo`, [req.params.slug])).rows[0];
   if (!p) throw new HttpError(404, 'Ese puesto no existe');
   const productos = (await query(
-    `SELECT id, nombre, precio, unidad, foto_url, disponible FROM productos
+    `SELECT id, nombre, precio, unidad, foto_id, disponible FROM productos
       WHERE puesto_id = $1 AND activo ORDER BY orden, id`, [p.id])).rows;
   const { lat, lng, pago_cuenta, pago_titular, envio_propio, ...puesto } = p;
   puesto.acepta_transferencia = aceptaTransferencia(p);   // los datos de la cuenta se muestran hasta que se hace el pedido
-  // Con mandadito propio y precio fijado, ese es el envío. Si no, tarifa fija hasta que el cliente comparta su ubicación.
-  const propio = envio_propio != null && await tieneMandaditoPropio({ query }, p.id) ? Number(envio_propio) : null;
+  // Con mandadito propio (y saldo para la cuota), el puesto entrega y puede fijar su envío.
+  // Si no, tarifa de Mandi hasta que el cliente comparta su ubicación.
+  puesto.entrega_propia = p.lleva_domicilio && await entregaPropia({ query }, p.id);
+  const propio = puesto.entrega_propia && envio_propio != null ? Number(envio_propio) : null;
   puesto.envio_fijo = propio != null;
   res.json({ puesto, productos, envio: propio ?? calcularEnvio(null, null).envio, servicio: cuotaServicio() });
 }));
@@ -55,7 +58,7 @@ r.get('/puestos/:slug/envio', ah(async (req, res) => {
   const lat = Number(req.query.lat), lng = Number(req.query.lng);
   const cliente = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
   const { envio, km, exacto } = calcularEnvio(p, cliente);
-  const propio = p.envio_propio != null && await tieneMandaditoPropio({ query }, p.id);
+  const propio = p.envio_propio != null && await entregaPropia({ query }, p.id);
   res.json({ envio: propio ? Number(p.envio_propio) : envio, km, exacto });
 }));
 
