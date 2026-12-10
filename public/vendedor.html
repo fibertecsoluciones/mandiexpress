@@ -9,6 +9,7 @@
 <link rel="icon" href="/img/icono.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
@@ -49,6 +50,7 @@
       <div class="item" style="padding:16px 0 4px;border:0"><span class="txt"><b>Llevo a domicilio</b><br><span class="m">Los repartidores llevan tus pedidos</span></span><button type="button" class="switch" id="domicilio" aria-pressed="true" aria-label="Llevo a domicilio"></button></div>
       <button class="pri blk" style="margin-top:16px">Guardar cambios</button>
     </form>
+    <div class="panel" id="ubicacion"></div>
     <div class="panel" id="propio"></div>
     <div class="panel oculto" id="saldoPuesto"></div>
     <form class="panel" id="transferencia" novalidate>
@@ -71,6 +73,7 @@
   </nav>
 </div>
 <script src="/socket.io/socket.io.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script type="module" src="/js/vendedor.js"></script>
 <input type="file" id="fotoInput" accept="image/*" hidden>
 </body>

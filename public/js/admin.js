@@ -69,7 +69,7 @@ function pintarSolicitudes() {
       <div class="top"><b>${esc(u.rol === 'vendedor' ? (u.mi_puesto || u.nombre) : u.nombre)}</b><span class="chip warn">${u.rol === 'vendedor' ? 'Puesto nuevo' : 'Repartidor nuevo'}</span></div>
       <div class="cuerpo"><p class="m">
         ${u.rol === 'vendedor'
-          ? `Dueño: <b>${esc(u.nombre)}</b> · ${esc(u.telefono)}<br>${esc(CAT[u.mi_puesto_categoria] || '')} · ${esc(u.mi_puesto_direccion || '')}${u.mi_puesto_horario ? ' · ' + esc(u.mi_puesto_horario) : ''}<br>Link: /${esc(u.mi_puesto_slug || '')}`
+          ? `Dueño: <b>${esc(u.nombre)}</b> · ${esc(u.telefono)}<br>${esc(CAT[u.mi_puesto_categoria] || '')} · ${esc(u.mi_puesto_direccion || '')}${u.mi_puesto_horario ? ' · ' + esc(u.mi_puesto_horario) : ''}<br>Link: /${esc(u.mi_puesto_slug || '')} · ${u.mi_puesto_lat != null ? `<a href="https://www.google.com/maps?q=${u.mi_puesto_lat},${u.mi_puesto_lng}" target="_blank" rel="noopener">Ver en el mapa</a>` : '<b style="color:#b54708">sin ubicación en el mapa</b>'}`
           : `${esc(u.telefono)} · ${esc(VEH[u.vehiculo] || '')}<br>${u.puesto_solicitado_nombre ? `Mandadito de <b>${esc(u.puesto_solicitado_nombre)}</b>` : 'Repartidor de Mandi (para todos)'}`}
         <br>Se registró ${new Date(u.registrado || u.creado).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</p>
         <p class="m">Antes de aprobar, márcale por WhatsApp para confirmar que es quien dice.</p></div>

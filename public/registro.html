@@ -9,6 +9,7 @@
 <link rel="icon" href="/img/icono.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
@@ -35,8 +36,10 @@
         <label for="pCat">¿Qué vendes?</label>
         <select id="pCat"><option value="comida">Comida</option><option value="verdura">Frutas y verduras</option><option value="pan">Pan</option><option value="productos">Productos</option><option value="servicios">Servicios</option></select>
         <label for="pDir">¿Dónde está?</label><input id="pDir" maxlength="160" placeholder="Calle, número y colonia">
+        <label>Marca tu puesto en el mapa</label>
+        <div id="ubicPuesto"></div>
         <label for="pHor">Horario (opcional)</label><input id="pHor" maxlength="60" placeholder="7:00 a 11:00">
-        <label class="fila" style="justify-content:space-between;align-items:center;margin-top:14px"><span>Llevo a domicilio</span><input id="pDom" type="checkbox" checked style="width:auto"></label>
+        <label class="fila" style="justify-content:space-between;align-items:center;margin-top:14px"><span>Llevo a domicilio</span><input id="pDom" type="checkbox" checked style="width:24px;height:24px;min-height:0;padding:0;accent-color:var(--brand)"></label>
       </div>
 
       <div id="cRep" class="oculto">
@@ -64,6 +67,7 @@
     <a class="btn pri blk" href="/login" style="margin-top:20px">Ir a entrar</a>
   </main>
 </div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script type="module" src="/js/registro.js"></script>
 </body>
 </html>

@@ -60,6 +60,8 @@ r.post('/registro', limiteRegistro, ah(async (req, res) => {
         direccion: z.string().trim().min(5, 'escribe dónde está tu puesto').max(160),
         horario: z.string().trim().max(60).optional(),
         lleva_domicilio: z.boolean().default(true),
+        lat: z.number().min(-90).max(90).optional(),
+        lng: z.number().min(-180).max(180).optional(),
       }),
     }),
     z.object({
@@ -87,10 +89,10 @@ r.post('/registro', limiteRegistro, ah(async (req, res) => {
     if (d.tipo === 'puesto') {
       const slug = await slugLibre(c, d.puesto.nombre);
       await c.query(
-        `INSERT INTO puestos (usuario_id, nombre, slug, categoria, horario, lleva_domicilio, color, direccion, activo)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false)`,
+        `INSERT INTO puestos (usuario_id, nombre, slug, categoria, horario, lleva_domicilio, color, direccion, lat, lng, activo)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,false)`,
         [u.id, d.puesto.nombre, slug, d.puesto.categoria, d.puesto.horario || null, d.puesto.lleva_domicilio,
-          COLORES[Math.floor(Math.random() * COLORES.length)], d.puesto.direccion]);
+          COLORES[Math.floor(Math.random() * COLORES.length)], d.puesto.direccion, d.puesto.lat ?? null, d.puesto.lng ?? null]);
     }
     return u;
   });

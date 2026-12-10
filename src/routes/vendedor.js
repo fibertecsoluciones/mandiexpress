@@ -39,7 +39,12 @@ r.patch('/', ah(async (req, res) => {
     // Mandadito propio: precio de su envío y minutos para soltar el pedido a todos (null = nunca solo)
     envio_propio: z.number().min(0).max(500).nullable().optional(),
     soltar_min: z.number().int().min(1).max(120).nullable().optional(),
+    // Ubicación del puesto (dirección escrita + punto en el mapa)
+    direccion: z.string().trim().min(5, 'escribe la dirección').max(160).optional(),
+    lat: z.number().min(-90).max(90).optional(),
+    lng: z.number().min(-180).max(180).optional(),
   }), req.body);
+  if ((d.lat == null) !== (d.lng == null)) throw new HttpError(400, 'Falta la ubicación completa');
   const vacio = (v) => (v === undefined ? null : v.replace(/\s+/g, ' ').trim());
   const u = (await query(
     `UPDATE puestos SET abierto_hoy = COALESCE($2, abierto_hoy), lleva_domicilio = COALESCE($3, lleva_domicilio),
@@ -48,10 +53,12 @@ r.patch('/', ah(async (req, res) => {
             pago_cuenta  = CASE WHEN $6::text IS NULL THEN pago_cuenta  ELSE NULLIF($6, '') END,
             pago_titular = CASE WHEN $7::text IS NULL THEN pago_titular ELSE NULLIF($7, '') END,
             envio_propio = CASE WHEN $8 THEN $9::numeric ELSE envio_propio END,
-            soltar_min   = CASE WHEN $10 THEN $11::int ELSE soltar_min END
+            soltar_min   = CASE WHEN $10 THEN $11::int ELSE soltar_min END,
+            direccion = COALESCE($12, direccion), lat = COALESCE($13, lat), lng = COALESCE($14, lng)
       WHERE id = $1 RETURNING *`,
     [p.id, d.abierto_hoy ?? null, d.lleva_domicilio ?? null, d.horario ?? null, vacio(d.pago_banco), vacio(d.pago_cuenta), vacio(d.pago_titular),
-      d.envio_propio !== undefined, d.envio_propio ?? null, d.soltar_min !== undefined, d.soltar_min ?? null])).rows[0];
+      d.envio_propio !== undefined, d.envio_propio ?? null, d.soltar_min !== undefined, d.soltar_min ?? null,
+      d.direccion ?? null, d.lat ?? null, d.lng ?? null])).rows[0];
   emitir('hoy', 'puesto:cambio', { id: p.id });
   res.json({ puesto: u });
 }));

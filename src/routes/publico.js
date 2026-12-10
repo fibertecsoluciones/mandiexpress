@@ -8,16 +8,28 @@ import { calcularEnvio } from '../envio.js';
 
 const r = Router();
 
+/**
+ * Dónde se abre el mapa al marcar una ubicación: MAPA_CENTRO="lat,lng" en Railway,
+ * o el promedio de los puestos que ya tienen ubicación, o el centro de la CDMX.
+ */
+async function centroMapa() {
+  const [lat, lng] = String(process.env.MAPA_CENTRO || '').split(',').map(Number);
+  if (Number.isFinite(lat) && Number.isFinite(lng)) return { lat, lng };
+  const r = await query('SELECT AVG(lat)::float AS lat, AVG(lng)::float AS lng FROM puestos WHERE lat IS NOT NULL AND activo');
+  return r.rows[0]?.lat != null ? r.rows[0] : { lat: 19.4326, lng: -99.1332 };
+}
+
 /** Configuración pública para el navegador. La clave de Google Maps es de navegador:
  *  protégela con restricciones de dominio en Google Cloud, no escondiéndola. */
-r.get('/config', (req, res) => {
+r.get('/config', ah(async (req, res) => {
   res.set('Cache-Control', 'public, max-age=300');
   res.json({
+    centro: await centroMapa(),
     mapsKey: process.env.GOOGLE_MAPS_KEY || null,
     // Modo simulación del repartidor: solo si lo activas en Railway (PERMITIR_SIMULACION=true). Apágalo en producción.
     simulacion: process.env.PERMITIR_SIMULACION === 'true',
   });
-});
+}));
 
 /** ¿Qué hay hoy? Puestos activos (abiertos primero) con sus productos disponibles. */
 r.get('/hoy', ah(async (req, res) => {

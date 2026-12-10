@@ -316,3 +316,14 @@ input[aria-invalid=true],textarea[aria-invalid=true]{border-color:var(--danger);
 .prod-foto{flex:none;width:64px;height:64px;border-radius:14px;object-fit:cover;background:var(--bg)}
 .tienda-foto{width:100%;height:110px;object-fit:cover;border-radius:14px;margin-bottom:10px;display:block}
 .chip.propia{background:#e7f6ee;color:#08744a}
+
+/* Selector de ubicación (pin fijo al centro) */
+.picker{position:relative;height:260px;border-radius:16px;overflow:hidden;background:#e8efe6;margin-top:10px}
+.picker .lienzo{position:absolute;inset:0}
+.picker .pin-centro{position:absolute;left:50%;top:50%;width:30px;height:42px;margin:-42px 0 0 -15px;pointer-events:none;z-index:500;transition:transform .15s}
+.picker .pin-centro span{position:absolute;inset:0 0 12px 0;background:var(--brand);border-radius:50% 50% 50% 0;transform:rotate(-45deg);box-shadow:0 4px 10px rgba(0,0,0,.25)}
+.picker .pin-centro span::after{content:'';position:absolute;inset:9px;border-radius:50%;background:#fff}
+.picker .pin-centro::after{content:'';position:absolute;left:11px;bottom:0;width:8px;height:4px;border-radius:50%;background:rgba(0,0,0,.25)}
+.picker.moviendo .pin-centro{transform:translateY(-8px)}
+.picker .gps{position:absolute;left:10px;bottom:10px;z-index:500;background:#fff;min-height:36px}
+.picker-txt{margin-top:6px}

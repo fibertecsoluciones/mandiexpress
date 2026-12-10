@@ -17,7 +17,7 @@ r.get('/usuarios', ah(async (req, res) => {
   const { rows } = await query(
     `SELECT u.id, u.rol, u.nombre, u.telefono, u.activo, u.creado, u.puesto_id, p.nombre AS puesto_nombre,
             u.estado, u.vehiculo, u.registrado, ps.nombre AS puesto_solicitado_nombre,
-            mp.nombre AS mi_puesto, mp.slug AS mi_puesto_slug, mp.categoria AS mi_puesto_categoria, mp.direccion AS mi_puesto_direccion, mp.horario AS mi_puesto_horario
+            mp.nombre AS mi_puesto, mp.slug AS mi_puesto_slug, mp.categoria AS mi_puesto_categoria, mp.direccion AS mi_puesto_direccion, mp.horario AS mi_puesto_horario, mp.lat AS mi_puesto_lat, mp.lng AS mi_puesto_lng
        FROM usuarios u
        LEFT JOIN puestos p  ON p.id = u.puesto_id
        LEFT JOIN puestos ps ON ps.id = u.puesto_solicitado

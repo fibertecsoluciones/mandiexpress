@@ -1,4 +1,5 @@
 import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, ESTADOS, ic, confirmar, haceCuanto } from './comun.js';
+import { elegirUbicacion } from './mapa.js';
 
 let puesto, productos = [], pedidos = [], propios = [], editando = null, domicilio = true;
 
@@ -35,6 +36,7 @@ function pintarPuesto() {
   $('#domicilio').setAttribute('aria-pressed', domicilio);
   $('#copiarLink').innerHTML = `${ic('copy', 20)}${esc(location.host)}/${esc(puesto.slug)}`;
   pintarPropio();
+  pintarUbicacion();
   $('#pBanco').value = puesto.pago_banco || '';
   $('#pCuenta').value = puesto.pago_cuenta || '';
   $('#pTitular').value = puesto.pago_titular || '';
@@ -58,6 +60,41 @@ $('#ajustes').addEventListener('submit', async (e) => {
     pintarPuesto(); toast('Cambios guardados');
   } catch (err) { toast(err.message); }
 });
+/* ---------- ubicación del puesto: dirección escrita + pin en el mapa ---------- */
+let selectorUbic = null;
+function pintarUbicacion() {
+  const tiene = puesto.lat != null && puesto.lng != null;
+  $('#ubicacion').innerHTML = `<h2>Ubicación de tu puesto</h2>
+    <p class="m">${tiene ? '✅ Tu puesto está marcado en el mapa. Así el repartidor llega directo y el envío se calcula por distancia.'
+      : '⚠️ Aún no marcas tu puesto en el mapa. Sin ubicación, el repartidor no ve la ruta y el envío se cobra con tarifa fija.'}</p>
+    <label for="uDir">Dirección</label><input id="uDir" maxlength="160" value="${esc(puesto.direccion || '')}" placeholder="Calle, número y colonia">
+    <div id="uMapa"></div>
+    <p class="err" id="uErr"></p>
+    <button class="${tiene ? 'out' : 'pri'} blk" type="button" id="uAbrir" style="margin-top:10px">${tiene ? 'Cambiar en el mapa' : 'Marcar en el mapa'}</button>
+    <button class="pri blk oculto" type="button" id="uGuardar" style="margin-top:10px">Guardar ubicación</button>`;
+  selectorUbic = null;
+}
+$('#ubicacion').addEventListener('click', async (e) => {
+  if (e.target.closest('#uAbrir')) {
+    e.target.closest('#uAbrir').classList.add('oculto');
+    $('#uGuardar').classList.remove('oculto');
+    selectorUbic = await elegirUbicacion($('#uMapa'), { inicial: puesto.lat != null ? { lat: puesto.lat, lng: puesto.lng } : null });
+    return;
+  }
+  if (!e.target.closest('#uGuardar')) return;
+  $('#uErr').textContent = '';
+  const body = { direccion: $('#uDir').value.trim() };
+  if (body.direccion.length < 5) { $('#uErr').textContent = 'Escribe la dirección de tu puesto'; return; }
+  if (selectorUbic) {
+    if (!selectorUbic.movido()) { $('#uErr').textContent = 'Mueve el mapa o usa tu ubicación para marcar tu puesto'; return; }
+    Object.assign(body, selectorUbic.valor());
+  }
+  try {
+    ({ puesto } = await api('/api/mi-puesto', { method: 'PATCH', body }));
+    pintarUbicacion(); toast('Ubicación guardada');
+  } catch (err) { $('#uErr').textContent = err.message; }
+});
+
 function pintarPropio() {
   const link = `${location.origin}/registro?codigo=${encodeURIComponent(puesto.codigo || '')}`;
   const invitar = `<div style="background:var(--bg);border-radius:12px;padding:12px;margin-top:10px">

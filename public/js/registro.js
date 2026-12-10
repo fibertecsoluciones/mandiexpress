@@ -1,6 +1,11 @@
 import { $, api, ic, formatoTelefono, marcarCampo } from './comun.js';
+import { elegirUbicacion } from './mapa.js';
 
 let tipo = 'puesto', vehiculo = 'moto';
+// Mapa con pin al centro para marcar dónde está el puesto
+let selector = null;
+const abrirMapa = async () => { if (!selector) selector = await elegirUbicacion($('#ubicPuesto'), { alCambiar: () => marcarCampo($('#ubicPuesto'), '') }); };
+abrirMapa();
 const elegir = (grupo, attr, valor) => { for (const b of document.querySelectorAll(`${grupo} [${attr}]`)) b.setAttribute('aria-pressed', b.getAttribute(attr) === valor); };
 
 $('#tipo').addEventListener('click', (e) => {
@@ -8,6 +13,7 @@ $('#tipo').addEventListener('click', (e) => {
   tipo = b.dataset.tipo; elegir('#tipo', 'data-tipo', tipo);
   $('#cPuesto').classList.toggle('oculto', tipo !== 'puesto');
   $('#cRep').classList.toggle('oculto', tipo !== 'repartidor');
+  if (tipo === 'puesto') abrirMapa();
 });
 $('#veh').addEventListener('click', (e) => {
   const b = e.target.closest('[data-veh]'); if (!b) return;
@@ -30,11 +36,13 @@ $('#form').addEventListener('submit', async (e) => {
   if (tipo === 'puesto') {
     revisa($('#pNombre'), $('#pNombre').value.trim().length >= 3 ? '' : 'Escribe el nombre de tu puesto');
     revisa($('#pDir'), $('#pDir').value.trim().length >= 5 ? '' : 'Escribe dónde está tu puesto');
+    if (selector) revisa($('#ubicPuesto'), selector.movido() ? '' : 'Mueve el mapa o usa tu ubicación para marcar tu puesto');
   }
   if (!ok) return;
   const body = { tipo, nombre: $('#nombre').value.trim(), telefono: tel, pin: $('#pin').value };
   if (tipo === 'puesto') {
     body.puesto = { nombre: $('#pNombre').value.trim(), categoria: $('#pCat').value, direccion: $('#pDir').value.trim(), horario: $('#pHor').value.trim() || undefined, lleva_domicilio: $('#pDom').checked };
+    if (selector?.movido()) Object.assign(body.puesto, selector.valor());
   } else {
     body.vehiculo = vehiculo;
     if ($('#codigo').value.trim()) body.codigo_puesto = $('#codigo').value.trim();

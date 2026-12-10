@@ -130,6 +130,9 @@ function mapaGoogle(el) {
       else { capas[k] = new Marcador(pos, pinHTML(color, html, tam, CON_PULSO.has(k))); capas[k].setMap(mapa); }
       return pos;
     },
+    centro() { const c = mapa.getCenter(); return { lat: c.lat(), lng: c.lng() }; },
+    centrar(ll, zoom) { mapa.setCenter({ lat: Number(ll.lat), lng: Number(ll.lng) }); if (zoom) mapa.setZoom(zoom); },
+    alMover(cb) { mapa.addListener('dragstart', () => cb('inicio')); mapa.addListener('idle', () => cb('fin')); },
     encuadrar(pts, pad = {}) {
       if (!pts.length) return;
       if (pts.length === 1) { mapa.setCenter(pts[0]); mapa.setZoom(16); return; }
@@ -172,6 +175,9 @@ function mapaLeaflet(el) {
       else capas[k] = L.marker(pos, { icon: L.divIcon({ className: '', html: pinHTML(color, html, tam, CON_PULSO.has(k)), iconSize: [tam, tam], iconAnchor: [tam / 2, tam / 2] }) }).addTo(mapa);
       return pos;
     },
+    centro() { const c = mapa.getCenter(); return { lat: c.lat, lng: c.lng }; },
+    centrar(ll, zoom) { mapa.setView([Number(ll.lat), Number(ll.lng)], zoom || mapa.getZoom() || 16); },
+    alMover(cb) { mapa.on('movestart', () => cb('inicio')); mapa.on('moveend', () => cb('fin')); },
     encuadrar(pts, pad = {}) {
       if (!pts.length) return;
       if (pts.length === 1) { mapa.setView(pts[0], 16); return; }
@@ -189,4 +195,41 @@ export async function crearMapa(el) {
     try { await cargarGoogle(mapsKey); return mapaGoogle(el); } catch (e) { console.warn(e.message, '· usando OpenStreetMap'); }
   }
   return window.L ? mapaLeaflet(el) : null;
+}
+
+/**
+ * Selector de ubicación con el pin fijo al centro: la persona mueve el mapa hasta que el pin
+ * quede sobre su puesto (o usa su GPS). Regresa { valor(), movido() } o null si no hay mapa.
+ */
+export async function elegirUbicacion(contenedor, { inicial = null, alCambiar = () => {} } = {}) {
+  contenedor.innerHTML = `<div class="picker"><div class="lienzo"></div>
+    <div class="pin-centro" aria-hidden="true"><span></span></div>
+    <button type="button" class="out sm gps">📍 Usar mi ubicación</button></div>
+    <p class="m picker-txt">Mueve el mapa hasta que el pin quede sobre tu puesto.</p>`;
+  const caja = contenedor.querySelector('.picker');
+  const m = await crearMapa(caja.querySelector('.lienzo'));
+  if (!m) { contenedor.querySelector('.picker-txt').textContent = 'No se pudo cargar el mapa. Intenta de nuevo más tarde.'; return null; }
+  const { centro } = await leerConfig();
+  let movido = !!inicial;
+  m.centrar(inicial || centro || { lat: 19.4326, lng: -99.1332 }, inicial ? 18 : 15);
+  m.alMover((fase) => {
+    caja.classList.toggle('moviendo', fase === 'inicio');
+    if (fase === 'inicio') movido = true;
+    if (fase === 'fin' && movido) alCambiar(m.centro());
+  });
+  const btn = caja.querySelector('.gps');
+  btn.addEventListener('click', () => {
+    if (!navigator.geolocation) return;
+    btn.disabled = true; btn.textContent = 'Buscando…';
+    navigator.geolocation.getCurrentPosition((p) => {
+      movido = true;
+      m.centrar({ lat: p.coords.latitude, lng: p.coords.longitude }, 18);
+      alCambiar(m.centro());
+      btn.disabled = false; btn.textContent = '📍 Usar mi ubicación';
+    }, () => {
+      btn.disabled = false; btn.textContent = '📍 Usar mi ubicación';
+      contenedor.querySelector('.picker-txt').textContent = 'No pudimos leer tu ubicación. Mueve el mapa a mano hasta tu puesto.';
+    }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
+  });
+  return { valor: () => m.centro(), movido: () => movido };
 }
