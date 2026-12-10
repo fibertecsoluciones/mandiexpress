@@ -125,7 +125,7 @@ function pintarPropio() {
   cargarSaldoPuesto().catch(() => {});
 }
 
-/* ---------- saldo del puesto: paga los $5 de las entregas de su mandadito ---------- */
+/* ---------- saldo del puesto: paga la cuota Mandi de las entregas de su mandadito ---------- */
 let saldoP = null, montoRecarga = 100;
 const TIPO_MOV = { bono: 'Bono de bienvenida', recarga: 'Recarga', cuota: 'Cuota Mandi', ajuste: 'Ajuste' };
 async function cargarSaldoPuesto() { saldoP = await api('/api/mi-puesto/saldo'); pintarSaldoPuesto(); }
@@ -135,7 +135,7 @@ function pintarSaldoPuesto() {
   $('#saldoPuesto').innerHTML = `<h2>Saldo Mandi del puesto</h2>
     <b style="display:block;font-size:1.6rem;color:${bajo ? '#b42318' : 'inherit'}">${dinero(d.saldo)}</b>
     <p class="m">${bajo ? 'Sin saldo, tus pedidos se van con los repartidores de Mandi. Recarga para que los lleve tu mandadito.'
-      : `Cada entrega de tu mandadito descuenta ${dinero(d.cuota)} (el servicio que paga tu cliente).`}${d.pendiente ? ` Recarga de ${dinero(d.pendiente)} por confirmar.` : ''}</p>
+      : `Cada entrega de tu mandadito descuenta ${dinero(d.cuota)} de cuota Mandi.`}${d.pendiente ? ` Recarga de ${dinero(d.pendiente)} por confirmar.` : ''}</p>
     <details style="margin-top:10px" ${bajo ? 'open' : ''}><summary style="cursor:pointer;font-weight:700">Recargar</summary>
       <p class="m" style="white-space:pre-line;margin-top:8px">${esc(d.datosRecarga || 'Pide los datos de la cuenta al administrador.')}</p>
       <p style="margin-top:6px">Concepto: <b>${esc(d.concepto)}</b></p>

@@ -113,11 +113,12 @@ function ruta(p) {
     <div><i></i><span><b>${esc(p.puesto_nombre)}</b><br><span class="m">${esc(p.puesto_direccion || 'Recoger en el puesto')}</span></span></div>
     <div><i></i><span><b>${esc(p.cliente_nombre)}</b><br><span class="m">${esc(p.direccion_entrega || '')}${p.referencia ? ` · ${esc(p.referencia)}` : ''}</span></span></div></div>`;
 }
-// Lo que gana el repartidor (parte del envío) y los km estimados del puesto a la casa
-const ganancia = (p) => Number(p.pago_repartidor ?? p.envio);
+// Lo que gana el repartidor y los km estimados del puesto a la casa.
+// Mandadito de un puesto: todo el envío (la cuota la paga el puesto). Repartidor de Mandi: envío − cuota.
+const ganancia = (p) => (!p.repartidor_id && miPuesto ? Number(p.envio) : Number(p.pago_repartidor ?? p.envio));
 const kmTxt = (p) => (p.envio_km != null ? `${Number(p.envio_km).toLocaleString('es-MX')} km` : 'distancia sin calcular');
-// Qué cobra al cliente: con transferencia los productos ya se pagaron al puesto y solo cobra envío + servicio
-const aCobrar = (p) => (p.metodo_pago === 'transferencia' ? Number(p.envio) + Number(p.servicio || 0) : Number(p.total));
+// Qué cobra al cliente: con transferencia los productos ya se pagaron al puesto y solo cobra el envío
+const aCobrar = (p) => (p.metodo_pago === 'transferencia' ? Number(p.total) - Number(p.subtotal) : Number(p.total));
 const cobro = (p) => (p.metodo_pago === 'transferencia'
   ? `Productos pagados por transferencia · cobra ${dinero(aCobrar(p))} en efectivo`
   : `Paga ${dinero(p.subtotal)} al puesto · cobra ${dinero(p.total)} en efectivo`);
@@ -137,7 +138,12 @@ function pintarActivo() {
   }
   const p = activo;
   const enCamino = p.estado === 'en_camino';
-  const principal = enCamino
+  const principal = enCamino && p.pide_codigo
+    // Con código: solo se cierra si el cliente se lo da (prueba de que sí llegó)
+    ? `<form class="pide-codigo" id="formCodigo" novalidate><input id="codigoEnt" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="one-time-code" placeholder="····" aria-label="Código de entrega del cliente" required>
+        <button class="ok" style="min-height:60px;border-radius:18px;padding:0 18px">${ic('check', 20)}Entregado</button></form>
+       <span class="ayuda-mantener">Pídele al cliente su código de 4 números</span>`
+    : enCamino
     ? `<button class="ok blk" id="btnEntregar" style="min-height:60px;border-radius:18px">${ic('check', 20)}<span>Mantén presionado: entregado</span></button><span class="ayuda-mantener">Así evitas cerrarlo por un toque accidental</span>`
     : p.estado === 'listo' ? `<button class="pri blk" data-acc="recogido" style="min-height:60px;border-radius:18px">${ic('bag', 20)}Ya lo recogí</button>`
       : '<p class="m">Esperando a que el vendedor lo marque listo…</p>';
@@ -153,7 +159,7 @@ function pintarActivo() {
       <div class="cuerpo">${ruta(p)}
         <ul>${p.items.map((i) => `<li><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}</span></li>`).join('')}</ul>
         <p style="font-weight:700">${ic('money', 18).replace('class="ic"', 'class="ic" style="display:inline;vertical-align:-3px;margin-right:6px"')}${cobro(p)}</p>
-        <p class="m" style="margin-top:4px">Envío ${dinero(p.envio)} · tú ganas <b style="color:var(--ok)">${dinero(ganancia(p))}</b> · ${kmTxt(p)}</p>
+        <p class="m" style="margin-top:4px">Ganas <b style="color:var(--ok)">${dinero(ganancia(p))}</b> · ${kmTxt(p)}</p>
         <p class="m" id="gps" style="margin-top:6px">${esc(gpsTxt)}</p>
         <p class="m" id="rutaEstado" style="margin-top:4px;font-weight:700">${rutaMsg ? `Ruta: ${esc(rutaMsg)}` : ''}</p>
       </div>
@@ -168,6 +174,16 @@ function pintarActivo() {
   $('.app').classList.add('con-accion');
   const be = $('#btnEntregar');
   if (be) mantenerPresionado(be, () => accion(be, 'entregado'), { titulo: '¿Ya entregaste y cobraste?' });
+  const fc = $('#formCodigo');
+  if (fc) {
+    const inp = $('#codigoEnt');
+    inp.addEventListener('input', () => { inp.value = inp.value.replace(/\D/g, '').slice(0, 4); });
+    fc.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (inp.value.length !== 4) { toast('Escribe los 4 números que te dé el cliente'); inp.focus(); return; }
+      accion(fc.querySelector('button'), 'entregado', { codigo: inp.value });
+    });
+  }
   const tramo = tramoDe(p);
   if (tramo !== tramoPintado) {                    // cambió el tramo (recogió el pedido): nueva ruta y reencuadre
     tramoPintado = tramo; encuadrado = false;
@@ -280,17 +296,21 @@ async function actualizarMapa() {
 }
 
 /* ---------- acciones ---------- */
-async function accion(t, acc) {
+async function accion(t, acc, body) {
   t.disabled = true;
   try {
     if (acc === 'tomar') { await api(`/api/mandaditos/${t.dataset.tomar}/tomar`, { method: 'POST' }); toast('Mandadito tomado. Ve al puesto.'); }
     else {
-      await api(`/api/mandaditos/${activo.id}/${acc}`, { method: 'POST' });
+      await api(`/api/mandaditos/${activo.id}/${acc}`, { method: 'POST', body });
       toast(acc === 'entregado' ? '¡Entregado! Buen trabajo' : 'Vas en camino');
       if (acc === 'entregado' && SIMULAR) salirSimulacion();     // la simulación dura un solo mandadito
     }
     await cargar(); scrollTo(0, 0);
-  } catch (err) { toast(err.message); t.disabled = false; await cargar(); }
+  } catch (err) {
+    toast(err.message); t.disabled = false;
+    const inp = $('#codigoEnt'); if (inp) { inp.value = ''; inp.focus(); }
+    await cargar();
+  }
 }
 document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-tomar],[data-acc]'); if (!t) return;

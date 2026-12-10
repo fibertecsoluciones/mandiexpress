@@ -2,7 +2,7 @@ import { $, esc, api, dinero, toast, ic, iniciales, esqueleto, formatoTelefono, 
 
 const slug = decodeURIComponent(location.pathname.slice(1));
 const KEY = `carrito:${slug}`;
-let puesto, productos = [], envio = 35, envioKm = null, servicio = 5;
+let puesto, productos = [], envio = 45, envioKm = null;
 let carrito = leer(KEY, {});              // { productoId: cantidad }
 let modo = 'domicilio', pago = 'efectivo', ubic = null;
 
@@ -28,8 +28,7 @@ function lineas() {
 const subtotal = () => lineas().reduce((s, l) => s + l.imp, 0);
 const aDomicilio = () => modo === 'domicilio' && puesto.lleva_domicilio;
 const envioActual = () => (aDomicilio() ? envio : 0);
-const servicioActual = () => (aDomicilio() ? servicio : 0);
-const totalActual = () => subtotal() + envioActual() + servicioActual();
+const totalActual = () => subtotal() + envioActual();
 const piezas = () => lineas().reduce((s, l) => s + (l.p.unidad === 'pieza' ? l.c : 1), 0);
 
 function pintarTienda() {
@@ -65,13 +64,12 @@ function pintarPedido() {
   $('#nomTienda').textContent = puesto.nombre;
   $('#lineas').innerHTML = lineas().map((l) => `<div class="linea"><span>${esc(fmtCant(l.c, l.p.unidad))}${l.p.unidad === 'pieza' ? ' ×' : ''} ${esc(l.p.nombre)}</span><b>${dinero(l.imp)}</b></div>`).join('')
     + `<div class="linea m"><span>Subtotal</span><span>${dinero(subtotal())}</span></div>`
-    + (envioActual() ? `<div class="linea m"><span>${puesto.entrega_propia ? 'Envío del puesto' : 'Envío'}${puesto.envio_fijo ? '' : envioKm != null ? ` · ${envioKm.toLocaleString('es-MX')} km` : ubic ? '' : ' (comparte tu ubicación para el precio exacto)'}</span><span>${dinero(envioActual())}</span></div>` : '')
-    + (servicioActual() ? `<div class="linea m"><span>Servicio Mandi</span><span>${dinero(servicioActual())}</span></div>` : '')
+    + (envioActual() ? `<div class="linea m"><span>Envío${puesto.envio_fijo || envioKm != null || ubic ? '' : ' (comparte tu ubicación para el precio exacto)'}</span><span>${dinero(envioActual())}</span></div>` : '')
     + `<div class="linea total"><span>Total</span><span>${dinero(totalActual())}</span></div>`
-    + (pago === 'transferencia' ? `<p class="m" style="margin-top:6px">Transfieres ${dinero(subtotal())} al puesto${aDomicilio() ? ` y pagas ${dinero(envioActual() + servicioActual())} de envío y servicio en efectivo al recibir` : ''}.</p>` : '');
+    + (pago === 'transferencia' ? `<p class="m" style="margin-top:6px">Transfieres ${dinero(subtotal())} al puesto${aDomicilio() ? ` y pagas ${dinero(envioActual())} de envío en efectivo al recibir` : ''}.</p>` : '');
   const opt = (grupo, k, l, sub, sel) => `<button type="button" data-${grupo}="${k}" aria-pressed="${sel}">${l}<small>${sub}</small></button>`;
   $('#modos').innerHTML = puesto.lleva_domicilio
-    ? opt('modo', 'domicilio', puesto.entrega_propia ? 'Entrega del puesto' : 'A domicilio', '+' + dinero(envio + servicio), modo === 'domicilio') + opt('modo', 'recoger', 'Paso a recoger', 'Gratis', modo === 'recoger')
+    ? opt('modo', 'domicilio', puesto.entrega_propia ? 'Entrega del puesto' : 'A domicilio', '+' + dinero(envio), modo === 'domicilio') + opt('modo', 'recoger', 'Paso a recoger', 'Gratis', modo === 'recoger')
     : opt('modo', 'recoger', 'Paso a recoger', 'Este puesto no lleva', true);
   $('#modos').style.gridTemplateColumns = puesto.lleva_domicilio ? '' : '1fr';
   if (!puesto.acepta_transferencia) pago = 'efectivo';
@@ -126,7 +124,7 @@ async function cotizarEnvio() {
     const c = await api(`/api/puestos/${encodeURIComponent(slug)}/envio?lat=${ubic.lat}&lng=${ubic.lng}`);
     envio = c.envio; envioKm = c.km;
     $('#ubicTxt').textContent = c.exacto
-      ? `Listo: estás a unos ${c.km.toLocaleString('es-MX')} km. Envío ${dinero(c.envio)}.`
+      ? `Listo. Envío ${dinero(c.envio)}.`
       : 'Listo: el repartidor verá tu ubicación en el mapa.';
     pintarPedido();
   } catch { /* se queda la tarifa fija */ }
@@ -171,8 +169,8 @@ $('#form').addEventListener('submit', async (e) => {
     $('#paso3m').textContent = m === 'domicilio' ? 'Verás al repartidor en el mapa.' : `Te avisamos cuando ${puesto.nombre} lo tenga listo.`;
     $('#resumenListo').innerHTML = `<h2 style="margin-bottom:8px">${esc(puesto.nombre)}</h2>${resumen.map((l) => `<div class="linea"><span>${esc(fmtCant(l.c, l.p.unidad))}${l.p.unidad === 'pieza' ? ' ×' : ''} ${esc(l.p.nombre)}</span><span>${dinero(l.imp)}</span></div>`).join('')}
       ${r.envio ? `<div class="linea m"><span>Envío</span><span>${dinero(r.envio)}</span></div>` : ''}
-      ${r.servicio ? `<div class="linea m"><span>Servicio Mandi</span><span>${dinero(r.servicio)}</span></div>` : ''}
-      <div class="linea total"><span>Total</span><span>${dinero(r.total)}</span></div><p class="m">${m === 'domicilio' ? 'A domicilio' : 'Recoges en el puesto'} · ${pago === 'transferencia' ? 'transferencia' : 'efectivo'}</p>`;
+      <div class="linea total"><span>Total</span><span>${dinero(r.total)}</span></div><p class="m">${m === 'domicilio' ? 'A domicilio' : 'Recoges en el puesto'} · ${pago === 'transferencia' ? 'transferencia' : 'efectivo'}</p>
+      ${r.codigo ? cajaCodigo(r.codigo) : ''}`;
     $('#pagoListo').innerHTML = r.transferencia ? cajaTransferencia(r) : '';
     $('#pagoListo').classList.toggle('oculto', !r.transferencia);
     invitarInstalar($('#instalar'));
@@ -196,7 +194,12 @@ function cajaTransferencia(r) {
     ${t.banco ? `<div class="linea"><span>Banco</span><b>${esc(t.banco)}</b></div>` : ''}
     <div class="linea"><span>Cuenta</span><b>${esc(t.cuenta)}</b></div>
     <button type="button" class="out blk" data-copiar="${esc(t.cuenta.replace(/\s/g, ''))}" style="margin-top:10px">${ic('copy', 18)}Copiar cuenta</button>
-    <p class="m" style="margin-top:10px">${r.envio ? `El envío y el servicio (${dinero(r.envio + r.servicio)}) los pagas en efectivo al repartidor. ` : ''}El puesto prepara tu pedido en cuanto confirme tu pago.</p>`;
+    <p class="m" style="margin-top:10px">${r.envio ? `El envío (${dinero(r.envio)}) lo pagas en efectivo al repartidor. ` : ''}El puesto prepara tu pedido en cuanto confirme tu pago.</p>`;
+}
+/** Código que el cliente le dice al repartidor al recibir. Sin él no se puede marcar entregado. */
+function cajaCodigo(codigo) {
+  return `<div class="codigo-entrega"><span>Tu código de entrega</span><b>${esc(codigo)}</b>
+    <small>Dáselo al repartidor solo cuando tengas tu pedido en la mano.</small></div>`;
 }
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-copiar]'); if (!b) return;
@@ -206,7 +209,7 @@ document.addEventListener('click', async (e) => {
 async function cargar() {
   try {
     const d = await api(`/api/puestos/${encodeURIComponent(slug)}`);
-    puesto = d.puesto; productos = d.productos; envio = d.envio; servicio = d.servicio ?? servicio;
+    puesto = d.puesto; productos = d.productos; envio = d.envio;
     if (!puesto.lleva_domicilio) modo = 'recoger';
     for (const id of Object.keys(carrito)) if (!productos.some((p) => p.id === Number(id) && p.disponible)) delete carrito[id];
     pintarTienda();

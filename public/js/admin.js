@@ -23,6 +23,14 @@ async function cargarResumen() {
   const { texto } = await api('/api/admin/resumen');
   $('#resumen').textContent = texto;
 }
+// Cerrar un mandadito sin código: dos toques (el primero pide confirmar), sin ventanas del navegador
+$('#pedidos').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-cerrar]'); if (!b) return;
+  if (!b.dataset.seguro) { b.dataset.seguro = '1'; b.textContent = '¿Seguro? Toca otra vez'; return; }
+  b.disabled = true;
+  try { await api(`/api/admin/pedidos/${b.dataset.cerrar}/entregar`, { method: 'POST' }); toast('Pedido cerrado como entregado'); await cargarResumen(); }
+  catch (err) { toast(err.message); b.disabled = false; }
+});
 $('#recargarResumen').addEventListener('click', () => cargarResumen().catch((e) => toast(e.message)));
 $('#copiar').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText($('#resumen').textContent); toast('Mensaje copiado'); }
@@ -38,7 +46,8 @@ async function cargarPedidos() {
   $('#pedidos').innerHTML = `<thead><tr><th>#</th><th>Puesto</th><th>Cliente</th><th>Total</th><th>Entrega</th><th>Estado</th><th>Seguimiento</th></tr></thead><tbody>${
     pedidos.map((p) => `<tr><td>${p.id}</td><td>${esc(p.puesto_nombre)}</td><td>${esc(p.cliente_nombre)}<br><span class="m">${esc(p.cliente_tel)}</span></td>
       <td>${dinero(p.total)}</td><td>${p.modo === 'domicilio' ? 'Domicilio' + (p.repartidor_nombre ? ' · ' + esc(p.repartidor_nombre) : '') : 'Recoge'}</td><td>${ESTADOS[p.estado]}</td>
-      <td><a class="chip ${enCurso(p) ? 'brand' : 'dark'}" href="/p/${encodeURIComponent(p.token)}" target="_blank" rel="noopener">${enCurso(p) && p.modo === 'domicilio' ? 'Ver en vivo' : 'Ver'}</a></td></tr>`).join('')
+      <td><a class="chip ${enCurso(p) ? 'brand' : 'dark'}" href="/p/${encodeURIComponent(p.token)}" target="_blank" rel="noopener">${enCurso(p) && p.modo === 'domicilio' ? 'Ver en vivo' : 'Ver'}</a>
+        ${p.estado === 'en_camino' && p.modo === 'domicilio' ? `<button type="button" class="out sm" data-cerrar="${p.id}" style="margin-top:6px" title="Cuando el cliente no tiene su código a la mano">Cerrar sin código</button>` : ''}</td></tr>`).join('')
     || '<tr><td colspan="7" class="vacio">Aún no hay pedidos hoy</td></tr>'}</tbody>`;
 }
 
