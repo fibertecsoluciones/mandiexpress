@@ -21,7 +21,11 @@ r.get('/', ah(async (req, res) => {
   // El mandadito de un puesto no maneja saldo: la cuota la paga su puesto
   const yo = (await query(`SELECT u.puesto_id, p.nombre AS puesto FROM usuarios u LEFT JOIN puestos p ON p.id = u.puesto_id WHERE u.id = $1`, [req.usuario.id])).rows[0];
   const saldo = yo?.puesto_id ? null : { ...(await saldoDe({ repartidor_id: req.usuario.id })), minimo: reglasSaldo().minimo, cuota: cuotaServicio() };
-  res.json({ disponibles, activo: mios[0] || null, hoy: ganado.rows[0], saldo, puesto: yo?.puesto || null });
+  // El teléfono del cliente solo se ve mientras lleva el pedido (para llamarle al llegar)
+  for (const p of disponibles) delete p.cliente_tel;
+  const activo = mios[0] || null;
+  if (activo && activo.estado !== 'en_camino') delete activo.cliente_tel;
+  res.json({ disponibles, activo, hoy: ganado.rows[0], saldo, puesto: yo?.puesto || null });
 }));
 
 /** Saldo Mandi: movimientos y datos para recargar. */
@@ -61,7 +65,7 @@ r.post('/:id/ruta', ah(async (req, res) => {
 }));
 
 r.post('/:id/:accion', ah(async (req, res) => {
-  const accion = { recogido: 'recogido', entregado: 'entregar' }[req.params.accion];
+  const accion = { recogido: 'recogido', entregado: 'entregar', 'no-esta': 'no_esta' }[req.params.accion];
   if (!accion) throw new HttpError(400, 'Acción no válida');
   const p = await cambiarEstado(Number(req.params.id), accion, req.usuario, { codigo: req.body?.codigo });
   res.json({ pedido: { id: p.id, estado: p.estado } });

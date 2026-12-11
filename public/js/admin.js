@@ -97,9 +97,26 @@ $('#solicitudesCaja').addEventListener('click', async (e) => {
   } catch (err) { toast(err.message); b.disabled = false; }
 });
 
+/** Clientes pausados por no recibir un pedido (puesto: "No vino"; repartidor: "No encuentro al cliente"). */
+async function cargarBloqueados() {
+  const { clientes } = await api('/api/admin/clientes/bloqueados');
+  $('#bloqueadosCaja').innerHTML = clientes.length ? `<div class="sec"><h2>Clientes pausados</h2><span class="chip warn">${clientes.length}</span></div>
+    <div class="lista-card">${clientes.map((c) => `<div class="item">
+      <span class="txt"><b>${esc(c.nombre)}</b> · <span class="m">${esc(c.telefono)}</span><br><span class="m">${esc(c.bloqueo_motivo || '')}</span></span>
+      <a class="btn out sm" href="https://wa.me/52${esc(c.telefono)}" target="_blank" rel="noopener" aria-label="WhatsApp de ${esc(c.nombre)}">${ic('chat', 16)}</a>
+      <button class="out sm" type="button" data-desbloquear="${c.id}">Desbloquear</button></div>`).join('')}</div>` : '';
+}
+$('#bloqueadosCaja').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-desbloquear]'); if (!b) return;
+  b.disabled = true;
+  try { await api(`/api/admin/clientes/${b.dataset.desbloquear}/desbloquear`, { method: 'POST' }); toast('Cliente desbloqueado'); await cargarBloqueados(); }
+  catch (err) { toast(err.message); b.disabled = false; }
+});
+
 async function cargarUsuarios() {
   ({ usuarios } = await api('/api/admin/usuarios'));
   pintarSolicitudes();
+  cargarBloqueados().catch(() => {});
   $('#usuarios').innerHTML = usuarios.filter((u) => u.estado !== 'pendiente').map((u) => `<div class="item">
     <span class="avatar" style="background:${u.rol === 'vendedor' ? 'var(--brand)' : u.rol === 'repartidor' ? '#1f6f8a' : 'var(--ink)'};width:42px;height:42px">${esc((u.nombre.trim()[0] || '?').toUpperCase())}</span>
     <span class="txt"><b>${esc(u.nombre)}</b>${u.estado === 'rechazado' ? ' <span class="chip no">rechazado</span>' : ''}<br><span class="m">${ROL[u.rol]}${u.puesto_nombre ? ` de ${esc(u.puesto_nombre)}` : ''}${u.mi_puesto ? ` · ${esc(u.mi_puesto)}` : ''} · ${esc(u.telefono)}</span>

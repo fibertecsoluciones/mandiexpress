@@ -24,6 +24,8 @@ export function tarifa() {
     redondeo: num(e.ENVIO_REDONDEO, 5),
     factorCalles: num(e.ENVIO_FACTOR_CALLES, 1.3),
     cuota: cuotaServicio(),
+    // Más lejos que esto no se entrega a domicilio (solo "paso a recoger")
+    radio: num(e.ENVIO_RADIO_KM, 8),
     // Si no hay ubicación del cliente o del puesto, se cobra esta tarifa fija (ya con la cuota de Mandi)
     sinUbicacion: num(e.ENVIO_COSTO, 45),
   };
@@ -42,7 +44,8 @@ const tieneCoords = (p) => p && p.lat != null && p.lng != null && Number.isFinit
 /**
  * Calcula el envío. `puesto` y `cliente` con { lat, lng }.
  * Regresa { envio (lo que paga el cliente), km (por calle, estimado; null si no se pudo),
- *           cuota (de Mandi, incluida en el envío), repartidor (envío − cuota), exacto }.
+ *           cuota (de Mandi, incluida en el envío), repartidor (envío − cuota), exacto,
+ *           fuera (true si está más lejos que ENVIO_RADIO_KM), radio }.
  */
 export function calcularEnvio(puesto, cliente, t = tarifa()) {
   let envio, km = null;
@@ -56,5 +59,6 @@ export function calcularEnvio(puesto, cliente, t = tarifa()) {
     envio = Math.max(t.min, t.sinUbicacion);
   }
   envio = Math.max(envio, t.cuota);   // nunca menos que la cuota: el repartidor no puede salir perdiendo
-  return { envio, km, cuota: t.cuota, repartidor: envio - t.cuota, exacto: km !== null };
+  const fuera = km !== null && t.radio > 0 && km > t.radio;
+  return { envio, km, cuota: t.cuota, repartidor: envio - t.cuota, exacto: km !== null, fuera, radio: t.radio };
 }

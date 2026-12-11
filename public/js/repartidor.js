@@ -118,6 +118,8 @@ function ruta(p) {
 const ganancia = (p) => (!p.repartidor_id && miPuesto ? Number(p.envio) : Number(p.pago_repartidor ?? p.envio));
 const kmTxt = (p) => (p.envio_km != null ? `${Number(p.envio_km).toLocaleString('es-MX')} km` : 'distancia sin calcular');
 // Qué cobra al cliente: con transferencia los productos ya se pagaron al puesto y solo cobra el envío
+// Efectivo con repartidor de Mandi: paga los productos al puesto al recoger
+const pagaAlPuesto = (p) => p.metodo_pago === 'efectivo' && !p.repartidor_propio && !p.pagado_al_puesto;
 const aCobrar = (p) => (p.metodo_pago === 'transferencia' ? Number(p.total) - Number(p.subtotal) : Number(p.total));
 const cobro = (p) => (p.metodo_pago === 'transferencia'
   ? `Productos pagados por transferencia · cobra ${dinero(aCobrar(p))} en efectivo`
@@ -145,6 +147,9 @@ function pintarActivo() {
        <span class="ayuda-mantener">Pídele al cliente su código de 4 números</span>`
     : enCamino
     ? `<button class="ok blk" id="btnEntregar" style="min-height:60px;border-radius:18px">${ic('check', 20)}<span>Mantén presionado: entregado</span></button><span class="ayuda-mantener">Así evitas cerrarlo por un toque accidental</span>`
+    : p.estado === 'listo' && pagaAlPuesto(p)
+    // En efectivo el puesto confirma que le pagaste; entonces te sale el camino solo
+    ? `<div class="aviso-pago">${ic('money', 22)}<span><b>Paga ${dinero(p.subtotal)} al puesto</b><br>Cuando el puesto lo confirme en su app, te sale el camino.</span></div>`
     : p.estado === 'listo' ? `<button class="pri blk" data-acc="recogido" style="min-height:60px;border-radius:18px">${ic('bag', 20)}Ya lo recogí</button>`
       : '<p class="m">Esperando a que el vendedor lo marque listo…</p>';
 
@@ -159,14 +164,16 @@ function pintarActivo() {
       <div class="cuerpo">${ruta(p)}
         <ul>${p.items.map((i) => `<li><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}</span></li>`).join('')}</ul>
         <p style="font-weight:700">${ic('money', 18).replace('class="ic"', 'class="ic" style="display:inline;vertical-align:-3px;margin-right:6px"')}${cobro(p)}</p>
+        ${!enCamino && pagaAlPuesto(p) ? `<p class="m" style="margin-top:4px">Al recoger le pagas <b>${dinero(p.subtotal)}</b> al puesto</p>` : ''}
         <p class="m" style="margin-top:4px">Ganas <b style="color:var(--ok)">${dinero(ganancia(p))}</b> · ${kmTxt(p)}</p>
         <p class="m" id="gps" style="margin-top:6px">${esc(gpsTxt)}</p>
         <p class="m" id="rutaEstado" style="margin-top:4px;font-weight:700">${rutaMsg ? `Ruta: ${esc(rutaMsg)}` : ''}</p>
       </div>
       <div class="acciones">
         <a class="btn out" target="_blank" rel="noopener" href="${mapsUrl(enCamino ? destino(p) : origen(p), enCamino ? p.direccion_entrega : p.puesto_nombre)}">${ic('nav', 18)}Navegar con voz</a>
-        <a class="btn out" href="https://wa.me/52${esc(p.cliente_tel)}" target="_blank" rel="noopener">${ic('chat', 18)}Cliente</a>
+        ${p.cliente_tel ? `<a class="btn out" href="tel:+52${esc(p.cliente_tel)}">${ic('phone', 18)}Llamar</a>` : ''}
       </div>
+      ${enCamino ? `<button class="ghost sm blk" data-acc="no-esta" style="margin-top:6px">No encuentro al cliente</button>` : ''}
     </article>`;
 
   $('#accionFija').innerHTML = principal;
@@ -302,7 +309,7 @@ async function accion(t, acc, body) {
     if (acc === 'tomar') { await api(`/api/mandaditos/${t.dataset.tomar}/tomar`, { method: 'POST' }); toast('Mandadito tomado. Ve al puesto.'); }
     else {
       await api(`/api/mandaditos/${activo.id}/${acc}`, { method: 'POST', body });
-      toast(acc === 'entregado' ? '¡Entregado! Buen trabajo' : 'Vas en camino');
+      toast(acc === 'entregado' ? '¡Entregado! Buen trabajo' : acc === 'no-esta' ? 'Pedido cancelado. Regresa la comida al puesto.' : 'Vas en camino');
       if (acc === 'entregado' && SIMULAR) salirSimulacion();     // la simulación dura un solo mandadito
     }
     await cargar(); scrollTo(0, 0);
@@ -312,8 +319,12 @@ async function accion(t, acc, body) {
     await cargar();
   }
 }
-document.addEventListener('click', (e) => {
+document.addEventListener('click', async (e) => {
   const t = e.target.closest('[data-tomar],[data-acc]'); if (!t) return;
+  if (t.dataset.acc === 'no-esta' && !(await confirmar({
+    titulo: '¿No encuentras al cliente?', texto: 'Antes llámale y espera unos minutos. Si lo marcas, el pedido se cancela: regresa la comida al puesto y él te devuelve lo que le pagaste.',
+    si: 'Sí, no está', no: 'Seguir buscando', peligro: true,
+  }))) return;
   accion(t, t.dataset.tomar ? 'tomar' : t.dataset.acc);
 });
 

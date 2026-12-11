@@ -336,3 +336,6 @@ input[aria-invalid=true],textarea[aria-invalid=true]{border-color:var(--danger);
 /* Repartidor: pedir el código */
 .pide-codigo{display:flex;gap:8px;margin-top:10px}
 .pide-codigo input{flex:1;font-size:1.6rem;letter-spacing:.3em;text-align:center;font-variant-numeric:tabular-nums;min-width:0}
+/* Repartidor: pagar al puesto antes de salir */
+.aviso-pago{display:flex;gap:12px;align-items:center;padding:12px 14px;border-radius:18px;background:var(--warn-soft);font-size:.92rem;line-height:1.35}
+.aviso-pago .ic{flex:none}

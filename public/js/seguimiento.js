@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, cant, conectar, distancia, minutos, toast, ic, iniciales, fmtDistancia, Seguidor } from './comun.js';
+import { $, esc, api, dinero, cant, conectar, distancia, minutos, toast, ic, iniciales, fmtDistancia, Seguidor, confirmar } from './comun.js';
 import { crearMapa } from './mapa.js';
 
 const token = location.pathname.split('/').pop();
@@ -150,9 +150,30 @@ function pintar() {
     <div class="linea total"><span>Total</span><span>${dinero(ped.total)}</span></div>
     ${cobroTxt()}
     ${ped.modo === 'domicilio' ? `<p class="m" style="margin-top:4px">${esc(ped.direccion_entrega || '')}</p>` : ''}
+    ${cancelarTxt()}
     ${['entregado', 'cancelado'].includes(ped.estado) ? `<a class="btn pri blk" href="/${esc(ped.puesto.slug)}" style="margin-top:16px">Volver a pedir</a>` : ''}`;
   pintarMapa();
 }
+
+/** Cancelar: solo mientras el puesto no lo acepta. Después, ya se está preparando. */
+const MOTIVOS = {
+  cliente: 'Cancelaste este pedido.',
+  rechazado: 'El puesto no pudo tomar tu pedido. No se te cobró nada.',
+  no_se_presento: 'No se pudo entregar: el repartidor no te encontró. Si fue un error, escríbenos por WhatsApp.',
+};
+function cancelarTxt() {
+  if (ped.estado === 'enviado') return `<button class="out blk" id="btnCancelar" style="margin-top:14px">Cancelar pedido</button>`;
+  if (['aceptado', 'listo'].includes(ped.estado)) return `<p class="m" style="margin-top:10px">El puesto ya lo está preparando, por eso ya no se puede cancelar.</p>`;
+  if (ped.estado === 'cancelado' && MOTIVOS[ped.motivo]) return `<p class="m" style="margin-top:10px;font-weight:700">${MOTIVOS[ped.motivo]}</p>`;
+  return '';
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('#btnCancelar'); if (!b) return;
+  if (!(await confirmar({ titulo: '¿Cancelar tu pedido?', texto: 'El puesto todavía no lo acepta, así que no pierde nada.', si: 'Sí, cancelar', no: 'No, seguir', peligro: true }))) return;
+  b.disabled = true;
+  try { await api(`/api/seguimiento/${encodeURIComponent(token)}/cancelar`, { method: 'POST' }); toast('Pedido cancelado'); await cargar(); }
+  catch (err) { toast(err.message); await cargar(); }
+});
 
 async function cargar() {
   try {

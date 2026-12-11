@@ -1,7 +1,7 @@
 // Service worker de Mandi Express.
 // Solo guarda CSS, JS e imágenes propias para que la app abra rápido con mala señal.
 // Las páginas, la API y Socket.IO nunca pasan por aquí: siempre van directo a la red.
-const CACHE = 'mandi-v8';
+const CACHE = 'mandi-v9';
 
 self.addEventListener('install', () => self.skipWaiting());
 

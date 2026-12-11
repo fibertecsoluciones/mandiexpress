@@ -5,6 +5,7 @@ const KEY = `carrito:${slug}`;
 let puesto, productos = [], envio = 45, envioKm = null;
 let carrito = leer(KEY, {});              // { productoId: cantidad }
 let modo = 'domicilio', pago = 'efectivo', ubic = null;
+let lejos = null;   // { km, radio } si el cliente está fuera del área de entrega
 
 function leer(k, def) { try { return JSON.parse(localStorage.getItem(k)) ?? def; } catch { return def; } }
 function guardar(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* sin almacenamiento */ } }
@@ -69,7 +70,10 @@ function pintarPedido() {
     + (pago === 'transferencia' ? `<p class="m" style="margin-top:6px">Transfieres ${dinero(subtotal())} al puesto${aDomicilio() ? ` y pagas ${dinero(envioActual())} de envío en efectivo al recibir` : ''}.</p>` : '');
   const opt = (grupo, k, l, sub, sel) => `<button type="button" data-${grupo}="${k}" aria-pressed="${sel}">${l}<small>${sub}</small></button>`;
   $('#modos').innerHTML = puesto.lleva_domicilio
-    ? opt('modo', 'domicilio', puesto.entrega_propia ? 'Entrega del puesto' : 'A domicilio', '+' + dinero(envio), modo === 'domicilio') + opt('modo', 'recoger', 'Paso a recoger', 'Gratis', modo === 'recoger')
+    ? (lejos
+      ? `<button type="button" disabled aria-disabled="true">A domicilio<small>Solo hasta ${lejos.radio} km</small></button>`
+      : opt('modo', 'domicilio', puesto.entrega_propia ? 'Entrega del puesto' : 'A domicilio', '+' + dinero(envio), modo === 'domicilio'))
+      + opt('modo', 'recoger', 'Paso a recoger', 'Gratis', modo === 'recoger')
     : opt('modo', 'recoger', 'Paso a recoger', 'Este puesto no lleva', true);
   $('#modos').style.gridTemplateColumns = puesto.lleva_domicilio ? '' : '1fr';
   if (!puesto.acepta_transferencia) pago = 'efectivo';
@@ -77,6 +81,8 @@ function pintarPedido() {
     + (puesto.acepta_transferencia ? opt('pago', 'transferencia', 'Transferencia', 'Al puesto', pago === 'transferencia')
       : `<button type="button" disabled aria-disabled="true">Transferencia<small>Este puesto aún no la recibe</small></button>`);
   $('#dirBox').classList.toggle('oculto', modo !== 'domicilio');
+  $('#lejosTxt')?.remove();
+  if (lejos) $('#modos').insertAdjacentHTML('afterend', `<p class="m" id="lejosTxt" style="margin-top:8px;background:var(--warn-soft);padding:8px 10px;border-radius:10px">Estás a unos ${lejos.km.toLocaleString('es-MX')} km y este puesto entrega hasta ${lejos.radio} km. Puedes pasar a recogerlo.</p>`);
   $('#total').textContent = dinero(totalActual());
 }
 
@@ -123,6 +129,8 @@ async function cotizarEnvio() {
   try {
     const c = await api(`/api/puestos/${encodeURIComponent(slug)}/envio?lat=${ubic.lat}&lng=${ubic.lng}`);
     envio = c.envio; envioKm = c.km;
+    lejos = c.fuera ? { km: c.km, radio: c.radio } : null;
+    if (lejos) { modo = 'recoger'; pintarPedido(); toast(`Estás fuera del área de entrega (${c.radio} km). Puedes pasar a recogerlo.`); return; }
     $('#ubicTxt').textContent = c.exacto
       ? `Listo. Envío ${dinero(c.envio)}.`
       : 'Listo: el repartidor verá tu ubicación en el mapa.';

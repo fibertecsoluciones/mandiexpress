@@ -13,6 +13,19 @@ const r = Router();
 r.use(requiere('admin'));
 
 /* ---------- usuarios ---------- */
+/** Clientes pausados por no recibir un pedido. */
+r.get('/clientes/bloqueados', ah(async (req, res) => {
+  const { rows } = await query(
+    `SELECT id, nombre, telefono, bloqueado, bloqueo_motivo FROM clientes WHERE bloqueado IS NOT NULL ORDER BY bloqueado DESC LIMIT 200`);
+  res.json({ clientes: rows });
+}));
+
+r.post('/clientes/:id/desbloquear', ah(async (req, res) => {
+  const r2 = await query('UPDATE clientes SET bloqueado = NULL, bloqueo_motivo = NULL WHERE id = $1 RETURNING id', [Number(req.params.id)]);
+  if (!r2.rowCount) throw new HttpError(404, 'Cliente no encontrado');
+  res.json({ ok: true });
+}));
+
 r.get('/usuarios', ah(async (req, res) => {
   const { rows } = await query(
     `SELECT u.id, u.rol, u.nombre, u.telefono, u.activo, u.creado, u.puesto_id, p.nombre AS puesto_nombre,

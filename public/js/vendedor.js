@@ -265,14 +265,20 @@ $('#nuevo').addEventListener('submit', async (e) => {
 
 /* ---------- pedidos ---------- */
 const CHIP = { enviado: 'warn', aceptado: 'info', listo: 'ok', en_camino: 'brand', entregado: 'ok', cancelado: 'no' };
+// Efectivo con repartidor de Mandi: le cobra los productos al repartidor al entregárselos
+const cobraAlRepartidor = (p) => p.metodo_pago === 'efectivo' && !p.repartidor_propio;
 const porPagar = (p) => p.metodo_pago === 'transferencia' && !p.pago_confirmado;
 const botonPago = (p) => `<button class="ok" data-acc="pago" data-id="${p.id}">${ic('check', 18)}Ya me llegó el pago</button>`;
 const ACCIONES = {
   enviado: (p) => `<button class="out" data-acc="cancelar" data-id="${p.id}">Rechazar</button><button class="ok" data-acc="aceptar" data-id="${p.id}">Aceptar</button>`,
   aceptado: (p) => (porPagar(p) ? botonPago(p) : `<button class="pri" data-acc="listo" data-id="${p.id}">Marcar listo</button>`),
   listo: (p) => (p.modo === 'recoger'
-    ? (porPagar(p) ? botonPago(p) : `<button class="ok" data-acc="entregado" data-id="${p.id}">Ya lo recogió</button>`)
-    : `<p class="m" style="display:flex;gap:8px;align-items:center">${ic('bike', 18)}${p.repartidor_nombre ? esc(p.repartidor_nombre) + ' viene por él' : 'Buscando repartidor…'}</p>`),
+    ? (porPagar(p) ? botonPago(p)
+      : `<button class="out" data-acc="no_vino" data-id="${p.id}">No vino</button><button class="ok" data-acc="entregado" data-id="${p.id}">Ya lo recogió</button>`)
+    : p.repartidor_nombre
+      // El puesto entrega el pedido en la mano: si es efectivo, primero cobra los productos al repartidor
+      ? `<button class="ok" data-acc="pagado" data-id="${p.id}">${ic('check', 18)}${cobraAlRepartidor(p) ? `${esc(p.repartidor_nombre)} me pagó ${dinero(p.subtotal)}` : `Ya se lo llevó ${esc(p.repartidor_nombre)}`}</button>`
+      : `<p class="m" style="display:flex;gap:8px;align-items:center">${ic('bike', 18)}Buscando repartidor…</p>`),
   en_camino: (p) => `<p class="m" style="display:flex;gap:8px;align-items:center">${ic('bike', 18)}En camino con ${esc(p.repartidor_nombre || 'el repartidor')}</p>`,
 };
 
@@ -297,7 +303,8 @@ function pagoTxt(p) {
       ? `<p class="m" style="color:#08744a;font-weight:700">Transferencia recibida ✓</p>`
       : `<p class="m" style="background:var(--warn-soft);color:#7a3d00;padding:8px 10px;border-radius:10px">Te va a transferir ${dinero(p.subtotal)}. Revisa tu banco y confírmalo antes de entregarlo.</p>`;
   }
-  return `<p class="m">${p.modo === 'domicilio' ? 'Efectivo: te paga el repartidor al recoger' : 'Efectivo: te paga al recoger'}</p>`;
+  if (p.modo === 'domicilio' && p.repartidor_propio) return `<p class="m">Efectivo: lo cobra tu mandadito</p>`;
+  return `<p class="m">${p.modo === 'domicilio' ? `Efectivo: el repartidor te paga ${dinero(p.subtotal)} al recoger. No lo sueltes sin cobrar.` : 'Efectivo: te paga al recoger'}</p>`;
 }
 
 /** Cuánto lleva el pedido sin aceptar: "Recién llegó" · "Esperando 3 min" (en rojo desde 5 min). */
@@ -343,9 +350,13 @@ $('#pedidos').addEventListener('click', async (e) => {
   if (b.dataset.acc === 'cancelar' && !(await confirmar({
     titulo: `¿Rechazar el pedido #${b.dataset.id}?`, texto: 'El cliente verá que su pedido fue cancelado. Esto no se puede deshacer.', si: 'Sí, rechazar', no: 'No, regresar', peligro: true,
   }))) return;
+  if (b.dataset.acc === 'no_vino' && !(await confirmar({
+    titulo: `¿No pasó por el pedido #${b.dataset.id}?`, texto: 'Se cancela y ese cliente ya no podrá pedir hasta que Mandi lo revise.', si: 'Sí, no vino', no: 'Regresar', peligro: true,
+  }))) return;
   b.disabled = true;
   try {
     await api(`/api/mi-puesto/pedidos/${b.dataset.id}/${b.dataset.acc}`, { method: 'POST' });
+    if (b.dataset.acc === 'pagado') toast('Listo, ya va en camino');
     if (b.dataset.acc === 'soltar') toast('Listo, ya lo ven los repartidores de Mandi');
     await cargarPedidos();
   }

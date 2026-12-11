@@ -3,7 +3,7 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { query } from '../db.js';
 import { ah, validar, HttpError } from '../util.js';
-import { crearPedido, detallePedidos, aceptaTransferencia, datosTransferencia, entregaPropia } from '../services/pedidos.js';
+import { crearPedido, detallePedidos, cancelarPorCliente, aceptaTransferencia, datosTransferencia, entregaPropia } from '../services/pedidos.js';
 import { calcularEnvio } from '../envio.js';
 
 const r = Router();
@@ -69,9 +69,9 @@ r.get('/puestos/:slug/envio', ah(async (req, res) => {
   if (!p) throw new HttpError(404, 'Ese puesto no existe');
   const lat = Number(req.query.lat), lng = Number(req.query.lng);
   const cliente = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
-  const { envio, km, exacto } = calcularEnvio(p, cliente);
+  const { envio, km, exacto, fuera, radio } = calcularEnvio(p, cliente);
   const propio = p.envio_propio != null && await entregaPropia({ query }, p.id);
-  res.json({ envio: propio ? Number(p.envio_propio) : envio, km, exacto });
+  res.json({ envio: propio ? Number(p.envio_propio) : envio, km, exacto, fuera, radio });
 }));
 
 // Máximo 8 pedidos por IP cada 10 minutos, para frenar bromas.
@@ -115,7 +115,7 @@ r.get('/seguimiento/:token', ah(async (req, res) => {
   }
   res.json({
     pedido: {
-      id: p.id, estado: p.estado, modo: p.modo, metodo_pago: p.metodo_pago, subtotal: p.subtotal, envio: p.envio, codigo,
+      id: p.id, estado: p.estado, modo: p.modo, metodo_pago: p.metodo_pago, subtotal: p.subtotal, envio: p.envio, codigo, motivo: p.motivo_cancelacion,
       pago_confirmado: p.pago_confirmado, transferencia: p.metodo_pago === 'transferencia' ? datosTransferencia(p) : null,
       total: p.total, direccion_entrega: p.direccion_entrega, lat: p.lat, lng: p.lng, creado: p.creado, items: p.items,
       puesto: { nombre: p.puesto_nombre, slug: p.puesto_slug, lat: p.puesto_lat, lng: p.puesto_lng, direccion: p.puesto_direccion },
@@ -127,6 +127,12 @@ r.get('/seguimiento/:token', ah(async (req, res) => {
 }));
 
 /** Link personal del cliente (/a/<token>): devuelve sus datos para no volver a escribirlos, y sus pedidos recientes. */
+/** El cliente cancela desde su link, solo mientras el puesto no lo ha aceptado. */
+r.post('/seguimiento/:token/cancelar', ah(async (req, res) => {
+  const p = await cancelarPorCliente(req.params.token);
+  res.json({ pedido: { id: p.id, estado: p.estado } });
+}));
+
 r.get('/acceso/:token', ah(async (req, res) => {
   if (!/^[\w-]{16,64}$/.test(req.params.token)) throw new HttpError(404, 'Link no válido');
   const c = (await query(
