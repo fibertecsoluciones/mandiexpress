@@ -374,7 +374,7 @@ export async function detallePedidos(where, params) {
             CASE WHEN pe.exclusivo_hasta > now() AND pe.exclusivo_hasta < 'infinity' THEN pe.exclusivo_hasta END AS se_suelta,
             c.nombre AS cliente_nombre, c.telefono AS cliente_tel,
             pu.nombre AS puesto_nombre, pu.slug AS puesto_slug, pu.lat AS puesto_lat, pu.lng AS puesto_lng,
-            pu.direccion AS puesto_direccion, r.nombre AS repartidor_nombre,
+            pu.direccion AS puesto_direccion, r.nombre AS repartidor_nombre, r.foto_id AS repartidor_foto, r.vehiculo AS repartidor_vehiculo,
             (r.puesto_id IS NOT NULL AND r.puesto_id = pe.puesto_id) AS repartidor_propio,
             pu.pago_banco, pu.pago_cuenta, pu.pago_titular,
             COALESCE((SELECT json_agg(json_build_object('nombre', i.nombre, 'cantidad', i.cantidad,

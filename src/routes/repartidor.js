@@ -1,4 +1,5 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
+import { guardarImagen } from '../services/imagenes.js';
 import { z } from 'zod';
 import { query } from '../db.js';
 import { ah, validar, HttpError } from '../util.js';
@@ -19,13 +20,13 @@ r.get('/', ah(async (req, res) => {
             WHERE repartidor_id = $1 AND estado = 'entregado' AND ${hoySQL('actualizado', 2)}`, [req.usuario.id, TZ]),
   ]);
   // El mandadito de un puesto no maneja saldo: la cuota la paga su puesto
-  const yo = (await query(`SELECT u.puesto_id, p.nombre AS puesto FROM usuarios u LEFT JOIN puestos p ON p.id = u.puesto_id WHERE u.id = $1`, [req.usuario.id])).rows[0];
+  const yo = (await query(`SELECT u.puesto_id, u.foto_id, p.nombre AS puesto FROM usuarios u LEFT JOIN puestos p ON p.id = u.puesto_id WHERE u.id = $1`, [req.usuario.id])).rows[0];
   const saldo = yo?.puesto_id ? null : { ...(await saldoDe({ repartidor_id: req.usuario.id })), minimo: reglasSaldo().minimo, cuota: cuotaServicio() };
   // El teléfono del cliente solo se ve mientras lleva el pedido (para llamarle al llegar)
   for (const p of disponibles) delete p.cliente_tel;
   const activo = mios[0] || null;
   if (activo && activo.estado !== 'en_camino') delete activo.cliente_tel;
-  res.json({ disponibles, activo, hoy: ganado.rows[0], saldo, puesto: yo?.puesto || null });
+  res.json({ disponibles, activo, hoy: ganado.rows[0], saldo, puesto: yo?.puesto || null, foto_id: yo?.foto_id || null });
 }));
 
 /** Saldo Mandi: movimientos y datos para recargar. */
@@ -42,7 +43,20 @@ r.post('/recargas', ah(async (req, res) => {
   res.status(201).json({ recarga: await solicitarRecarga({ repartidor_id: req.usuario.id }, d.monto, d.referencia) });
 }));
 
+/** Su foto de cara, una sola vez. Para cambiarla, el admin la quita y la vuelve a subir. */
+r.put('/foto', express.raw({ type: ['image/jpeg', 'image/webp', 'image/png'], limit: '400kb' }), ah(async (req, res) => {
+  const ya = (await query('SELECT foto_id FROM usuarios WHERE id = $1', [req.usuario.id])).rows[0];
+  if (ya?.foto_id) throw new HttpError(409, 'Ya tienes foto. Para cambiarla, pídeselo a Mandi.');
+  const id = await guardarImagen(req.body, req.get('content-type'));
+  await query('UPDATE usuarios SET foto_id = $2 WHERE id = $1', [req.usuario.id, id]);
+  emitir('admin', 'usuarios:cambio', { id: req.usuario.id });
+  res.json({ foto_id: id });
+}));
+
 r.post('/:id/tomar', ah(async (req, res) => {
+  // Sin foto no toma pedidos: el puesto necesita ver a quién le entrega
+  const yo = (await query('SELECT foto_id FROM usuarios WHERE id = $1', [req.usuario.id])).rows[0];
+  if (!yo?.foto_id) throw new HttpError(409, 'Sube tu foto para poder tomar mandaditos. El puesto la ve para saber que eres tú.');
   const p = await tomarMandadito(Number(req.params.id), req.usuario);
   res.json({ pedido: { id: p.id, estado: p.estado } });
 }));

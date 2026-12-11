@@ -23,6 +23,25 @@ export async function borrarImagen(id) {
   await query('DELETE FROM imagenes WHERE id = $1', [id]).catch(() => {});
 }
 
+/** Foto mandada como data URL (registro): "data:image/jpeg;base64,...". */
+export async function guardarDataUrl(dataUrl) {
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
+  if (!m) throw new HttpError(400, 'Sube una foto JPG, PNG o WebP');
+  return guardarImagen(Buffer.from(m[2], 'base64'), m[1]);
+}
+
+/** GET /img/r/:id — foto de un repartidor. Solo para quien inició sesión (puesto, repartidor, admin). */
+export async function servirFotoPersona(req, res, next) {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(404).end();
+    const r = await query('SELECT i.datos, i.tipo FROM imagenes i JOIN usuarios u ON u.foto_id = i.id WHERE i.id = $1', [id]);
+    if (!r.rowCount) return res.status(404).end();
+    res.set({ 'Content-Type': r.rows[0].tipo, 'Cache-Control': 'private, max-age=86400' });
+    res.send(r.rows[0].datos);
+  } catch (e) { next(e); }
+}
+
 /** GET /img/p/:id — la URL cambia con cada foto nueva, así que se puede guardar en caché un año. */
 export async function servirImagen(req, res, next) {
   try {

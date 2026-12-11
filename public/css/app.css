@@ -339,3 +339,19 @@ input[aria-invalid=true],textarea[aria-invalid=true]{border-color:var(--danger);
 /* Repartidor: pagar al puesto antes de salir */
 .aviso-pago{display:flex;gap:12px;align-items:center;padding:12px 14px;border-radius:18px;background:var(--warn-soft);font-size:.92rem;line-height:1.35}
 .aviso-pago .ic{flex:none}
+
+/* Foto de cara del repartidor */
+.foto-cara{display:flex;gap:14px;align-items:center;margin-top:6px;padding:12px;border-radius:16px;background:var(--card, #fff);border:1px solid var(--line, #e6e6ea)}
+.foto-cara-img,.cara{flex:none;width:72px;height:72px;border-radius:50%;background:#eceff3 center/cover no-repeat;display:inline-block}
+.cara.sm{width:44px;height:44px}
+.cara.lg{width:120px;height:120px;border:4px solid #fff;box-shadow:0 4px 18px rgba(0,0,0,.15)}
+/* El puesto: a quién entregarle */
+.quien-lleva{display:flex;gap:12px;align-items:center;margin-top:8px;padding:10px 12px;border-radius:14px;background:#eef6fb}
+.etiqueta-bolsa{display:inline-flex;align-items:baseline;gap:8px;margin:2px 0 6px;padding:6px 12px;border-radius:10px;border:2px dashed var(--ink-2, #555);font-weight:800;font-size:1.25rem;letter-spacing:.02em}
+.etiqueta-bolsa small{font-weight:600;font-size:.75rem;color:var(--ink-2, #555);letter-spacing:0}
+/* Repartidor: pantalla para enseñar en el puesto */
+.muestra-capa{position:fixed;inset:0;z-index:5000;background:var(--brand);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center}
+.muestra-capa .num{font-size:5rem;font-weight:900;line-height:1}
+.muestra-capa .cli{font-size:2.4rem;font-weight:800;text-transform:uppercase;line-height:1.1}
+.muestra-capa .det{font-size:1.1rem;opacity:.95}
+.muestra-capa .cerrar{margin-top:18px;background:#fff;color:var(--ink);border:0}

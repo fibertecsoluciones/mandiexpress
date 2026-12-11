@@ -8,6 +8,7 @@ import { detallePedidos, hoySQL, TZ, entregarSinCodigo } from '../services/pedid
 import { emitir } from '../sockets.js';
 import { darBono, resolverRecarga, ajustarSaldo } from '../services/saldo.js';
 import { SLUGS_RESERVADOS } from './auth.js';
+import { borrarImagen } from '../services/imagenes.js';
 
 const r = Router();
 r.use(requiere('admin'));
@@ -26,10 +27,19 @@ r.post('/clientes/:id/desbloquear', ah(async (req, res) => {
   res.json({ ok: true });
 }));
 
+/** Quitar la foto de un repartidor (no es él, se ve mal). Él sube otra desde su app. */
+r.delete('/usuarios/:id/foto', ah(async (req, res) => {
+  const u = (await query('SELECT foto_id FROM usuarios WHERE id = $1', [Number(req.params.id)])).rows[0];
+  if (!u) throw new HttpError(404, 'Usuario no encontrado');
+  await query('UPDATE usuarios SET foto_id = NULL WHERE id = $1', [Number(req.params.id)]);
+  if (u.foto_id) await borrarImagen(u.foto_id);
+  res.json({ ok: true });
+}));
+
 r.get('/usuarios', ah(async (req, res) => {
   const { rows } = await query(
     `SELECT u.id, u.rol, u.nombre, u.telefono, u.activo, u.creado, u.puesto_id, p.nombre AS puesto_nombre,
-            u.estado, u.vehiculo, u.registrado, ps.nombre AS puesto_solicitado_nombre,
+            u.estado, u.vehiculo, u.registrado, u.foto_id, ps.nombre AS puesto_solicitado_nombre,
             mp.nombre AS mi_puesto, mp.slug AS mi_puesto_slug, mp.categoria AS mi_puesto_categoria, mp.direccion AS mi_puesto_direccion, mp.horario AS mi_puesto_horario, mp.lat AS mi_puesto_lat, mp.lng AS mi_puesto_lng
        FROM usuarios u
        LEFT JOIN puestos p  ON p.id = u.puesto_id

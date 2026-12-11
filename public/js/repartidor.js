@@ -170,6 +170,7 @@ function pintarActivo() {
         <p class="m" id="rutaEstado" style="margin-top:4px;font-weight:700">${rutaMsg ? `Ruta: ${esc(rutaMsg)}` : ''}</p>
       </div>
       <div class="acciones">
+        ${!enCamino ? `<button class="btn pri" type="button" data-muestra>${ic('receipt', 18)}Mostrar en el puesto</button>` : ''}
         <a class="btn out" target="_blank" rel="noopener" href="${mapsUrl(enCamino ? destino(p) : origen(p), enCamino ? p.direccion_entrega : p.puesto_nombre)}">${ic('nav', 18)}Navegar con voz</a>
         ${p.cliente_tel ? `<a class="btn out" href="tel:+52${esc(p.cliente_tel)}">${ic('phone', 18)}Llamar</a>` : ''}
       </div>
@@ -319,7 +320,51 @@ async function accion(t, acc, body) {
     await cargar();
   }
 }
+/** Pantalla grande para enseñar en el puesto: número, cliente y quién lo recoge (como DiDi o Rappi). */
+function mostrarEnPuesto() {
+  const p = activo; if (!p) return;
+  const piezas = p.items.length;
+  const capa = document.createElement('div');
+  capa.className = 'muestra-capa'; capa.setAttribute('role', 'dialog'); capa.setAttribute('aria-label', 'Pedido para enseñar en el puesto');
+  capa.innerHTML = `<span class="det">Vengo por el pedido</span>
+    <span class="num">#${p.id}</span>
+    <span class="cli">${esc(String(p.cliente_nombre || '').trim().split(/\s+/)[0])}</span>
+    <span class="det">${piezas} producto${piezas === 1 ? '' : 's'} · ${esc(p.puesto_nombre)}</span>
+    ${miFoto ? `<span class="cara lg" style="background-image:url(/img/r/${miFoto});margin-top:10px"></span>` : ''}
+    <span class="det"><b>${esc(usuario.nombre)}</b> · Mandi</span>
+    <button class="btn cerrar" type="button">Cerrar</button>`;
+  capa.addEventListener('click', () => capa.remove());
+  document.body.append(capa);
+  capa.querySelector('.cerrar').focus();
+}
+
+/** Sin foto no puede tomar mandaditos: el puesto la necesita para saber a quién entregarle. */
+let miFoto = null;
+function pintarFotoAviso() {
+  $('#fotoAviso').innerHTML = miFoto ? '' : `<div class="foto-cara" style="margin:0 0 14px;background:var(--warn-soft);border:0">
+    <span class="foto-cara-img" style="display:grid;place-items:center">${ic('user', 30)}</span>
+    <span><b>Sube tu foto de cara</b><br><span class="m">El puesto la ve para saber que eres tú. Sin foto no puedes tomar mandaditos.</span>
+    <label class="btn pri sm" for="fotoMia" style="margin-top:8px;display:inline-flex">Tomar foto</label></span></div>`;
+}
+$('#fotoMia').addEventListener('change', async (e) => {
+  const f = e.target.files?.[0]; if (!f) return;
+  try {
+    const img = await createImageBitmap(f);
+    const k = Math.min(1, 480 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.8));
+    const r = await fetch('/api/mandaditos/foto', { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'No se pudo subir la foto');
+    miFoto = d.foto_id; pintarFotoAviso(); toast('¡Listo! Ya puedes tomar mandaditos');
+  } catch (err) { toast(err.message || 'No se pudo leer la foto'); }
+  e.target.value = '';
+});
+
 document.addEventListener('click', async (e) => {
+  if (e.target.closest('[data-muestra]')) { mostrarEnPuesto(); return; }
   const t = e.target.closest('[data-tomar],[data-acc]'); if (!t) return;
   if (t.dataset.acc === 'no-esta' && !(await confirmar({
     titulo: '¿No encuentras al cliente?', texto: 'Antes llámale y espera unos minutos. Si lo marcas, el pedido se cancela: regresa la comida al puesto y él te devuelve lo que le pagaste.',
@@ -336,6 +381,7 @@ async function cargar() {
   activo = d.activo;
   $('#kGanado').textContent = dinero(d.hoy.total);
   miPuesto = d.puesto;
+  miFoto = d.foto_id; pintarFotoAviso();
   saldo = d.saldo || saldo;
   pintarSaldo();
   $('#kViajes').textContent = d.hoy.viajes;

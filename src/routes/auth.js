@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { query } from '../db.js';
 import { ah, validar, normalizarTelefono, slugify, HttpError } from '../util.js';
 import { tx } from '../db.js';
+import { guardarDataUrl, borrarImagen } from '../services/imagenes.js';
 import { emitir } from '../sockets.js';
 
 const r = Router();
@@ -67,6 +68,7 @@ r.post('/registro', limiteRegistro, ah(async (req, res) => {
     z.object({
       tipo: z.literal('repartidor'), ...base,
       vehiculo: z.enum(['moto', 'bici', 'pie', 'auto']),
+      foto: z.string({ required_error: 'falta tu foto' }).min(100, 'falta tu foto').max(400000, 'la foto es muy pesada'),
       codigo_puesto: z.string().trim().max(10).optional(),
     }),
   ]), req.body);
@@ -81,11 +83,13 @@ r.post('/registro', limiteRegistro, ah(async (req, res) => {
     if (!puestoDe) throw new HttpError(404, 'No encontramos un puesto con ese código. Pídeselo de nuevo al puesto.');
   }
   const hash = await bcrypt.hash(d.pin, 10);
+  // Foto de cara del repartidor: el puesto la ve para entregarle el pedido solo a él
+  const fotoId = d.tipo === 'repartidor' ? await guardarDataUrl(d.foto) : null;
   const r2 = await tx(async (c) => {
     const u = (await c.query(
-      `INSERT INTO usuarios (rol, nombre, telefono, pin_hash, estado, vehiculo, puesto_solicitado, registrado)
-       VALUES ($1,$2,$3,$4,'pendiente',$5,$6,now()) RETURNING id`,
-      [d.tipo === 'puesto' ? 'vendedor' : 'repartidor', d.nombre, tel, hash, d.tipo === 'repartidor' ? d.vehiculo : null, puestoDe?.id ?? null])).rows[0];
+      `INSERT INTO usuarios (rol, nombre, telefono, pin_hash, estado, vehiculo, puesto_solicitado, registrado, foto_id)
+       VALUES ($1,$2,$3,$4,'pendiente',$5,$6,now(),$7) RETURNING id`,
+      [d.tipo === 'puesto' ? 'vendedor' : 'repartidor', d.nombre, tel, hash, d.tipo === 'repartidor' ? d.vehiculo : null, puestoDe?.id ?? null, fotoId])).rows[0];
     if (d.tipo === 'puesto') {
       const slug = await slugLibre(c, d.puesto.nombre);
       await c.query(
@@ -95,7 +99,7 @@ r.post('/registro', limiteRegistro, ah(async (req, res) => {
           COLORES[Math.floor(Math.random() * COLORES.length)], d.puesto.direccion, d.puesto.lat ?? null, d.puesto.lng ?? null]);
     }
     return u;
-  });
+  }).catch(async (e) => { if (fotoId) await borrarImagen(fotoId); throw e; });
   emitir('admin', 'registro:nuevo', { id: r2.id });
   res.status(201).json({ ok: true, puesto: puestoDe?.nombre || null });
 }));

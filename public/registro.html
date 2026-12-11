@@ -49,6 +49,13 @@
           <button type="button" data-veh="moto" aria-pressed="true">Moto</button><button type="button" data-veh="bici" aria-pressed="false">Bici</button>
           <button type="button" data-veh="auto" aria-pressed="false">Auto</button><button type="button" data-veh="pie" aria-pressed="false">A pie</button>
         </div>
+        <label for="fotoRep">Tu foto de cara</label>
+        <div class="foto-cara" id="fotoCaja" tabindex="-1">
+          <span class="foto-cara-img" id="fotoPrev" aria-hidden="true"></span>
+          <span><b>El puesto la ve para saber que eres tú</b><br><span class="m">Sin lentes oscuros ni gorra, con buena luz.</span>
+            <label class="btn out sm" for="fotoRep" style="margin-top:8px;display:inline-flex" id="fotoBtn">Tomar foto</label></span>
+          <input type="file" id="fotoRep" accept="image/*" capture="user" class="oculto">
+        </div>
         <label for="codigo">¿Repartes para un puesto? Código del puesto (opcional)</label>
         <input id="codigo" maxlength="10" autocapitalize="characters" placeholder="Te lo da el puesto, ej. A1B2C3">
         <p class="m" style="margin-top:4px">Con el código, te llegan primero los pedidos de ese puesto. Sin código, repartes para todos.</p>

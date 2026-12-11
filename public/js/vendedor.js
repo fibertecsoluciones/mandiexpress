@@ -285,7 +285,12 @@ const ACCIONES = {
 /** Quién lleva el pedido; si espera al mandadito del puesto, botón para soltarlo a Mandi. */
 function repartoTxt(p) {
   if (p.modo !== 'domicilio' || !['aceptado', 'listo', 'en_camino'].includes(p.estado)) return '';
-  if (p.repartidor_nombre) return `<p class="m">${ic('bike', 16)} Lo lleva <b>${esc(p.repartidor_nombre)}</b></p>`;
+  if (p.repartidor_nombre) {
+    // Foto del repartidor: el pedido se entrega solo a esta persona
+    const vehiculo = { moto: 'en moto', bici: 'en bici', auto: 'en auto', pie: 'a pie' }[p.repartidor_vehiculo] || '';
+    return `<div class="quien-lleva">${p.repartidor_foto ? `<span class="cara" style="background-image:url(/img/r/${p.repartidor_foto})" role="img" aria-label="Foto de ${esc(p.repartidor_nombre)}"></span>` : `<span class="cara" style="display:grid;place-items:center">${ic('bike', 24)}</span>`}
+      <span><b>${esc(p.repartidor_nombre)}</b> ${vehiculo}<br><span class="m">${p.estado === 'en_camino' ? 'Va en camino' : 'Entrégalo solo a esta persona'}</span></span></div>`;
+  }
   if (p.exclusivo) {
     const hora = p.se_suelta ? new Date(p.se_suelta).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' }) : null;
     return `<div style="background:#eef6fb;border-radius:12px;padding:10px 12px;margin-top:4px">
@@ -313,12 +318,14 @@ function espera(fecha) {
   return min < 1 ? 'Recién llegó' : `Esperando ${haceCuanto(fecha).replace('hace ', '')}`;
 }
 
+const primerNombre = (n) => String(n || '').trim().split(/\s+/)[0].toUpperCase();
 function tarjeta(p) {
   const hora = new Date(p.creado).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' });
   const acc = (ACCIONES[p.estado] || (() => ''))(p);
   return `<article class="orden ${p.estado === 'enviado' ? 'nueva' : ''}">
     <div class="top"><b>#${p.id} · ${esc(p.cliente_nombre)}</b><span class="chip ${CHIP[p.estado]}">${ESTADOS[p.estado]}</span></div>
     <div class="cuerpo">
+      ${['aceptado', 'listo'].includes(p.estado) ? `<div class="etiqueta-bolsa">#${p.id} · ${esc(primerNombre(p.cliente_nombre))} <small>escríbelo en la bolsa</small></div>` : ''}
       <div class="datos">
         <span>${ic(p.modo === 'domicilio' ? 'bike' : 'store', 16)}${p.modo === 'domicilio' ? 'A domicilio · ' + esc(p.direccion_entrega || '') : 'Pasa a recoger'}</span>
         <span>${ic('clock', 16)}${hora}${p.estado === 'enviado' ? ` <span class="espera ${Date.now() - new Date(p.creado) > 5 * 60000 ? 'tarde' : ''}">${espera(p.creado)}</span>` : ''}</span>

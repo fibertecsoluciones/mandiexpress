@@ -14,7 +14,8 @@ import repartidor from './routes/repartidor.js';
 import admin from './routes/admin.js';
 import integracion from './routes/integracion.js';
 import { vigilarExclusivos } from './services/pedidos.js';
-import { servirImagen } from './services/imagenes.js';
+import { servirImagen, servirFotoPersona } from './services/imagenes.js';
+import { requiere } from './middleware/auth.js';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const pub = path.join(dir, '..', 'public');
@@ -45,6 +46,7 @@ app.use(helmet({
     },
   },
 }));
+app.use('/api/auth/registro', express.json({ limit: '400kb' }));   // trae la foto del repartidor
 app.use(express.json({ limit: '50kb' }));
 
 const PgStore = pgSession(session);
@@ -71,6 +73,7 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Ruta no encontrada'
 /* ---------- Páginas ---------- */
 // maxAge 0: el navegador revisa con ETag si cambió; así una versión nueva nunca se mezcla con archivos viejos
 app.get('/img/p/:id', servirImagen);   // fotos de productos (en la base de datos)
+app.get('/img/r/:id', requiere(), servirFotoPersona);   // fotos de repartidores: solo con sesión
 app.use(express.static(pub, { extensions: ['html'], maxAge: 0 }));
 const pagina = (archivo) => (req, res) => res.sendFile(path.join(pub, archivo));
 app.get('/p/:token', pagina('seguimiento.html'));
