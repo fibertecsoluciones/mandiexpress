@@ -1,9 +1,10 @@
-import { $, esc, api, dinero, toast, ic, iniciales, esqueleto, formatoTelefono, marcarCampo, invitarInstalar } from './comun.js';
+import { $, esc, api, dinero, toast, ic, iniciales, esqueleto, formatoTelefono, marcarCampo, invitarInstalar, hoja, estrellas, textoOpciones } from './comun.js';
 
 const slug = decodeURIComponent(location.pathname.slice(1));
 const KEY = `carrito:${slug}`;
 let puesto, productos = [], envio = 45, envioKm = null;
-let carrito = leer(KEY, {});              // { productoId: cantidad }
+let carrito = leer(KEY, {});              // { productoId: cantidad } (productos sin opciones)
+let combos = leer(KEY + ':op', []);       // [{ id, c, sel: [{ grupo, opcion }] }] (productos con opciones)
 let modo = 'domicilio', pago = 'efectivo', ubic = null;
 let lejos = null;   // { km, radio } si el cliente está fuera del área de entrega
 
@@ -23,14 +24,61 @@ $('#productos').innerHTML = esqueleto(4, 'producto');
 $('#telefono').addEventListener('input', (e) => { e.target.value = formatoTelefono(e.target.value); marcarCampo(e.target, ''); });
 for (const id of ['nombre', 'direccion']) $('#' + id).addEventListener('input', (e) => marcarCampo(e.target, ''));
 
-function lineas() {
-  return productos.filter((p) => carrito[p.id] > 0 && p.disponible).map((p) => ({ p, c: carrito[p.id], imp: p.precio * carrito[p.id] }));
+const tieneOp = (p) => Array.isArray(p.opciones) && p.opciones.length > 0;
+// Rescate de cierre: precio especial por un rato. Porciones: cuántas quedan (null = sin límite)
+const enOferta = (p) => p.oferta_precio != null && p.oferta_hasta && new Date(p.oferta_hasta) > new Date();
+const precioDe = (p) => (enOferta(p) ? Number(p.oferta_precio) : Number(p.precio));
+const quedan = (p) => (p.existencias != null ? Number(p.existencias) : Infinity);
+/** Precio de las opciones elegidas (con los precios de hoy del puesto). */
+function extraDe(p, sel) {
+  return sel.reduce((s, x) => s + Number(p.opciones.find((g) => g.nombre === x.grupo)?.opciones.find((o) => o.nombre === x.opcion)?.precio || 0), 0);
 }
+const elegidasTxt = (p, sel) => textoOpciones(sel.map((x) => ({ grupo: x.grupo, nombre: x.opcion })));
+function lineasCon(prods, cart, cmb) {
+  const simples = prods.filter((p) => !tieneOp(p) && cart[p.id] > 0 && p.disponible).map((p) => ({ p, c: cart[p.id], imp: precioDe(p) * cart[p.id], sel: [] }));
+  const conOp = cmb.map((k, i) => {
+    const p = prods.find((x) => x.id === k.id && x.disponible);
+    return p ? { p, c: k.c, sel: k.sel, i, imp: (precioDe(p) + extraDe(p, k.sel)) * k.c } : null;
+  }).filter(Boolean);
+  return [...simples, ...conOp];
+}
+const lineas = () => lineasCon(productos, carrito, combos);
+
+/* ---------- Varios puestos en un solo envío ---------- */
+// grupo = { slugs: [principal, ...] } en este celular. Cada puesto guarda su propio carrito.
+let grupo = leer('grupo', null), otros = {}, envioGrupo = null, cercanos = [], reglasG = { extra: 5, max: 3 };
+const enGrupo = () => !!grupo && grupo.slugs.includes(slug) && grupo.slugs.length > 1;
+const lineasDe = (sl) => (sl === slug ? lineas() : otros[sl] ? lineasCon(otros[sl].productos, leer(`carrito:${sl}`, {}), leer(`carrito:${sl}:op`, [])) : []);
+const partesConAlgo = () => (enGrupo() ? grupo.slugs.filter((sl) => lineasDe(sl).length) : [slug]);
+const subtotalTodo = () => (enGrupo() ? grupo.slugs.reduce((s, sl) => s + lineasDe(sl).reduce((t, l) => t + l.imp, 0), 0) : subtotal());
+async function cargarOtros() {
+  if (!enGrupo()) return;
+  await Promise.all(grupo.slugs.filter((sl) => sl !== slug && !otros[sl]).map(async (sl) => {
+    try { otros[sl] = await api(`/api/puestos/${encodeURIComponent(sl)}`); } catch { grupo.slugs = grupo.slugs.filter((x) => x !== sl); guardar('grupo', grupo); }
+  }));
+}
+async function cotizarGrupo() {
+  if (!enGrupo()) { envioGrupo = null; return; }
+  const ps = partesConAlgo();
+  if (ps.length < 2) { envioGrupo = null; return; }
+  try {
+    const c = await api('/api/grupo/cotizar', { method: 'POST', body: { puestos: ps, ...(ubic || {}) } });
+    envioGrupo = c.envio; lejos = c.fuera ? { km: c.km, radio: c.radio } : null;
+  } catch { /* se queda el estimado */ }
+}
+function quitarDelGrupo(sl) {
+  grupo.slugs = grupo.slugs.filter((x) => x !== sl);
+  if (grupo.slugs.length < 2) grupo = null;
+  guardar('grupo', grupo);
+}
+const enCarrito = (p) => (tieneOp(p) ? combos.filter((k) => k.id === p.id).reduce((s, k) => s + k.c, 0) : carrito[p.id] || 0);
 const subtotal = () => lineas().reduce((s, l) => s + l.imp, 0);
 const aDomicilio = () => modo === 'domicilio' && puesto.lleva_domicilio;
-const envioActual = () => (aDomicilio() ? envio : 0);
-const totalActual = () => subtotal() + envioActual();
-const piezas = () => lineas().reduce((s, l) => s + (l.p.unidad === 'pieza' ? l.c : 1), 0);
+const grupoActivo = () => enGrupo() && partesConAlgo().length > 1;
+const envioActual = () => (grupoActivo() ? (envioGrupo ?? envio + reglasG.extra * (partesConAlgo().length - 1)) : aDomicilio() ? envio : 0);
+const totalActual = () => subtotalTodo() + envioActual();
+const piezasDe = (ls) => ls.reduce((s, l) => s + (l.p.unidad === 'pieza' ? l.c : 1), 0);
+const piezas = () => (enGrupo() ? grupo.slugs.reduce((s, sl) => s + piezasDe(lineasDe(sl)), 0) : piezasDe(lineas()));
 
 function pintarTienda() {
   document.title = `${puesto.nombre} · Mandi Express`;
@@ -39,7 +87,8 @@ function pintarTienda() {
     <div style="display:flex;gap:12px;align-items:center">
       <span class="avatar" style="background:${esc(puesto.color)};border-radius:16px;width:54px;height:54px;font-size:1.15rem">${esc(iniciales(puesto.nombre))}</span>
       <div style="flex:1"><h1>${esc(puesto.nombre)}</h1>
-      <span class="chip ${puesto.abierto_hoy ? 'ok' : 'no'}" style="margin-top:6px">${puesto.abierto_hoy ? 'Abierto' : 'Cerrado hoy'}</span></div>
+      <span class="chip ${pausado() ? 'warn' : puesto.abierto_hoy ? 'ok' : 'no'}" style="margin-top:6px">${puesto.sin_saldo && puesto.abierto_hoy ? 'No disponible por ahora' : pausado() ? `En pausa · vuelve a las ${horaCorta(puesto.pausado_hasta)}` : puesto.abierto_hoy ? 'Abierto' : 'Cerrado hoy'}</span>
+      ${estrellas(puesto.calif) ? `<span class="chip estrella" style="margin-top:6px">${estrellas(puesto.calif)}</span>` : ''}</div>
     </div>
     <div class="meta" style="margin-top:14px">
       ${puesto.horario ? `<span>${ic('clock', 16)}${esc(puesto.horario)}</span>` : ''}
@@ -48,28 +97,56 @@ function pintarTienda() {
     </div>
     ${puesto.entrega_propia ? '<span class="chip propia" style="margin-top:10px">🛵 Este puesto tiene su propio mandadito</span>' : ''}`;
   $('#productos').innerHTML = productos.map((p) => {
-    const c = carrito[p.id] || 0, puede = p.disponible && puesto.abierto_hoy;
-    const ctrl = !puede ? '<span class="chip no">Agotado</span>'
-      : c ? `<div class="stepper"><button type="button" data-menos="${p.id}" aria-label="Quitar uno de ${esc(p.nombre)}">${ic('minus', 18)}</button><output>${esc(fmtCant(c, p.unidad))}</output><button type="button" data-mas="${p.id}" aria-label="Agregar ${esc(p.nombre)}">${ic('plus', 18)}</button></div>`
+    const c = enCarrito(p), puede = p.disponible && puesto.abierto_hoy && !pausado(), tope = c >= quedan(p);
+    const ctrl = !puede ? `<span class="chip no">${p.disponible ? 'No disponible' : 'Agotado'}</span>`
+      // Con opciones: el "+" abre la hoja para elegir salsa, extras…
+      : tieneOp(p) ? `<span style="display:flex;align-items:center;gap:6px">${c ? `<span class="chip brand">${c}</span>` : ''}<button type="button" class="mas" data-elegir="${p.id}" aria-label="Agregar ${esc(p.nombre)}">${ic('plus', 22)}</button></span>`
+      : c ? `<div class="stepper"><button type="button" data-menos="${p.id}" aria-label="Quitar uno de ${esc(p.nombre)}">${ic('minus', 18)}</button><output>${esc(fmtCant(c, p.unidad))}</output><button type="button" data-mas="${p.id}" aria-label="Agregar ${esc(p.nombre)}" ${tope ? 'disabled' : ''}>${ic('plus', 18)}</button></div>`
         : `<button type="button" class="mas" data-mas="${p.id}" aria-label="Agregar ${esc(p.nombre)}">${ic('plus', 22)}</button>`;
     return `<div class="prod ${puede ? '' : 'agotado'}">${p.foto_id ? `<img class="prod-foto" src="/img/p/${p.foto_id}" alt="" loading="lazy">` : ''}<div class="txt"><b>${esc(p.nombre)}</b>
-      <span class="m">${p.unidad !== 'pieza' ? 'Por ' + esc(p.unidad) : 'Por pieza'}</span>
-      <span class="precio">${dinero(p.precio)}</span></div>${ctrl}</div>`;
+      <span class="m">${p.unidad !== 'pieza' ? 'Por ' + esc(p.unidad) : 'Por pieza'}${tieneOp(p) ? ' · con opciones' : ''}${p.existencias != null && p.disponible ? ` · <b class="quedan">Quedan ${esc(fmtCant(Number(p.existencias), p.unidad))}</b>` : ''}</span>
+      ${enOferta(p) ? `<span class="precio"><s class="m">${dinero(p.precio)}</s> ${dinero(p.oferta_precio)} <span class="chip rescate">🌙 Rescate hasta ${horaCorta(p.oferta_hasta)}</span></span>`
+        : `<span class="precio">${dinero(p.precio)}</span>`}</div>${ctrl}</div>`;
   }).join('') || `<div class="vacio">${ic('bag', 40)}<p>Este puesto aún no tiene productos.</p></div>`;
-  const ls = lineas();
-  $('#barra').classList.toggle('oculto', !ls.length);
-  $('#verPedido').innerHTML = `<span style="display:flex;align-items:center;gap:10px"><span class="cuenta">${piezas()}</span>Ver pedido</span><span class="total">${dinero(subtotal())}</span>`;
+  const n = piezas();
+  $('#barra').classList.toggle('oculto', !n);
+  $('#verPedido').innerHTML = `<span style="display:flex;align-items:center;gap:10px"><span class="cuenta">${n}</span>Ver pedido</span><span class="total">${dinero(subtotalTodo())}</span>`;
+  // Si este puesto es parte de un pedido junto con otro, se avisa arriba del menú
+  $('#grupoAviso')?.remove();
+  if (enGrupo()) {
+    const ot = grupo.slugs.filter((sl) => sl !== slug).map((sl) => otros[sl]?.puesto.nombre).filter(Boolean);
+    $('#productos').insertAdjacentHTML('beforebegin', `<div class="grupo-aviso" id="grupoAviso">🛵 <span><b>Mismo envío</b> con ${esc(ot.join(' y '))}. Agrega lo que quieras de aquí (+${dinero(reglasG.extra)}).</span></div>`);
+  }
+}
+
+/** Los otros puestos del mismo envío (solo lectura; se editan en su página). */
+function pintarOtros() {
+  const caja = $('#otrosPuestos'); if (!caja) return;
+  const sls = enGrupo() ? grupo.slugs.filter((sl) => sl !== slug) : [];
+  caja.innerHTML = sls.map((sl) => {
+    const ls = lineasDe(sl), nom = otros[sl]?.puesto.nombre || sl;
+    return `<div class="panel"><h2>${esc(nom)}</h2>${ls.map((l) => `<div class="linea"><span>${esc(fmtCant(l.c, l.p.unidad))}${l.p.unidad === 'pieza' ? ' ×' : ''} ${esc(l.p.nombre)}${l.sel.length ? `<span class="opc-linea">${esc(elegidasTxt(l.p, l.sel))}</span>` : ''}</span><b>${dinero(l.imp)}</b></div>`).join('') || '<p class="m">Aún no agregas nada de aquí.</p>'}
+      <div class="fila" style="margin-top:10px"><a class="btn out sm" href="/${encodeURIComponent(sl)}">Agregar o cambiar</a><button type="button" class="ghost sm" data-quitar-puesto="${esc(sl)}">Quitar este puesto</button></div></div>`;
+  }).join('');
+  // Ofrecer puestos cercanos para el mismo envío
+  const libres = cercanos.filter((c) => !(grupo?.slugs || []).includes(c.slug));
+  const cabe = (grupo?.slugs.length || 1) < reglasG.max && puesto.lleva_domicilio && !puesto.entrega_propia && lineas().length;
+  $('#cercaCaja').innerHTML = cabe && libres.length ? `<div class="panel"><h2>¿Algo de otro puesto aquí cerca?</h2>
+    <p class="m" style="margin-bottom:8px">Va en el mismo envío: solo +${dinero(reglasG.extra)} por puesto.</p>
+    <div class="chat-rapidos">${libres.map((c) => `<button type="button" class="out" data-juntar="${esc(c.slug)}">${esc(c.nombre)} <span class="m">· ${c.metros} m</span></button>`).join('')}</div></div>` : '';
 }
 
 function pintarPedido() {
   $('#nomTienda').textContent = puesto.nombre;
-  $('#lineas').innerHTML = lineas().map((l) => `<div class="linea"><span>${esc(fmtCant(l.c, l.p.unidad))}${l.p.unidad === 'pieza' ? ' ×' : ''} ${esc(l.p.nombre)}</span><b>${dinero(l.imp)}</b></div>`).join('')
-    + `<div class="linea m"><span>Subtotal</span><span>${dinero(subtotal())}</span></div>`
-    + (envioActual() ? `<div class="linea m"><span>Envío${puesto.envio_fijo || envioKm != null || ubic ? '' : ' (comparte tu ubicación para el precio exacto)'}</span><span>${dinero(envioActual())}</span></div>` : '')
+  pintarOtros();
+  $('#lineas').innerHTML = lineas().map((l) => `<div class="linea"><span>${esc(fmtCant(l.c, l.p.unidad))}${l.p.unidad === 'pieza' ? ' ×' : ''} ${esc(l.p.nombre)}${l.sel.length ? `<span class="opc-linea">${esc(elegidasTxt(l.p, l.sel))}</span>` : ''}${l.i != null ? `<button type="button" class="ghost sm" data-quitar-combo="${l.i}" style="min-height:30px;padding:0 8px;margin-top:2px">Quitar</button>` : ''}</span><b>${dinero(l.imp)}</b></div>`).join('')
+    + `<div class="linea m"><span>Subtotal${grupoActivo() ? ` (${partesConAlgo().length} puestos)` : ''}</span><span>${dinero(subtotalTodo())}</span></div>`
+    + (envioActual() ? `<div class="linea m"><span>Envío${grupoActivo() ? ' (un solo viaje)' : puesto.envio_fijo || envioKm != null || ubic ? '' : ' (comparte tu ubicación para el precio exacto)'}</span><span>${dinero(envioActual())}</span></div>` : '')
     + `<div class="linea total"><span>Total</span><span>${dinero(totalActual())}</span></div>`
     + (pago === 'transferencia' ? `<p class="m" style="margin-top:6px">Transfieres ${dinero(subtotal())} al puesto${aDomicilio() ? ` y pagas ${dinero(envioActual())} de envío en efectivo al recibir` : ''}.</p>` : '');
   const opt = (grupo, k, l, sub, sel) => `<button type="button" data-${grupo}="${k}" aria-pressed="${sel}">${l}<small>${sub}</small></button>`;
-  $('#modos').innerHTML = puesto.lleva_domicilio
+  if (grupoActivo()) { modo = 'domicilio'; pago = 'efectivo'; }
+  $('#modos').innerHTML = grupoActivo() ? opt('modo', 'domicilio', 'A domicilio', 'Un solo envío', true) : puesto.lleva_domicilio
     ? (lejos
       ? `<button type="button" disabled aria-disabled="true">A domicilio<small>Solo hasta ${lejos.radio} km</small></button>`
       : opt('modo', 'domicilio', puesto.entrega_propia ? 'Entrega del puesto' : 'A domicilio', '+' + dinero(envio), modo === 'domicilio'))
@@ -77,13 +154,48 @@ function pintarPedido() {
     : opt('modo', 'recoger', 'Paso a recoger', 'Este puesto no lleva', true);
   $('#modos').style.gridTemplateColumns = puesto.lleva_domicilio ? '' : '1fr';
   if (!puesto.acepta_transferencia) pago = 'efectivo';
-  $('#pagos').innerHTML = opt('pago', 'efectivo', 'Efectivo', 'Al recibir', pago === 'efectivo')
+  $('#modos').style.gridTemplateColumns = grupoActivo() || !puesto.lleva_domicilio ? '1fr' : '';
+  $('#pagos').innerHTML = grupoActivo() ? opt('pago', 'efectivo', 'Efectivo', 'Al recibir todo junto', true) : opt('pago', 'efectivo', 'Efectivo', 'Al recibir', pago === 'efectivo')
     + (puesto.acepta_transferencia ? opt('pago', 'transferencia', 'Transferencia', 'Al puesto', pago === 'transferencia')
       : `<button type="button" disabled aria-disabled="true">Transferencia<small>Este puesto aún no la recibe</small></button>`);
   $('#dirBox').classList.toggle('oculto', modo !== 'domicilio');
   $('#lejosTxt')?.remove();
   if (lejos) $('#modos').insertAdjacentHTML('afterend', `<p class="m" id="lejosTxt" style="margin-top:8px;background:var(--warn-soft);padding:8px 10px;border-radius:10px">Estás a unos ${lejos.km.toLocaleString('es-MX')} km y este puesto entrega hasta ${lejos.radio} km. Puedes pasar a recogerlo.</p>`);
   $('#total').textContent = dinero(totalActual());
+}
+
+const pausado = () => !!puesto.sin_saldo || !!(puesto.pausado_hasta && new Date(puesto.pausado_hasta) > new Date());
+const horaCorta = (t) => new Date(t).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' });
+
+/** Hoja para elegir opciones de un producto (salsa, extras…) y cuántos. */
+function elegirOpciones(p) {
+  let n = 1;
+  const h = hoja(`<h2>${esc(p.nombre)}</h2><p class="m">${dinero(precioDe(p))} ${p.unidad !== 'pieza' ? 'por ' + esc(p.unidad) : 'c/u'}${p.existencias != null ? ` · quedan ${Number(p.existencias)}` : ''}</p>
+    ${p.opciones.map((g, gi) => `<fieldset class="grupo-op" style="border:0;padding:0;margin:16px 0 0"><legend><h3>${esc(g.nombre)}<small>${g.obligatorio ? 'Obligatorio' : 'Opcional'}${g.tipo === 'varias' ? ' · puedes elegir varias' : ' · elige una'}</small></h3></legend>
+      ${g.opciones.map((o, oi) => `<label class="op-fila"><input type="${g.tipo === 'una' ? 'radio' : 'checkbox'}" name="g${gi}" value="${oi}"><span>${esc(o.nombre)}</span>${Number(o.precio) ? `<b>+${dinero(o.precio)}</b>` : ''}</label>`).join('')}</fieldset>`).join('')}
+    <p class="err" id="opErr" style="margin-top:10px"></p>
+    <div class="fila" style="margin-top:14px;align-items:center">
+      <div class="stepper"><button type="button" data-n="-1" aria-label="Uno menos">${ic('minus', 18)}</button><output id="opN">1</output><button type="button" data-n="1" aria-label="Uno más">${ic('plus', 18)}</button></div>
+      <button type="button" class="pri" id="opAgregar" style="flex:1">Agregar</button>
+    </div>`);
+  const sel = () => p.opciones.flatMap((g, gi) => [...h.el.querySelectorAll(`[name="g${gi}"]:checked`)].map((i) => ({ grupo: g.nombre, opcion: g.opciones[Number(i.value)].nombre })));
+  const total = () => { $('#opAgregar').textContent = `Agregar ${dinero((precioDe(p) + extraDe(p, sel())) * n)}`; };
+  total();
+  h.el.addEventListener('change', () => { $('#opErr').textContent = ''; total(); });
+  h.el.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-n]');
+    if (b) { n = Math.max(1, Math.min(50, quedan(p) - enCarrito(p), n + Number(b.dataset.n))); $('#opN').textContent = n; total(); return; }
+    if (!e.target.closest('#opAgregar')) return;
+    const s = sel();
+    const falta = p.opciones.find((g) => g.obligatorio && !s.some((x) => x.grupo === g.nombre));
+    if (falta) { $('#opErr').textContent = `Elige ${falta.nombre.toLowerCase()}`; return; }
+    // Si ya hay uno igual, solo se suma la cantidad
+    const igual = combos.find((k) => k.id === p.id && JSON.stringify(k.sel) === JSON.stringify(s));
+    if (igual) igual.c += n; else combos.push({ id: p.id, c: n, sel: s });
+    guardar(KEY + ':op', combos); pintarTienda(); h.cerrar();
+    if (navigator.vibrate) navigator.vibrate(10);
+    toast(`${n} ${p.nombre} agregado${n > 1 ? 's' : ''}`);
+  });
 }
 
 function ver(v) {
@@ -96,17 +208,40 @@ document.addEventListener('click', (e) => {
   if (mas || menos) {
     const id = Number((mas || menos).dataset.mas || (mas || menos).dataset.menos);
     const p = productos.find((x) => x.id === id);
-    const n = Math.max(0, Math.round(((carrito[id] || 0) + (mas ? paso(p) : -paso(p))) * 10) / 10);
+    const n = Math.min(quedan(p), Math.max(0, Math.round(((carrito[id] || 0) + (mas ? paso(p) : -paso(p))) * 10) / 10));
     if (n) carrito[id] = n; else delete carrito[id];
     guardar(KEY, carrito); pintarTienda();
     if (navigator.vibrate) navigator.vibrate(10);
     return;
   }
+  const el = e.target.closest('[data-elegir]'); if (el) { elegirOpciones(productos.find((x) => x.id === Number(el.dataset.elegir))); return; }
+  const qc = e.target.closest('[data-quitar-combo]');
+  if (qc) {
+    combos.splice(Number(qc.dataset.quitarCombo), 1); guardar(KEY + ':op', combos);
+    if (!lineas().length) { pintarTienda(); ver('vTienda'); } else { pintarTienda(); pintarPedido(); }
+    return;
+  }
+  const j = e.target.closest('[data-juntar]');
+  if (j) {
+    // Juntar otro puesto cercano al mismo envío: se va a su menú y el carrito de aquí se queda guardado
+    grupo = { slugs: [...(enGrupo() ? grupo.slugs : [slug]), j.dataset.juntar] };
+    guardar('grupo', grupo); location.href = `/${encodeURIComponent(j.dataset.juntar)}`; return;
+  }
+  const qp = e.target.closest('[data-quitar-puesto]');
+  if (qp) {
+    guardar(`carrito:${qp.dataset.quitarPuesto}`, {}); guardar(`carrito:${qp.dataset.quitarPuesto}:op`, []);
+    quitarDelGrupo(qp.dataset.quitarPuesto); envioGrupo = null; cotizarGrupo().then(() => { pintarTienda(); pintarPedido(); }); return;
+  }
   const m = e.target.closest('[data-modo]'); if (m) { modo = m.dataset.modo; pintarPedido(); return; }
   const g = e.target.closest('[data-pago]'); if (g) { pago = g.dataset.pago; pintarPedido(); }
 });
 
-$('#verPedido').addEventListener('click', () => { pintarPedido(); ver('vPedido'); });
+$('#verPedido').addEventListener('click', async () => {
+  pintarPedido(); ver('vPedido');
+  // Puestos cercanos para juntar en el mismo envío
+  try { const d = await api(`/api/puestos/${encodeURIComponent(grupo?.slugs[0] || slug)}/cercanos`); cercanos = d.puestos; reglasG = d; } catch { cercanos = []; }
+  await cotizarGrupo(); pintarPedido();
+});
 $('#regresar').addEventListener('click', () => { pintarTienda(); ver('vTienda'); });
 
 $('#ubicarme').addEventListener('click', () => {
@@ -126,6 +261,7 @@ $('#ubicarme').addEventListener('click', () => {
 // El envío depende de la distancia: se cotiza en el servidor (el mismo cálculo que se cobra)
 async function cotizarEnvio() {
   if (!ubic) return;
+  if (grupoActivo()) { await cotizarGrupo(); $('#ubicTxt').textContent = `Listo. Envío ${dinero(envioActual())} por todo.`; pintarPedido(); return; }
   try {
     const c = await api(`/api/puestos/${encodeURIComponent(slug)}/envio?lat=${ubic.lat}&lng=${ubic.lng}`);
     envio = c.envio; envioKm = c.km;
@@ -159,23 +295,24 @@ $('#form').addEventListener('submit', async (e) => {
   const primero = errores.find(([, msg]) => msg);
   if (primero) { primero[0].scrollIntoView({ behavior: 'smooth', block: 'center' }); primero[0].focus({ preventScroll: true }); return; }
   cliente.telefono = cliente.telefono.replace(/\D/g, '');
+  if (grupoActivo()) { enviarGrupo(cliente); return; }
   const resumen = lineas();
   $('#enviar').disabled = true;
   $('#enviar').firstElementChild.textContent = 'Enviando pedido…';
   try {
     const r = await api('/api/pedidos', { method: 'POST', body: {
       puesto: slug, modo: m, metodo_pago: pago, notas: $('#notas').value.trim() || undefined,
-      items: lineas().map((l) => ({ producto_id: l.p.id, cantidad: l.c })), cliente,
+      items: lineas().map((l) => ({ producto_id: l.p.id, cantidad: l.c, opciones: l.sel })), cliente,
     } });
     guardar('cliente', { nombre: cliente.nombre, telefono: cliente.telefono, direccion: cliente.direccion, referencia: cliente.referencia });
     if (r.acceso) guardar('acceso', r.acceso);       // link personal: la próxima vez entra sin escribir sus datos
     const mios = leer('misPedidos', []).filter((x) => x.token !== r.token).slice(0, 19);
     guardar('misPedidos', [{ id: r.id, token: r.token, puesto: puesto.nombre, color: puesto.color, total: r.total, fecha: Date.now() }, ...mios]);
-    carrito = {}; guardar(KEY, carrito);
+    carrito = {}; guardar(KEY, carrito); combos = []; guardar(KEY + ':op', combos);
     $('#folio').textContent = r.id;
     $('#paso3t').textContent = m === 'domicilio' ? 'Recíbelo en tu puerta' : 'Pasa a recogerlo';
     $('#paso3m').textContent = m === 'domicilio' ? 'Verás al repartidor en el mapa.' : `Te avisamos cuando ${puesto.nombre} lo tenga listo.`;
-    $('#resumenListo').innerHTML = `<h2 style="margin-bottom:8px">${esc(puesto.nombre)}</h2>${resumen.map((l) => `<div class="linea"><span>${esc(fmtCant(l.c, l.p.unidad))}${l.p.unidad === 'pieza' ? ' ×' : ''} ${esc(l.p.nombre)}</span><span>${dinero(l.imp)}</span></div>`).join('')}
+    $('#resumenListo').innerHTML = `<h2 style="margin-bottom:8px">${esc(puesto.nombre)}</h2>${resumen.map((l) => `<div class="linea"><span>${esc(fmtCant(l.c, l.p.unidad))}${l.p.unidad === 'pieza' ? ' ×' : ''} ${esc(l.p.nombre)}${l.sel.length ? `<span class="opc-linea">${esc(elegidasTxt(l.p, l.sel))}</span>` : ''}</span><span>${dinero(l.imp)}</span></div>`).join('')}
       ${r.envio ? `<div class="linea m"><span>Envío</span><span>${dinero(r.envio)}</span></div>` : ''}
       <div class="linea total"><span>Total</span><span>${dinero(r.total)}</span></div><p class="m">${m === 'domicilio' ? 'A domicilio' : 'Recoges en el puesto'} · ${pago === 'transferencia' ? 'transferencia' : 'efectivo'}</p>
       ${r.codigo ? cajaCodigo(r.codigo) : ''}`;
@@ -204,6 +341,31 @@ function cajaTransferencia(r) {
     <button type="button" class="out blk" data-copiar="${esc(t.cuenta.replace(/\s/g, ''))}" style="margin-top:10px">${ic('copy', 18)}Copiar cuenta</button>
     <p class="m" style="margin-top:10px">${r.envio ? `El envío (${dinero(r.envio)}) lo pagas en efectivo al repartidor. ` : ''}El puesto prepara tu pedido en cuanto confirme tu pago.</p>`;
 }
+/** Pedido de varios puestos con un solo envío: se manda junto y se va directo al seguimiento. */
+async function enviarGrupo(cliente) {
+  if (lejos) { $('#err').textContent = `Estás a unos ${lejos.km} km y estos puestos entregan hasta ${lejos.radio} km.`; return; }
+  $('#enviar').disabled = true; $('#enviar').firstElementChild.textContent = 'Enviando pedido…';
+  try {
+    const sls = partesConAlgo();
+    const r = await api('/api/pedidos/grupo', { method: 'POST', body: {
+      partes: sls.map((sl) => ({ puesto: sl, notas: sl === slug ? $('#notas').value.trim() || undefined : undefined,
+        items: lineasDe(sl).map((l) => ({ producto_id: l.p.id, cantidad: l.c, opciones: l.sel })) })),
+      cliente,
+    } });
+    guardar('cliente', { nombre: cliente.nombre, telefono: cliente.telefono, direccion: cliente.direccion, referencia: cliente.referencia });
+    if (r.acceso) guardar('acceso', r.acceso);
+    const mios = leer('misPedidos', []).filter((x) => x.token !== r.token).slice(0, 19);
+    guardar('misPedidos', [{ id: r.id, token: r.token, puesto: r.partes.map((x) => x.puesto).join(' + '), color: puesto.color, total: r.total, fecha: Date.now() }, ...mios]);
+    for (const sl of grupo.slugs) { guardar(`carrito:${sl}`, {}); guardar(`carrito:${sl}:op`, []); }
+    grupo = null; guardar('grupo', null);
+    location.href = `/p/${encodeURIComponent(r.token)}`;
+  } catch (err) {
+    $('#err').textContent = err.message;
+    $('#enviar').disabled = false; $('#enviar').firstElementChild.textContent = 'Hacer pedido';
+    if (err.status === 409) await cargar();
+  }
+}
+
 /** Código que el cliente le dice al repartidor al recibir. Sin él no se puede marcar entregado. */
 function cajaCodigo(codigo) {
   return `<div class="codigo-entrega"><span>Tu código de entrega</span><b>${esc(codigo)}</b>
@@ -219,7 +381,14 @@ async function cargar() {
     const d = await api(`/api/puestos/${encodeURIComponent(slug)}`);
     puesto = d.puesto; productos = d.productos; envio = d.envio;
     if (!puesto.lleva_domicilio) modo = 'recoger';
-    for (const id of Object.keys(carrito)) if (!productos.some((p) => p.id === Number(id) && p.disponible)) delete carrito[id];
+    await cargarOtros();
+    for (const id of Object.keys(carrito)) if (!productos.some((p) => p.id === Number(id) && p.disponible && !tieneOp(p))) delete carrito[id];
+    // Si el puesto cambió las opciones, se quita lo que ya no existe
+    combos = combos.filter((k) => {
+      const p = productos.find((x) => x.id === k.id && x.disponible && tieneOp(x));
+      return p && k.sel.every((x) => p.opciones.some((g) => g.nombre === x.grupo && g.opciones.some((o) => o.nombre === x.opcion)));
+    });
+    guardar(KEY + ':op', combos);
     pintarTienda();
   } catch (e) {
     $('#info').innerHTML = `<h1>No encontramos este puesto</h1><p class="m" style="margin-top:6px">Puede que el link haya cambiado.</p><a class="btn pri blk" href="/" style="margin-top:14px">Ver lo que hay hoy</a>`;

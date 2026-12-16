@@ -59,9 +59,10 @@ export async function cuentaQuePaga(repartidorId, puestoDelPedido, c = { query }
   return suPuesto && suPuesto === puestoDelPedido ? { puesto_id: suPuesto } : { repartidor_id: repartidorId };
 }
 
-/** Lanza un error si con este mandadito el saldo de quien paga bajaría del mínimo. */
+/** Lanza un error si con este mandadito el saldo del repartidor bajaría del mínimo. */
 export async function revisarSaldoParaTomar(repartidorId, pedido, c = { query }) {
   const cuenta = await cuentaQuePaga(repartidorId, pedido.puesto_id, c);
+  if (cuenta.puesto_id) return;   // mandadito del propio puesto: él no paga cuota (el puesto paga la suya al recibir el pedido)
   if (await alcanza(cuenta, Number(pedido.servicio || 0), c)) return;
   const { saldo } = await saldoDe(cuenta, c);
   throw new HttpError(402, cuenta.puesto_id
@@ -69,16 +70,41 @@ export async function revisarSaldoParaTomar(repartidorId, pedido, c = { query })
     : `Tu saldo Mandi es de $${saldo.toFixed(0)}. Recarga para seguir tomando mandaditos.`);
 }
 
-/** Descuenta la cuota del pedido al entregarlo (una sola vez por pedido). Va dentro de la transacción del cambio de estado. */
+/**
+ * Al entregar un pedido se descuentan las cuotas de Mandi (una vez por cuenta y pedido):
+ *  - la del repartidor (pedidos.servicio), si es repartidor de Mandi; el mandadito propio del puesto no paga;
+ *  - la del puesto (pedidos.cuota_puesto), siempre, también en pedidos para recoger.
+ * Va dentro de la transacción del cambio de estado.
+ */
 export async function cobrarCuota(c, pedido) {
-  const cuota = Number(pedido.servicio || 0);
-  if (!pedido.repartidor_id || cuota <= 0) return;
-  const cuenta = await cuentaQuePaga(pedido.repartidor_id, pedido.puesto_id, c);
-  const [k, id] = col(cuenta);
-  await c.query(
-    `INSERT INTO movimientos_saldo (${k}, tipo, monto, pedido_id, nota)
-     VALUES ($1,'cuota',$2,$3,$4) ON CONFLICT DO NOTHING`,
-    [id, -cuota, pedido.id, `Cuota del pedido #${pedido.id}`]);
+  const rep = Number(pedido.servicio || 0);
+  if (pedido.repartidor_id && rep > 0) {
+    const cuenta = await cuentaQuePaga(pedido.repartidor_id, pedido.puesto_id, c);
+    if (cuenta.repartidor_id) {
+      await c.query(
+        `INSERT INTO movimientos_saldo (repartidor_id, tipo, monto, pedido_id, nota)
+         VALUES ($1,'cuota',$2,$3,$4) ON CONFLICT DO NOTHING`,
+        [cuenta.repartidor_id, -rep, pedido.id, `Cuota del pedido #${pedido.id}`]);
+    }
+  }
+  const pu = Number(pedido.cuota_puesto || 0);
+  if (pu > 0 && pedido.puesto_id) {
+    await c.query(
+      `INSERT INTO movimientos_saldo (puesto_id, tipo, monto, pedido_id, nota)
+       VALUES ($1,'cuota',$2,$3,$4) ON CONFLICT DO NOTHING`,
+      [pedido.puesto_id, -pu, pedido.id, `Cuota del pedido #${pedido.id}`]);
+  }
+}
+
+/** Puestos cuyo saldo ya no alcanza para la cuota de un pedido más (no pueden recibir pedidos hasta recargar). */
+export async function puestosSinSaldo(ids, cuota) {
+  if (!ids.length) return new Set();
+  const { minimo } = reglasSaldo();
+  const { rows } = await query(
+    `SELECT p.id FROM unnest($1::int[]) AS p(id)
+      WHERE COALESCE((SELECT SUM(monto) FROM movimientos_saldo m WHERE m.puesto_id = p.id AND m.estado = 'aplicado'), 0) - $2 < $3`,
+    [ids, cuota, minimo]);
+  return new Set(rows.map((r) => r.id));
 }
 
 export async function movimientos(cuenta, limite = 20) {

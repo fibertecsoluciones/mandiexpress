@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, conectar, iniciales, ic, CATEGORIAS, navCliente, esqueleto, invitarInstalar } from './comun.js';
+import { $, esc, api, dinero, conectar, iniciales, ic, CATEGORIAS, navCliente, esqueleto, invitarInstalar, estrellas } from './comun.js';
 
 let cat = '', puestos = [], q = '';
 const ENVIO_TXT = (p) => (p.lleva_domicilio ? 'Envío a domicilio' : 'Solo para recoger');
@@ -28,13 +28,14 @@ function pintar() {
     const desde = p.productos.length ? Math.min(...p.productos.map((x) => x.precio)) : null;
     return `<a class="tienda ${p.abierto_hoy ? '' : 'cerrada'}" href="/${esc(p.slug)}">
       <div class="portada" style="background-color:${esc(p.color)}${p.foto_id ? `;background-image:url(/img/p/${p.foto_id});background-size:cover;background-position:center` : ''}">
-        <span class="badge chip ${p.abierto_hoy ? 'ok' : 'no'}">${p.abierto_hoy ? 'Abierto' : 'Cerrado hoy'}</span>
+        <span class="badge chip ${(p.pausado_hasta || p.sin_saldo) && p.abierto_hoy ? 'warn' : p.abierto_hoy ? 'ok' : 'no'}">${p.sin_saldo && p.abierto_hoy ? 'No disponible' : p.pausado_hasta && p.abierto_hoy ? 'En pausa' : p.abierto_hoy ? 'Abierto' : 'Cerrado hoy'}</span>
         <span class="ini" style="color:${esc(p.color)}">${esc(iniciales(p.nombre))}</span>
       </div>
       <div class="cuerpo">
         <h3>${esc(p.nombre)}</h3>
         <p class="m" style="margin-top:2px">${esc(p.productos.slice(0, 3).map((x) => x.nombre).join(' · ') || 'Sin productos por ahora')}</p>
         <div class="meta">
+          ${estrellas(p.calif) ? `<span class="estrella-txt">${estrellas(p.calif)}</span>` : ''}
           ${p.horario ? `<span>${ic('clock', 16)}${esc(p.horario)}</span>` : ''}
           <span>${ic(p.lleva_domicilio ? 'bike' : 'store', 16)}${ENVIO_TXT(p)}</span>
           ${desde != null ? `<span>${ic('money', 16)}Desde ${dinero(desde)}</span>` : ''}
@@ -76,12 +77,42 @@ async function pedidoEnCurso() {
   $('#enCurso').innerHTML = '';
 }
 
+/* ¿Dónde anda el elotero? Vendedores en ruta ahora mismo */
+async function cargarAmbulantes() {
+  try {
+    const { ambulantes } = await api('/api/ambulantes');
+    $('#ambCaja').innerHTML = `<a class="amb-banner" href="/cerca">${ambulantes.length ? '<span class="vivo" aria-hidden="true"></span>' : '🗺️'}
+      <span><b>¿Dónde anda el elotero?</b><span class="m" style="display:block">${ambulantes.length
+        ? `${ambulantes.length} vendedor${ambulantes.length > 1 ? 'es' : ''} en ruta ahora: ${esc(ambulantes.slice(0, 3).map((a) => a.nombre).join(', '))}. Llámalos a tu calle.`
+        : 'Mira en el mapa quién anda vendiendo cerca y llámalo a tu calle.'}</span></span></a>`;
+  } catch { /* sin banner */ }
+}
+/* Rescate de cierre: lo que sobró hoy, más barato */
+async function cargarRescate() {
+  try {
+    const { productos } = await api('/api/rescate');
+    $('#rescateCaja').innerHTML = productos.length ? `<div class="sec"><h2>🌙 Rescate de cierre</h2><span class="m">Lo que sobró hoy, más barato</span></div>
+      <div class="rescate-lista">${productos.map((x) => `<a class="rescate-card" href="/${esc(x.slug)}">
+        <div class="foto" style="${x.foto_id ? `background-image:url(/img/p/${x.foto_id})` : `background-color:${esc(x.color)}`}">${x.foto_id ? '' : '🌙'}</div>
+        <div class="t"><b>${esc(x.nombre)}</b><span class="m">${esc(x.puesto)}</span><br>
+        <s class="m">${dinero(x.precio)}</s> <b style="display:inline;color:var(--brand)">${dinero(x.oferta_precio)}</b>
+        ${x.existencias != null ? `<br><span class="m quedan">Quedan ${Number(x.existencias)}</span>` : ''}</div></a>`).join('')}</div>` : '';
+  } catch { /* sin sección */ }
+}
+
 $('#tiendas').innerHTML = esqueleto(3, 'tienda');
+cargarAmbulantes(); cargarRescate();
+setInterval(() => { cargarAmbulantes(); cargarRescate(); }, 60000);
 pintarCats();
 cargar();
 pedidoEnCurso();
 setInterval(pedidoEnCurso, 30000);
-conectar({ tipo: 'hoy' }, { 'puesto:cambio': cargar });
+let espera = null;
+const pronto = (fn) => { clearTimeout(espera); espera = setTimeout(fn, 1500); };
+conectar({ tipo: 'hoy' }, {
+  'puesto:cambio': () => { cargar(); cargarRescate(); },
+  'ambulante:fin': () => pronto(cargarAmbulantes),
+});
 
 // Quien ya pidió alguna vez ve la invitación a agregar Mandi a su pantalla de inicio
 try { if ((JSON.parse(localStorage.getItem('misPedidos')) || []).length) setTimeout(() => invitarInstalar($('#instalar')), 1500); } catch { /* */ }

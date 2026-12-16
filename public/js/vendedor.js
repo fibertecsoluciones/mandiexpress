@@ -1,7 +1,8 @@
-import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, ESTADOS, ic, confirmar, haceCuanto } from './comun.js';
+import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, ESTADOS, ic, confirmar, haceCuanto, timbre, activarSonido, sonidoActivo, hoja, estrellas, textoOpciones } from './comun.js';
 import { elegirUbicacion } from './mapa.js';
 
-let puesto, productos = [], pedidos = [], propios = [], editando = null, domicilio = true;
+let puesto, productos = [], pedidos = [], propios = [], editando = null, domicilio = true, calif = null;
+let llamados = [], enRuta = false, cuotaLlamado = 2;
 
 const usuario = await requiereRol('vendedor');
 $('#salir').innerHTML = ic('logout', 20);
@@ -30,10 +31,14 @@ function pintarPuesto() {
   $('#nombre').textContent = puesto.nombre;
   $('#link').textContent = `${location.host}/${puesto.slug}`;
   $('#abierto').setAttribute('aria-pressed', puesto.abierto_hoy);
-  $('#estadoTxt').textContent = puesto.abierto_hoy ? 'Recibiendo pedidos' : 'Cerrado por hoy';
+  const pausado = puesto.abierto_hoy && puesto.pausado_hasta && new Date(puesto.pausado_hasta) > new Date();
+  $('#estadoTxt').textContent = !puesto.abierto_hoy ? 'Cerrado por hoy' : pausado ? 'En pausa' : 'Recibiendo pedidos';
+  pintarPausa();
   $('#horario').value = puesto.horario || '';
   domicilio = puesto.lleva_domicilio;
   $('#domicilio').setAttribute('aria-pressed', domicilio);
+  $('#ambulante').setAttribute('aria-pressed', !!puesto.ambulante);
+  pintarRuta();
   $('#copiarLink').innerHTML = `${ic('copy', 20)}${esc(location.host)}/${esc(puesto.slug)}`;
   pintarPropio();
   pintarUbicacion();
@@ -104,7 +109,9 @@ function pintarPropio() {
       <a class="btn out sm" href="https://wa.me/?text=${encodeURIComponent(`Regístrate como mandadito de ${puesto.nombre} en Mandi Express: ${link}`)}" target="_blank" rel="noopener">${ic('chat', 16)}Mandar por WhatsApp</a></div></div>`;
   if (!propios.length) {
     $('#propio').innerHTML = `<h2>Tu propio mandadito</h2><p class="m">¿Ya tienes quien te haga las entregas? Que se registre con tu código: tus pedidos le llegarán primero a él y tu cliente lo verá en el mapa.</p>${invitar}`;
-    $('#saldoPuesto').classList.add('oculto');
+    // Todos los puestos tienen saldo: de ahí sale la cuota de cada pedido entregado
+    $('#saldoPuesto').classList.remove('oculto');
+    cargarSaldoPuesto().catch(() => {});
     return;
   }
   const min = puesto.soltar_min;
@@ -125,7 +132,7 @@ function pintarPropio() {
   cargarSaldoPuesto().catch(() => {});
 }
 
-/* ---------- saldo del puesto: paga la cuota Mandi de las entregas de su mandadito ---------- */
+/* ---------- saldo del puesto: de aquí sale la cuota Mandi de cada pedido entregado ---------- */
 let saldoP = null, montoRecarga = 100;
 const TIPO_MOV = { bono: 'Bono de bienvenida', recarga: 'Recarga', cuota: 'Cuota Mandi', ajuste: 'Ajuste' };
 async function cargarSaldoPuesto() { saldoP = await api('/api/mi-puesto/saldo'); pintarSaldoPuesto(); }
@@ -134,8 +141,8 @@ function pintarSaldoPuesto() {
   const bajo = d.saldo - d.cuota < d.minimo;
   $('#saldoPuesto').innerHTML = `<h2>Saldo Mandi del puesto</h2>
     <b style="display:block;font-size:1.6rem;color:${bajo ? '#b42318' : 'inherit'}">${dinero(d.saldo)}</b>
-    <p class="m">${bajo ? 'Sin saldo, tus pedidos se van con los repartidores de Mandi. Recarga para que los lleve tu mandadito.'
-      : `Cada entrega de tu mandadito descuenta ${dinero(d.cuota)} de cuota Mandi.`}${d.pendiente ? ` Recarga de ${dinero(d.pendiente)} por confirmar.` : ''}</p>
+    <p class="m">${bajo ? 'Sin saldo tus clientes no pueden pedirte. Recarga y vuelves a aparecer al momento en que Mandi confirme tu recarga.'
+      : `Te alcanza para ${Math.max(0, Math.floor((d.saldo - d.minimo) / d.cuota))} pedidos. Cada pedido entregado descuenta ${dinero(d.cuota)}. Sin porcentajes ni mensualidad.`}${d.pendiente ? ` Recarga de ${dinero(d.pendiente)} por confirmar.` : ''}</p>
     <details style="margin-top:10px" ${bajo ? 'open' : ''}><summary style="cursor:pointer;font-weight:700">Recargar</summary>
       <p class="m" style="white-space:pre-line;margin-top:8px">${esc(d.datosRecarga || 'Pide los datos de la cuenta al administrador.')}</p>
       <p style="margin-top:6px">Concepto: <b>${esc(d.concepto)}</b></p>
@@ -189,16 +196,188 @@ $('#copiarLink').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(miLink()); toast('Link copiado'); } catch { toast(miLink()); }
 });
 
+/* ---------- pausa: "se me juntaron los pedidos" (se reactiva solo) ---------- */
+const hora = (t) => new Date(t).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' });
+function pintarPausa() {
+  const c = estrellas(calif);
+  const pausado = puesto.pausado_hasta && new Date(puesto.pausado_hasta) > new Date();
+  $('#pausaCaja').innerHTML = !puesto.abierto_hoy ? (c ? `<span class="chip estrella">${c}</span>` : '')
+    : pausado
+      ? `<div class="pausa-on"><span><b>En pausa hasta las ${hora(puesto.pausado_hasta)}</b><br><span class="m">Nadie puede pedirte mientras tanto.</span></span><button class="ok sm" data-pausa="0">Reanudar</button></div>`
+      : `${c ? `<span class="chip estrella">${c}</span>` : ''}<span class="m" style="color:rgba(255,255,255,.75)">¿Muchos pedidos? Pausa:</span>
+         <button class="out sm" data-pausa="15">15 min</button><button class="out sm" data-pausa="30">30 min</button><button class="out sm" data-pausa="60">1 h</button>`;
+}
+$('#pausaCaja').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-pausa]'); if (!b) return;
+  b.disabled = true;
+  try {
+    const { pausado_hasta } = await api('/api/mi-puesto/pausa', { method: 'POST', body: { minutos: Number(b.dataset.pausa) } });
+    puesto.pausado_hasta = pausado_hasta; pintarPuesto();
+    toast(pausado_hasta ? `En pausa hasta las ${hora(pausado_hasta)}` : 'Ya recibes pedidos otra vez');
+  } catch (err) { toast(err.message); b.disabled = false; }
+});
+// Cuando se acaba la pausa, se ve solo
+setInterval(() => { if (puesto?.pausado_hasta && new Date(puesto.pausado_hasta) <= new Date()) { puesto.pausado_hasta = null; pintarPuesto(); } }, 20000);
+
+/* ---------- timbre: suena y repite mientras haya pedidos sin aceptar ---------- */
+let sonando = null;
+function revisarTimbre() {
+  const nuevos = pedidos.filter((p) => p.estado === 'enviado').length + llamados.filter((l) => l.estado === 'pendiente').length;
+  document.title = nuevos ? `(${nuevos}) ¡Pedido nuevo! · Mandi` : 'Mi puesto · Mandi Express';
+  if (nuevos && !sonando) {
+    const sonar = () => { timbre(); if (navigator.vibrate) navigator.vibrate([300, 150, 300]); };
+    sonar(); sonando = setInterval(sonar, 5000);
+  } else if (!nuevos && sonando) { clearInterval(sonando); sonando = null; }
+  $('#activarSonido').classList.toggle('oculto', sonidoActivo());
+}
+// El navegador solo deja sonar después de un toque: el primero que haga lo activa
+document.addEventListener('pointerdown', () => activarSonido().then(() => $('#activarSonido').classList.toggle('oculto', sonidoActivo())), { once: true });
+$('#activarSonido').addEventListener('click', async () => { if (await activarSonido()) { timbre(); toast('Listo, te van a sonar los pedidos'); } revisarTimbre(); });
+
+/* ---------- rescate de cierre: lo que sobró, más barato, por un rato ---------- */
+function editarRescate(p) {
+  const activo = p.oferta_hasta && new Date(p.oferta_hasta) > new Date();
+  const h = hoja(`<h2>🌙 Rescate de cierre</h2><p class="m">${esc(p.nombre)} · precio normal ${dinero(p.precio)}. Vende lo que te sobró en lugar de tirarlo: sale en el inicio de Mandi.</p>
+    <div class="fila" style="margin-top:12px">
+      <div><label for="resPrecio">Precio de rescate</label><input id="resPrecio" type="number" inputmode="decimal" min="0" step="0.5" value="${activo ? p.oferta_precio : Math.max(1, Math.round(Number(p.precio) / 2))}"></div>
+      <div><label for="resCant">¿Cuántos te quedan?</label><input id="resCant" type="number" inputmode="numeric" min="1" step="1" value="${p.existencias ?? ''}"></div>
+    </div>
+    <label for="resMin">¿Hasta cuándo?</label>
+    <select id="resMin"><option value="60">1 hora</option><option value="120" selected>2 horas</option><option value="180">3 horas</option></select>
+    <p class="err" id="resErr"></p>
+    <div class="fila" style="margin-top:12px">${activo ? '<button type="button" class="out" id="resQuitar">Quitar rescate</button>' : '<button type="button" class="out" data-cerrar-hoja>Cancelar</button>'}<button type="button" class="pri" id="resGuardar">Publicar</button></div>`);
+  h.el.addEventListener('click', async (e) => {
+    try {
+      if (e.target.closest('#resQuitar')) {
+        const { producto } = await api(`/api/mi-puesto/productos/${p.id}/rescate`, { method: 'DELETE' });
+        Object.assign(p, producto); editando = null; pintarProductos(); h.cerrar(); toast('Rescate quitado'); return;
+      }
+      if (!e.target.closest('#resGuardar')) return;
+      const { producto } = await api(`/api/mi-puesto/productos/${p.id}/rescate`, { method: 'PUT', body: {
+        precio: Number($('#resPrecio').value), existencias: Number($('#resCant').value), minutos: Number($('#resMin').value) } });
+      Object.assign(p, producto); editando = null; pintarProductos(); h.cerrar();
+      toast(`🌙 ${p.nombre} a ${dinero(producto.oferta_precio)} hasta las ${new Date(producto.oferta_hasta).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' })}`);
+    } catch (err) { h.el.querySelector('#resErr').textContent = err.message; }
+  });
+}
+
+/* ---------- opciones de un producto (salsa, extras…) ---------- */
+const lineaOp = (o) => `${o.nombre}${Number(o.precio) ? ` +${Number(o.precio)}` : ''}`;
+function grupoEd(g = { nombre: '', tipo: 'una', obligatorio: true, opciones: [] }) {
+  return `<div class="grupo-ed">
+    <label>Nombre del grupo</label><input data-g="nombre" maxlength="40" placeholder="Salsa, Extras, Relleno…" value="${esc(g.nombre)}">
+    <div class="fila" style="margin-top:8px">
+      <select data-g="tipo" aria-label="Cuántas puede elegir"><option value="una" ${g.tipo === 'una' ? 'selected' : ''}>Elige una</option><option value="varias" ${g.tipo === 'varias' ? 'selected' : ''}>Puede elegir varias</option></select>
+      <label class="op-fila" style="border:0;padding:0 4px;min-height:44px"><input type="checkbox" data-g="obligatorio" ${g.obligatorio ? 'checked' : ''}><span>Obligatorio</span></label>
+    </div>
+    <label>Opciones (una por renglón; si cuesta más, ponle +precio)</label>
+    <textarea data-g="opciones" placeholder="Verde&#10;Roja&#10;Queso +5">${esc(g.opciones.map(lineaOp).join('\n'))}</textarea>
+    <button type="button" class="ghost sm" data-quitar-grupo style="margin-top:6px">Quitar este grupo</button></div>`;
+}
+function editarOpciones(p) {
+  const h = hoja(`<h2>Opciones de ${esc(p.nombre)}</h2>
+    <p class="m">Lo que el cliente elige al pedir: salsa, relleno, extras con costo…</p>
+    <div id="gruposEd">${(p.opciones || []).map(grupoEd).join('')}</div>
+    <button type="button" class="out blk" id="masGrupo" style="margin-top:12px">${ic('plus', 18)}Agregar grupo</button>
+    <p class="err" id="opErr"></p>
+    <div class="fila" style="margin-top:12px"><button type="button" class="out" data-cerrar-hoja>Cancelar</button><button type="button" class="pri" id="guardarOp">Guardar</button></div>`);
+  if (!p.opciones?.length) h.el.querySelector('#gruposEd').innerHTML = grupoEd();
+  h.el.addEventListener('click', async (e) => {
+    if (e.target.closest('#masGrupo')) { h.el.querySelector('#gruposEd').insertAdjacentHTML('beforeend', grupoEd()); return; }
+    if (e.target.closest('[data-quitar-grupo]')) { e.target.closest('.grupo-ed').remove(); return; }
+    if (!e.target.closest('#guardarOp')) return;
+    const grupos = [...h.el.querySelectorAll('.grupo-ed')].map((g) => ({
+      nombre: g.querySelector('[data-g=nombre]').value.trim(),
+      tipo: g.querySelector('[data-g=tipo]').value,
+      obligatorio: g.querySelector('[data-g=obligatorio]').checked,
+      opciones: g.querySelector('[data-g=opciones]').value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+        const m = /^(.*?)\s*\+\s*\$?\s*(\d+(?:\.\d+)?)\s*$/.exec(l);
+        return m ? { nombre: m[1].trim(), precio: Number(m[2]) } : { nombre: l, precio: 0 };
+      }),
+    })).filter((g) => g.nombre || g.opciones.length);
+    try {
+      const r = await api(`/api/mi-puesto/productos/${p.id}/opciones`, { method: 'PUT', body: { grupos } });
+      p.opciones = r.opciones; editando = null; pintarProductos(); h.cerrar();
+      toast(grupos.length ? 'Opciones guardadas' : 'Sin opciones');
+    } catch (err) { h.el.querySelector('#opErr').textContent = err.message; }
+  });
+}
+
+/* ---------- vendo en ruta: compartir mi ubicación y atender llamados ---------- */
+$('#ambulante').addEventListener('click', async () => {
+  try {
+    ({ puesto } = await api('/api/mi-puesto', { method: 'PATCH', body: { ambulante: !puesto.ambulante } }));
+    if (!puesto.ambulante) pararRuta(false);
+    pintarPuesto(); toast(puesto.ambulante ? 'Listo: en Pedidos tienes "Salir a vender"' : 'Ya no apareces como vendedor en ruta');
+  } catch (e) { toast(e.message); }
+});
+let vigia = null, ultimoEnvio = 0;
+function salirRuta() {
+  if (!navigator.geolocation) { toast('Tu celular no permite compartir ubicación'); return; }
+  enRuta = true; pintarRuta();
+  vigia = navigator.geolocation.watchPosition(async (pos) => {
+    if (Date.now() - ultimoEnvio < 15000) return;          // cada 15 s basta y ahorra datos
+    ultimoEnvio = Date.now();
+    try { await api('/api/mi-puesto/ruta', { method: 'POST', body: { lat: pos.coords.latitude, lng: pos.coords.longitude } }); }
+    catch (err) { toast(err.message); }
+  }, () => { toast('No pudimos leer tu ubicación. Revisa el permiso de ubicación.'); pararRuta(); },
+  { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
+}
+async function pararRuta(avisar = true) {
+  if (vigia != null) navigator.geolocation.clearWatch(vigia);
+  vigia = null; enRuta = false; ultimoEnvio = 0;
+  if (avisar) { try { await api('/api/mi-puesto/ruta', { method: 'DELETE' }); } catch { /* */ } }
+  pintarRuta();
+}
+const estLlamado = { pendiente: ['warn', 'Nuevo'], voy: ['ok', 'Vas para allá'], atendido: ['dark', 'Atendido'], no_puedo: ['no', 'No pudiste'], cancelado: ['no', 'Cancelado'] };
+function pintarRuta() {
+  if (!puesto?.ambulante) { $('#rutaCaja').innerHTML = ''; return; }
+  const vivos = llamados.filter((l) => ['pendiente', 'voy'].includes(l.estado));
+  $('#rutaCaja').innerHTML = `<div class="ruta-caja">
+    <div class="item" style="padding:0;border:0"><span class="txt"><b>${enRuta ? '🟢 Andas vendiendo' : 'Vendo en ruta'}</b><br><span class="m">${enRuta ? 'Tus clientes te ven en el mapa. Deja esta pantalla abierta.' : 'Sal a vender y te verán en el mapa de Mandi.'}</span></span>
+      <button type="button" class="${enRuta ? 'out' : 'ok'}" id="btnRuta">${enRuta ? 'Terminar' : 'Salir a vender'}</button></div>
+    ${vivos.length || llamados.length ? `<h3 style="margin:14px 0 6px;font-size:1rem">Te llaman a su calle${vivos.length ? ` · ${vivos.length}` : ''}</h3>` : ''}
+    ${llamados.slice(0, 8).map((l) => `<div class="orden llamado ${l.estado}" style="margin:8px 0 0"><div class="cuerpo">
+      <div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(l.cliente)}</b><span class="chip ${estLlamado[l.estado][0]}">${estLlamado[l.estado][1]}</span></div>
+      <p class="m">${esc(l.direccion)}${l.referencia ? ` · ${esc(l.referencia)}` : ''}</p>
+      ${l.nota ? `<p style="margin-top:4px">“${esc(l.nota)}”</p>` : ''}
+      ${['pendiente', 'voy'].includes(l.estado) ? `<div class="fila" style="margin-top:8px">
+        ${l.estado === 'pendiente' ? `<button class="ok sm" data-llamado="${l.id}" data-acc="voy">Voy${cuotaLlamado ? ` (${dinero(cuotaLlamado)})` : ''}</button>` : `<button class="ok sm" data-llamado="${l.id}" data-acc="atendido">Ya pasé</button>`}
+        ${l.lat != null ? `<a class="btn out sm" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${l.lat},${l.lng}">${ic('nav', 16)}Ir</a>` : ''}
+        <button class="ghost sm" data-llamado="${l.id}" data-acc="no_puedo">No puedo</button></div>` : ''}
+    </div></div>`).join('')}</div>`;
+}
+$('#rutaCaja').addEventListener('click', async (e) => {
+  if (e.target.closest('#btnRuta')) { if (enRuta) pararRuta(); else salirRuta(); return; }
+  const b = e.target.closest('[data-llamado]'); if (!b) return;
+  b.disabled = true;
+  try {
+    await api(`/api/mi-puesto/llamados/${b.dataset.llamado}/${b.dataset.acc}`, { method: 'POST' });
+    toast({ voy: 'Le avisamos que vas para allá', atendido: '¡Listo!', no_puedo: 'Le avisamos que no puedes pasar' }[b.dataset.acc]);
+    await cargarLlamados();
+  } catch (err) { toast(err.message); b.disabled = false; }
+});
+async function cargarLlamados() {
+  if (!puesto?.ambulante) return;
+  ({ llamados } = await api('/api/mi-puesto/llamados'));
+  pintarRuta(); revisarTimbre();
+}
+
 /* ---------- productos ---------- */
 function pintarProductos() {
   $('#productos').innerHTML = productos.map((p) => editando === p.id
     ? `<div class="item" style="display:block"><b>${esc(p.nombre)}</b>
          <div class="fila" style="margin-top:10px"><input type="number" inputmode="decimal" min="0" step="0.5" value="${p.precio}" id="precio-${p.id}" aria-label="Precio de ${esc(p.nombre)}">
          <button class="pri" data-guardar="${p.id}">Guardar</button></div>
+         <div class="fila" style="margin-top:8px;align-items:end"><div><label for="exist-${p.id}" style="margin-top:0">Porciones que quedan</label>
+           <input type="number" inputmode="numeric" min="0" step="1" id="exist-${p.id}" value="${p.existencias ?? ''}" placeholder="Sin límite"></div>
+           <button class="out" data-guardar-exist="${p.id}">Guardar</button></div>
+         <button class="out blk" data-rescate="${p.id}" style="margin-top:8px">🌙 ${p.oferta_hasta && new Date(p.oferta_hasta) > new Date() ? `En rescate a ${dinero(p.oferta_precio)} · cambiar` : 'Rescate de cierre (lo que sobró, más barato)'}</button>
+         <button class="out blk" data-opciones="${p.id}" style="margin-top:8px">${ic('menu', 18)}Opciones (salsa, extras…)${p.opciones?.length ? ` · ${p.opciones.length}` : ''}</button>
          <div class="fila" style="margin-top:8px"><button class="ghost" data-quitar="${p.id}">Quitar del menú</button>${p.foto_id ? `<button class="ghost" data-sin-foto="${p.id}">Quitar foto</button>` : ''}<button class="out" data-cancelar>Cancelar</button></div></div>`
     : `<div class="item"><button class="foto-prod" data-foto="${p.id}" aria-label="${p.foto_id ? 'Cambiar' : 'Agregar'} foto de ${esc(p.nombre)}">${p.foto_id ? `<img src="/img/p/${p.foto_id}" alt="" loading="lazy">` : `${ic('camera', 22)}<span>Foto</span>`}</button>
        <button class="txt" style="background:none;min-height:0;padding:0;display:block;text-align:left" data-editar="${p.id}">
-         <b>${esc(p.nombre)}</b><br><span class="m">${dinero(p.precio)}${p.unidad !== 'pieza' ? ' / ' + esc(p.unidad) : ''} · editar</span></button>
+         <b>${esc(p.nombre)}</b><br><span class="m">${dinero(p.precio)}${p.unidad !== 'pieza' ? ' / ' + esc(p.unidad) : ''}${p.existencias != null ? ` · quedan ${Number(p.existencias)}` : ''}${p.oferta_hasta && new Date(p.oferta_hasta) > new Date() ? ` · 🌙 ${dinero(p.oferta_precio)}` : ''}${p.opciones?.length ? ` · ${p.opciones.length} opción${p.opciones.length > 1 ? 'es' : ''}` : ''} · editar</span></button>
        <button class="toggle-hay ${p.disponible ? 'on' : 'off'}" data-hay="${p.id}">${p.disponible ? 'Hay' : 'Se acabó'}</button></div>`).join('')
     || `<div class="vacio">${ic('menu', 40)}<p>Aún no tienes productos. Agrega el primero abajo.</p></div>`;
 }
@@ -251,6 +430,12 @@ $('#productos').addEventListener('click', (e) => {
   else if (t.dataset.quitar) { cambiarProducto(Number(t.dataset.quitar), { activo: false }, 'Producto quitado'); }
   else if (t.dataset.foto) { fotoPara = Number(t.dataset.foto); $('#fotoInput').value = ''; $('#fotoInput').click(); }
   else if (t.dataset.sinFoto) { quitarFoto(Number(t.dataset.sinFoto)); }
+  else if (t.dataset.opciones) { editarOpciones(productos.find((x) => x.id === Number(t.dataset.opciones))); }
+  else if (t.dataset.guardarExist) {
+    const id = Number(t.dataset.guardarExist), v = $(`#exist-${id}`).value.trim();
+    cambiarProducto(id, { existencias: v === '' ? null : Number(v) }, v === '' ? 'Sin límite de porciones' : `Quedan ${v}`);
+  }
+  else if (t.dataset.rescate) { editarRescate(productos.find((x) => x.id === Number(t.dataset.rescate))); }
   else if ('cancelar' in t.dataset) { editando = null; pintarProductos(); }
 });
 
@@ -325,12 +510,13 @@ function tarjeta(p) {
   return `<article class="orden ${p.estado === 'enviado' ? 'nueva' : ''}">
     <div class="top"><b>#${p.id} · ${esc(p.cliente_nombre)}</b><span class="chip ${CHIP[p.estado]}">${ESTADOS[p.estado]}</span></div>
     <div class="cuerpo">
+      ${p.compartido_con ? `<p class="m" style="margin-bottom:6px">🛵 <b>Envío compartido</b>: el repartidor también recoge en ${esc(p.compartido_con)}</p>` : ''}
       ${['aceptado', 'listo'].includes(p.estado) ? `<div class="etiqueta-bolsa">#${p.id} · ${esc(primerNombre(p.cliente_nombre))} <small>escríbelo en la bolsa</small></div>` : ''}
       <div class="datos">
         <span>${ic(p.modo === 'domicilio' ? 'bike' : 'store', 16)}${p.modo === 'domicilio' ? 'A domicilio · ' + esc(p.direccion_entrega || '') : 'Pasa a recoger'}</span>
         <span>${ic('clock', 16)}${hora}${p.estado === 'enviado' ? ` <span class="espera ${Date.now() - new Date(p.creado) > 5 * 60000 ? 'tarde' : ''}">${espera(p.creado)}</span>` : ''}</span>
       </div>
-      <ul>${p.items.map((i) => `<li><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}</span><span>${dinero(i.importe)}</span></li>`).join('')}</ul>
+      <ul>${p.items.map((i) => `<li><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}${i.opciones?.length ? `<span class="opc-linea">${esc(textoOpciones(i.opciones))}</span>` : ''}</span><span>${dinero(i.importe)}</span></li>`).join('')}</ul>
       ${p.notas ? `<p class="m" style="background:var(--warn-soft);color:#7a3d00;padding:8px 10px;border-radius:10px">Nota: ${esc(p.notas)}</p>` : ''}
       <div class="linea total" style="font-size:1.05rem"><span>Total</span><span>${dinero(p.subtotal)}</span></div>
       ${pagoTxt(p)}
@@ -374,16 +560,27 @@ async function cargarPedidos() {
   const antes = new Set(pedidos.map((p) => p.id));
   ({ pedidos } = await api('/api/mi-puesto/pedidos'));
   const llegaron = pedidos.filter((p) => p.estado === 'enviado' && !antes.has(p.id));
-  if (antes.size && llegaron.length) { beep(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); toast(`¡Pedido nuevo #${llegaron[0].id}!`); }
+  if (antes.size && llegaron.length) toast(`¡Pedido nuevo #${llegaron[0].id}!`);
+  revisarTimbre();
   pintarPedidos();
 }
 
 try {
-  ({ puesto, productos, propios = [] } = await api('/api/mi-puesto'));
+  let ruta, sinSaldo, cuotaPedido;
+  ({ puesto, productos, propios = [], calif = null, ruta, cuota_llamado: cuotaLlamado = 2, sin_saldo: sinSaldo, cuota_pedido: cuotaPedido } = await api('/api/mi-puesto'));
+  // Sin saldo para la cuota de Mandi, los clientes no pueden pedirle: se le avisa bien visible
+  $('#avisoSaldo')?.remove();
+  if (sinSaldo) {
+    $('#pedidos').insertAdjacentHTML('beforebegin', `<div class="aviso-pago" id="avisoSaldo" style="margin-bottom:12px;background:#fde8ec">${ic('money', 22)}<span><b>Recarga tu saldo Mandi</b><br>Tus clientes no pueden pedirte hasta que recargues. Cada pedido entregado descuenta ${dinero(cuotaPedido)}.<br><button type="button" class="pri sm" data-ir-saldo style="margin-top:8px">Recargar saldo</button></span></div>`);
+  }
+  // Si quedó compartiendo ruta (recargó la página), se sigue compartiendo
+  if (ruta && puesto.ambulante) salirRuta();
+  cargarLlamados().catch(() => {});
   pintarPuesto(); pintarProductos();
   await cargarPedidos();
   conectar({ tipo: 'puesto' }, {
     'pedido:nuevo': cargarPedidos, 'pedido:estado': cargarPedidos,
+    'llamado:nuevo': () => { cargarLlamados().catch(() => {}); },
     'saldo:cambio': (x) => { if (x?.estado === 'aplicado') toast('¡Tu recarga ya está en tu saldo!'); if (propios.length) cargarSaldoPuesto().catch(() => {}); },
   });
   setInterval(cargarPedidos, 60000);
@@ -391,3 +588,11 @@ try {
 } catch (e) {
   $('#tPedidos').innerHTML = `<div class="panel"><p class="err" style="margin:0">${esc(e.message)}</p><p class="m" style="margin-top:10px">Sesión de ${esc(usuario.nombre)}.</p></div>`;
 }
+
+// "Recargar" desde el aviso de saldo: lleva a Mi puesto → saldo
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('[data-ir-saldo]')) return;
+  e.preventDefault();
+  document.querySelector('[data-tab="ajustes"]').click();
+  setTimeout(() => $('#saldoPuesto').scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+});

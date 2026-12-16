@@ -4,9 +4,12 @@ import { query } from '../db.js';
 import { ah, validar, HttpError } from '../util.js';
 import { requiere } from '../middleware/auth.js';
 import { cambiarEstado, detallePedidos, hoySQL, TZ, confirmarPago, soltarPedido, cuotaServicio } from '../services/pedidos.js';
-import { estadoDeCuenta, solicitarRecarga } from '../services/saldo.js';
+import { estadoDeCuenta, solicitarRecarga, saldoDe, reglasSaldo } from '../services/saldo.js';
+import { cuotaPuesto } from '../envio.js';
 import { guardarImagen, borrarImagen } from '../services/imagenes.js';
 import { emitir } from '../sockets.js';
+import { limpiarGrupos } from '../services/opciones.js';
+import { moverAmbulante, terminarRuta, llamadosDelPuesto, responderLlamado, cuotaAmbulante, VIGENCIA_MIN } from '../services/ambulantes.js';
 
 const r = Router();
 r.use(requiere('vendedor'));
@@ -23,7 +26,87 @@ r.get('/', ah(async (req, res) => {
     query('SELECT * FROM productos WHERE puesto_id = $1 AND activo ORDER BY orden, id', [p.id]),
     query(`SELECT id, nombre, telefono, vehiculo FROM usuarios WHERE puesto_id = $1 AND rol = 'repartidor' AND activo AND estado = 'aprobado' ORDER BY nombre`, [p.id]),
   ]);
-  res.json({ puesto: p, productos: productos.rows, propios: propios.rows });
+  // Calificación del puesto (lo que dicen sus clientes)
+  const calif = (await query(
+    `SELECT ROUND(AVG(estrellas_puesto)::numeric, 1) AS promedio, COUNT(estrellas_puesto)::int AS n FROM calificaciones WHERE puesto_id = $1`, [p.id])).rows[0];
+  if (p.pausado_hasta && new Date(p.pausado_hasta) <= new Date()) p.pausado_hasta = null;
+  // Ambulante: ¿está compartiendo su ruta ahora?
+  const ruta = p.ambulante ? (await query(
+    `SELECT (activo AND actualizado > now() - make_interval(mins => $2)) AS activa FROM ubicaciones_puesto WHERE puesto_id = $1`, [p.id, VIGENCIA_MIN])).rows[0]?.activa === true : false;
+  // Si el saldo ya no alcanza para un pedido más, sus clientes no pueden pedirle: se le avisa arriba
+  const { saldo } = await saldoDe({ puesto_id: p.id });
+  const sinSaldo = saldo - cuotaPuesto() < reglasSaldo().minimo;
+  res.json({ puesto: p, productos: productos.rows, propios: propios.rows, calif, ruta, cuota_llamado: cuotaAmbulante(), saldo, sin_saldo: sinSaldo, cuota_pedido: cuotaPuesto() });
+}));
+
+/** Pausar el puesto unos minutos (se reactiva solo). 0 = reanudar ya. */
+r.post('/pausa', ah(async (req, res) => {
+  const p = await miPuesto(req);
+  const { minutos } = validar(z.object({ minutos: z.number().int().min(0).max(240) }), req.body);
+  const u = (await query(
+    `UPDATE puestos SET pausado_hasta = CASE WHEN $2 > 0 THEN now() + make_interval(mins => $2) END WHERE id = $1 RETURNING pausado_hasta`,
+    [p.id, minutos])).rows[0];
+  emitir('hoy', 'puesto:cambio', { id: p.id });
+  res.json({ pausado_hasta: u.pausado_hasta });
+}));
+
+/** Rescate de cierre: lo que sobró, más barato, por un rato. */
+r.put('/productos/:id/rescate', ah(async (req, res) => {
+  const p = await miPuesto(req);
+  const d = validar(z.object({
+    precio: z.number().min(0).max(100000),
+    existencias: z.number().min(1, 'pon cuántos te quedan').max(10000),
+    minutos: z.number().int().min(15).max(360).default(120),
+  }), req.body);
+  const x = (await query(
+    `UPDATE productos SET oferta_precio = $3, existencias = $4, disponible = true, oferta_hasta = now() + make_interval(mins => $5)
+      WHERE id = $1 AND puesto_id = $2 AND activo AND $3 < precio RETURNING *`,
+    [Number(req.params.id), p.id, d.precio, d.existencias, d.minutos])).rows[0];
+  if (!x) throw new HttpError(409, 'El precio de rescate debe ser menor al normal');
+  emitir('hoy', 'puesto:cambio', { id: p.id });
+  res.json({ producto: x });
+}));
+r.delete('/productos/:id/rescate', ah(async (req, res) => {
+  const p = await miPuesto(req);
+  const x = (await query('UPDATE productos SET oferta_precio = NULL, oferta_hasta = NULL WHERE id = $1 AND puesto_id = $2 RETURNING *',
+    [Number(req.params.id), p.id])).rows[0];
+  if (!x) throw new HttpError(404, 'Producto no encontrado');
+  emitir('hoy', 'puesto:cambio', { id: p.id });
+  res.json({ producto: x });
+}));
+
+/* ---------- ambulante: compartir ruta y atender llamados ---------- */
+r.post('/ruta', ah(async (req, res) => {
+  const p = await miPuesto(req);
+  if (!p.ambulante) throw new HttpError(409, 'Activa "Vendo en ruta" en Mi puesto');
+  const d = validar(z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }), req.body);
+  await moverAmbulante(p.id, d.lat, d.lng);
+  res.json({ ok: true });
+}));
+r.delete('/ruta', ah(async (req, res) => {
+  const p = await miPuesto(req);
+  await terminarRuta(p.id);
+  res.json({ ok: true });
+}));
+r.get('/llamados', ah(async (req, res) => {
+  const p = await miPuesto(req);
+  res.json({ llamados: await llamadosDelPuesto(p.id) });
+}));
+r.post('/llamados/:id/:accion(voy|atendido|no_puedo)', ah(async (req, res) => {
+  const p = await miPuesto(req);
+  const l = await responderLlamado(p.id, Number(req.params.id), req.params.accion);
+  res.json({ estado: l.estado });
+}));
+
+/** Opciones de un producto (salsa, extras…). */
+r.put('/productos/:id/opciones', ah(async (req, res) => {
+  const p = await miPuesto(req);
+  const grupos = limpiarGrupos(req.body?.grupos ?? []);
+  const u = await query('UPDATE productos SET opciones = $3 WHERE id = $1 AND puesto_id = $2 RETURNING id, opciones',
+    [Number(req.params.id), p.id, JSON.stringify(grupos)]);
+  if (!u.rowCount) throw new HttpError(404, 'Ese producto no es de tu puesto');
+  emitir('hoy', 'puesto:cambio', { id: p.id });
+  res.json(u.rows[0]);
 }));
 
 r.patch('/', ah(async (req, res) => {
@@ -43,6 +126,7 @@ r.patch('/', ah(async (req, res) => {
     direccion: z.string().trim().min(5, 'escribe la dirección').max(160).optional(),
     lat: z.number().min(-90).max(90).optional(),
     lng: z.number().min(-180).max(180).optional(),
+    ambulante: z.boolean().optional(),
   }), req.body);
   if ((d.lat == null) !== (d.lng == null)) throw new HttpError(400, 'Falta la ubicación completa');
   const vacio = (v) => (v === undefined ? null : v.replace(/\s+/g, ' ').trim());
@@ -54,11 +138,13 @@ r.patch('/', ah(async (req, res) => {
             pago_titular = CASE WHEN $7::text IS NULL THEN pago_titular ELSE NULLIF($7, '') END,
             envio_propio = CASE WHEN $8 THEN $9::numeric ELSE envio_propio END,
             soltar_min   = CASE WHEN $10 THEN $11::int ELSE soltar_min END,
-            direccion = COALESCE($12, direccion), lat = COALESCE($13, lat), lng = COALESCE($14, lng)
+            direccion = COALESCE($12, direccion), lat = COALESCE($13, lat), lng = COALESCE($14, lng),
+            ambulante = COALESCE($15, ambulante)
       WHERE id = $1 RETURNING *`,
     [p.id, d.abierto_hoy ?? null, d.lleva_domicilio ?? null, d.horario ?? null, vacio(d.pago_banco), vacio(d.pago_cuenta), vacio(d.pago_titular),
       d.envio_propio !== undefined, d.envio_propio ?? null, d.soltar_min !== undefined, d.soltar_min ?? null,
-      d.direccion ?? null, d.lat ?? null, d.lng ?? null])).rows[0];
+      d.direccion ?? null, d.lat ?? null, d.lng ?? null, d.ambulante ?? null])).rows[0];
+  if (d.ambulante === false) await terminarRuta(p.id);
   emitir('hoy', 'puesto:cambio', { id: p.id });
   res.json({ puesto: u });
 }));
@@ -85,12 +171,18 @@ r.patch('/productos/:id', ah(async (req, res) => {
   const d = validar(esquemaProducto.partial().extend({
     disponible: z.boolean().optional(),
     activo: z.boolean().optional(),
+    // Porciones que quedan (cocina de casa, lo del día). null = sin límite
+    existencias: z.number().min(0).max(100000).nullable().optional(),
   }), req.body);
   const x = (await query(
     `UPDATE productos SET nombre = COALESCE($3, nombre), precio = COALESCE($4, precio), unidad = COALESCE($5, unidad),
-            disponible = COALESCE($6, disponible), activo = COALESCE($7, activo)
+            activo = COALESCE($7, activo),
+            existencias = CASE WHEN $8 THEN $9::numeric ELSE existencias END,
+            -- Con porciones: 0 = se acabó; más de 0 = hay
+            disponible = CASE WHEN $8 AND $9::numeric IS NOT NULL THEN $9::numeric > 0 ELSE COALESCE($6, disponible) END
       WHERE id = $1 AND puesto_id = $2 RETURNING *`,
-    [Number(req.params.id), p.id, d.nombre ?? null, d.precio ?? null, d.unidad ?? null, d.disponible ?? null, d.activo ?? null])).rows[0];
+    [Number(req.params.id), p.id, d.nombre ?? null, d.precio ?? null, d.unidad ?? null, d.disponible ?? null, d.activo ?? null,
+     d.existencias !== undefined, d.existencias ?? null])).rows[0];
   if (!x) throw new HttpError(404, 'Producto no encontrado');
   emitir('hoy', 'puesto:cambio', { id: p.id });
   res.json({ producto: x });
@@ -121,7 +213,7 @@ r.delete('/productos/:id/foto', ah(async (req, res) => {
 /* ---------- saldo del puesto (paga la cuota de las entregas de su mandadito) ---------- */
 r.get('/saldo', ah(async (req, res) => {
   const p = await miPuesto(req);
-  res.json({ ...(await estadoDeCuenta({ puesto_id: p.id })), cuota: cuotaServicio() });
+  res.json({ ...(await estadoDeCuenta({ puesto_id: p.id })), cuota: cuotaPuesto() });
 }));
 
 r.post('/recargas', ah(async (req, res) => {

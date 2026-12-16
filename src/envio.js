@@ -1,18 +1,25 @@
 /**
  * Costo del mandadito. El cliente ve UN solo número: "Envío $X".
  *
- *   envío = ENVIO_BASE + ENVIO_POR_KM × km + CUOTA_SERVICIO   (redondeado a $5, mínimo ENVIO_MIN, máximo ENVIO_MAX)
+ *   envío = ENVIO_BASE + ENVIO_POR_KM × km + CUOTA_REPARTIDOR   (redondeado a $5, mínimo ENVIO_MIN, máximo ENVIO_MAX)
  *
- * Dentro de ese envío van los $6 de Mandi (CUOTA_SERVICIO). El repartidor gana el envío menos esa cuota,
- * y la cuota se descuenta sola de su saldo al entregar (o del saldo del puesto, si entrega su mandadito propio).
+ * Mandi gana $6 por pedido, repartidos:
+ *   - CUOTA_REPARTIDOR ($3): va dentro del envío; el repartidor gana el envío menos eso, y se descuenta de su saldo al entregar.
+ *   - CUOTA_PUESTO ($3): se descuenta del saldo del puesto por cada pedido entregado (también los de recoger).
+ * Con el mandadito propio del puesto solo se cobra la del puesto. El mandadito libre (sin puesto) lleva CUOTA_MANDADO_LIBRE ($6) en el envío.
  *
- * Con los valores de fábrica ($12 por km + $6): 1 km → $30, 3 km → $40, 5 km → $65, 8 km → $100.
+ * Con los valores de fábrica ($12 por km + $3): 1 km → $30, 3 km → $40, 5 km → $65, 8 km → $100.
  * Los km por calle se estiman con la línea recta × ENVIO_FACTOR_CALLES (1.3), así no se gasta Google.
  */
 const num = (v, def) => (v === undefined || v === '' || Number.isNaN(Number(v)) ? def : Number(v));
 
-/** Lo que gana Mandi por cada pedido a domicilio. Ya va incluido en el envío que ve el cliente. */
-export const cuotaServicio = () => { const n = num(process.env.CUOTA_SERVICIO, 6); return n >= 0 ? n : 6; };
+const cuota = (v, def) => { const n = num(v, def); return n >= 0 ? n : def; };
+/** Parte de Mandi que paga el repartidor. Ya va incluida en el envío que ve el cliente. */
+export const cuotaServicio = () => cuota(process.env.CUOTA_REPARTIDOR, 3);
+/** Parte de Mandi que paga el puesto por cada pedido entregado (sale de su saldo). */
+export const cuotaPuesto = () => cuota(process.env.CUOTA_PUESTO, 3);
+/** Mandadito libre: no hay puesto, así que la cuota completa va en el envío. */
+export const cuotaLibre = () => cuota(process.env.CUOTA_MANDADO_LIBRE, 6);
 
 export function tarifa() {
   const e = process.env;

@@ -3,8 +3,13 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { query } from '../db.js';
 import { ah, validar, HttpError } from '../util.js';
-import { crearPedido, detallePedidos, cancelarPorCliente, aceptaTransferencia, datosTransferencia, entregaPropia } from '../services/pedidos.js';
-import { calcularEnvio } from '../envio.js';
+import { crearPedido, crearPedidoGrupo, crearMandadoLibre, detallePedidos, cancelarPorCliente, aceptaTransferencia, datosTransferencia, entregaPropia,
+  ofertaActiva, puestosCercanos, envioGrupo, reglasGrupo } from '../services/pedidos.js';
+import { mensajes, enviarMensaje, chatAbierto } from '../services/chat.js';
+import { ambulantesActivos, llamar, llamadoDeToken, cancelarLlamado } from '../services/ambulantes.js';
+import { emitir } from '../sockets.js';
+import { calcularEnvio, cuotaPuesto } from '../envio.js';
+import { puestosSinSaldo } from '../services/saldo.js';
 
 const r = Router();
 
@@ -35,24 +40,46 @@ r.get('/config', ah(async (req, res) => {
 r.get('/hoy', ah(async (req, res) => {
   const { rows } = await query(
     `SELECT p.id, p.nombre, p.slug, p.categoria, p.horario, p.abierto_hoy, p.lleva_domicilio, p.color,
+            CASE WHEN p.pausado_hasta > now() THEN p.pausado_hasta END AS pausado_hasta,
+            (SELECT json_build_object('promedio', ROUND(AVG(k.estrellas_puesto)::numeric, 1), 'n', COUNT(k.estrellas_puesto))
+               FROM calificaciones k WHERE k.puesto_id = p.id) AS calif,
             (SELECT x.foto_id FROM productos x WHERE x.puesto_id = p.id AND x.activo AND x.foto_id IS NOT NULL ORDER BY x.orden, x.id LIMIT 1) AS foto_id,
             COALESCE((SELECT json_agg(json_build_object('nombre', x.nombre, 'precio', x.precio, 'unidad', x.unidad) ORDER BY x.orden, x.id)
                       FROM productos x WHERE x.puesto_id = p.id AND x.activo AND x.disponible), '[]') AS productos
        FROM puestos p
       WHERE p.activo AND ($1::text IS NULL OR p.categoria = $1)
       ORDER BY p.abierto_hoy DESC, p.nombre`, [req.query.categoria || null]);
+  // Puestos sin saldo para la cuota de Mandi: se ven, pero "no disponible por ahora"
+  const sin = await puestosSinSaldo(rows.map((x) => x.id), cuotaPuesto());
+  for (const x of rows) x.sin_saldo = sin.has(x.id);
   res.json({ puestos: rows });
+}));
+
+/** Rescate de cierre: lo que sobró hoy, más barato, de puestos abiertos. */
+r.get('/rescate', ah(async (req, res) => {
+  const { rows } = await query(
+    `SELECT x.id, x.nombre, x.precio, x.oferta_precio, x.oferta_hasta, x.existencias, x.unidad, x.foto_id,
+            p.nombre AS puesto, p.slug, p.color
+       FROM productos x JOIN puestos p ON p.id = x.puesto_id
+      WHERE x.activo AND x.disponible AND x.oferta_precio IS NOT NULL AND x.oferta_hasta > now()
+        AND p.activo AND p.abierto_hoy AND (p.pausado_hasta IS NULL OR p.pausado_hasta <= now())
+      ORDER BY x.oferta_hasta LIMIT 30`);
+  res.json({ productos: rows });
 }));
 
 r.get('/puestos/:slug', ah(async (req, res) => {
   const p = (await query(
     `SELECT id, nombre, slug, categoria, horario, abierto_hoy, lleva_domicilio, color, direccion, lat, lng,
-            pago_cuenta, pago_titular, envio_propio
-       FROM puestos WHERE slug = $1 AND activo`, [req.params.slug])).rows[0];
+            pago_cuenta, pago_titular, envio_propio, CASE WHEN pausado_hasta > now() THEN pausado_hasta END AS pausado_hasta,
+            (SELECT json_build_object('promedio', ROUND(AVG(k.estrellas_puesto)::numeric, 1), 'n', COUNT(k.estrellas_puesto))
+               FROM calificaciones k WHERE k.puesto_id = p.id) AS calif
+       FROM puestos p WHERE slug = $1 AND activo`, [req.params.slug])).rows[0];
   if (!p) throw new HttpError(404, 'Ese puesto no existe');
   const productos = (await query(
-    `SELECT id, nombre, precio, unidad, foto_id, disponible FROM productos
+    `SELECT id, nombre, precio, unidad, foto_id, disponible, opciones, existencias, oferta_precio, oferta_hasta FROM productos
       WHERE puesto_id = $1 AND activo ORDER BY orden, id`, [p.id])).rows;
+  // Rescate de cierre: solo se manda si sigue vigente
+  for (const x of productos) if (!ofertaActiva(x)) { x.oferta_precio = null; x.oferta_hasta = null; }
   const { lat, lng, pago_cuenta, pago_titular, envio_propio, ...puesto } = p;
   puesto.acepta_transferencia = aceptaTransferencia(p);   // los datos de la cuenta se muestran hasta que se hace el pedido
   // Con mandadito propio (y saldo para la cuota), el puesto entrega y puede fijar su envío.
@@ -60,6 +87,7 @@ r.get('/puestos/:slug', ah(async (req, res) => {
   puesto.entrega_propia = p.lleva_domicilio && await entregaPropia({ query }, p.id);
   const propio = puesto.entrega_propia && envio_propio != null ? Number(envio_propio) : null;
   puesto.envio_fijo = propio != null;
+  puesto.sin_saldo = (await puestosSinSaldo([p.id], cuotaPuesto())).has(p.id);
   res.json({ puesto, productos, envio: propio ?? calcularEnvio(null, null).envio });
 }));
 
@@ -86,6 +114,7 @@ const esquemaPedido = z.object({
   items: z.array(z.object({
     producto_id: z.number().int().positive(),
     cantidad: z.number().positive().max(100),
+    opciones: z.array(z.object({ grupo: z.string().max(40), opcion: z.string().max(40) })).max(30).default([]),
   })).min(1).max(30),
   cliente: z.object({
     nombre: z.string().trim().min(2).max(60),
@@ -97,15 +126,69 @@ const esquemaPedido = z.object({
   }),
 });
 
+/* ---------- Varios puestos en un solo envío ---------- */
+/** Puestos cerca de este que pueden ir en el mismo envío (+$5 por puesto). */
+r.get('/puestos/:slug/cercanos', ah(async (req, res) => {
+  const p = (await query('SELECT id, lat, lng FROM puestos WHERE slug = $1 AND activo', [req.params.slug])).rows[0];
+  if (!p) throw new HttpError(404, 'Ese puesto no existe');
+  res.json({ puestos: await puestosCercanos(p), ...reglasGrupo() });
+}));
+r.post('/grupo/cotizar', ah(async (req, res) => {
+  const d = validar(z.object({ puestos: z.array(z.string()).min(1).max(3), lat: z.number().optional(), lng: z.number().optional() }), req.body);
+  const ps = (await query('SELECT slug, lat, lng FROM puestos WHERE slug = ANY($1) AND activo', [d.puestos])).rows;
+  const orden = d.puestos.map((s2) => ps.find((x) => x.slug === s2)).filter(Boolean);
+  if (!orden.length) throw new HttpError(404, 'No encontramos esos puestos');
+  const e = envioGrupo(orden, d.lat != null ? { lat: d.lat, lng: d.lng } : null);
+  res.json({ envio: e.total, base: e.base, extra: e.extra, km: e.km, fuera: e.fuera, radio: e.radio });
+}));
+const esquemaGrupo = z.object({
+  partes: z.array(z.object({
+    puesto: z.string().min(1),
+    notas: z.string().max(300).optional(),
+    items: z.array(z.object({
+      producto_id: z.number().int().positive(),
+      cantidad: z.number().positive().max(100),
+      opciones: z.array(z.object({ grupo: z.string().max(40), opcion: z.string().max(40) })).max(30).default([]),
+    })).min(1).max(30),
+  })).min(2).max(3),
+  cliente: z.object({
+    nombre: z.string().trim().min(2).max(60),
+    telefono: z.string().regex(/^[\d\s+()-]{10,16}$/, 'teléfono no válido'),
+    direccion: z.string().trim().min(3).max(160),
+    referencia: z.string().trim().max(160).optional(),
+    lat: z.number().min(-90).max(90).optional(),
+    lng: z.number().min(-180).max(180).optional(),
+  }),
+});
+
 r.post('/pedidos', limitePedidos, ah(async (req, res) => {
   const d = validar(esquemaPedido, req.body);
   res.status(201).json(await crearPedido(d));
 }));
+r.post('/pedidos/grupo', limitePedidos, ah(async (req, res) => {
+  const d = validar(esquemaGrupo, req.body);
+  res.status(201).json(await crearPedidoGrupo(d));
+}));
 
 /** Seguimiento para el cliente: solo con el token privado del pedido. */
+const ORDEN_EST = ['enviado', 'aceptado', 'listo', 'en_camino', 'entregado'];
 r.get('/seguimiento/:token', ah(async (req, res) => {
-  const [p] = await detallePedidos('pe.token = $1', [req.params.token]);
+  let [p] = await detallePedidos('pe.token = $1', [req.params.token]);
   if (!p) throw new HttpError(404, 'No encontramos ese pedido');
+  // Varios puestos en un solo envío: el cliente ve todo junto, con el estado del puesto más atrasado
+  let partes = null;
+  if (p.grupo_id != null) {
+    if (p.grupo_id !== p.id) [p] = await detallePedidos('pe.id = $1', [p.grupo_id]);
+    const todos = (await detallePedidos('pe.grupo_id = $1', [p.id])).sort((a, b) => a.id - b.id);
+    const vivos = todos.filter((x) => x.estado !== 'cancelado');
+    partes = todos.map((x) => ({ puesto: { nombre: x.puesto_nombre, slug: x.puesto_slug }, items: x.items, subtotal: x.subtotal, estado: x.estado }));
+    if (vivos.length) {
+      p.estado = ORDEN_EST[Math.min(...vivos.map((x) => ORDEN_EST.indexOf(x.estado)))];
+      p.subtotal = vivos.reduce((s2, x) => s2 + Number(x.subtotal), 0);
+      p.envio = vivos.reduce((s2, x) => s2 + Number(x.envio), 0);
+      p.total = vivos.reduce((s2, x) => s2 + Number(x.total), 0);
+    }
+  }
   // El código de entrega solo se muestra aquí, al dueño del link, mientras el pedido no se entrega
   const codigo = ['entregado', 'cancelado'].includes(p.estado) ? null
     : (await query('SELECT codigo_entrega FROM pedidos WHERE id = $1', [p.id])).rows[0]?.codigo_entrega || null;
@@ -120,17 +203,117 @@ r.get('/seguimiento/:token', ah(async (req, res) => {
       total: p.total, direccion_entrega: p.direccion_entrega, lat: p.lat, lng: p.lng, creado: p.creado, items: p.items,
       puesto: { nombre: p.puesto_nombre, slug: p.puesto_slug, lat: p.puesto_lat, lng: p.puesto_lng, direccion: p.puesto_direccion },
       repartidor: p.repartidor_nombre ? { nombre: p.repartidor_nombre } : null,
+      tipo: p.tipo, mandado: p.mandado, compra_max: p.compra_max, compra_real: p.compra_real, partes,
+      chat: chatAbierto(p),
+      calificado: p.estado === 'entregado' ? (await query('SELECT 1 FROM calificaciones WHERE pedido_id = $1', [p.id])).rowCount > 0 : null,
     },
     ubicacion,
     ruta: ubicacion && p.ruta ? { tramo: p.ruta_tramo, path: p.ruta, distancia: p.ruta_distancia, duracion: p.ruta_duracion } : null,
   });
 }));
 
-/** Link personal del cliente (/a/<token>): devuelve sus datos para no volver a escribirlos, y sus pedidos recientes. */
 /** El cliente cancela desde su link, solo mientras el puesto no lo ha aceptado. */
 r.post('/seguimiento/:token/cancelar', ah(async (req, res) => {
   const p = await cancelarPorCliente(req.params.token);
   res.json({ pedido: { id: p.id, estado: p.estado } });
+}));
+
+/* ---------- calificar (una vez, al recibir) ---------- */
+const esquemaCalif = z.object({
+  puesto: z.number().int().min(1).max(5).optional(),
+  repartidor: z.number().int().min(1).max(5).optional(),
+  comentario: z.string().trim().max(300).optional(),
+}).refine((d) => d.puesto || d.repartidor, 'Elige al menos una calificación');
+
+r.post('/seguimiento/:token/calificar', ah(async (req, res) => {
+  const d = validar(esquemaCalif, req.body);
+  const p = await pedidoDeToken(req.params.token);
+  if (p.estado !== 'entregado') throw new HttpError(409, 'Podrás calificar cuando recibas tu pedido');
+  const ins = await query(
+    `INSERT INTO calificaciones (pedido_id, puesto_id, repartidor_id, estrellas_puesto, estrellas_repartidor, comentario)
+     VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (pedido_id) DO NOTHING RETURNING pedido_id`,
+    [p.id, p.tipo === 'libre' ? null : p.puesto_id, p.repartidor_id, p.tipo === 'libre' ? null : d.puesto ?? null,
+     p.repartidor_id ? d.repartidor ?? null : null, d.comentario || null]);
+  if (!ins.rowCount) throw new HttpError(409, 'Ya calificaste este pedido. ¡Gracias!');
+  // Calificación baja: el admin se entera al momento
+  if (Math.min(d.puesto ?? 5, d.repartidor ?? 5) <= 3) emitir('admin', 'calificacion:baja', { pedido_id: p.id });
+  res.status(201).json({ ok: true });
+}));
+
+/* ---------- chat con el repartidor ---------- */
+async function pedidoDeToken(t) {
+  let p = (await query('SELECT id, token, estado, repartidor_id, grupo_id, tipo, puesto_id FROM pedidos WHERE token = $1', [t])).rows[0];
+  if (!p) throw new HttpError(404, 'No encontramos ese pedido');
+  // En un grupo todo (chat, calificación) va con el pedido principal
+  if (p.grupo_id != null && p.grupo_id !== p.id) {
+    p = (await query('SELECT id, token, estado, repartidor_id, grupo_id, tipo, puesto_id FROM pedidos WHERE id = $1', [p.grupo_id])).rows[0];
+  }
+  return p;
+}
+r.get('/seguimiento/:token/chat', ah(async (req, res) => {
+  const p = await pedidoDeToken(req.params.token);
+  res.json({ abierto: chatAbierto(p), mensajes: await mensajes(p.id) });
+}));
+const limiteChat = rateLimit({ windowMs: 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false,
+  message: { error: 'Vas muy rápido. Espera un momento.' } });
+r.post('/seguimiento/:token/chat', limiteChat, ah(async (req, res) => {
+  const p = await pedidoDeToken(req.params.token);
+  res.status(201).json({ mensaje: await enviarMensaje(p, 'cliente', req.body?.texto) });
+}));
+
+/* ---------- mandadito libre: tráeme / llévame / cómprame ---------- */
+const punto = { lat: z.number().min(-90).max(90).optional(), lng: z.number().min(-180).max(180).optional() };
+r.post('/mandadito/cotizar', ah(async (req, res) => {
+  const d = validar(z.object({ recoger: z.object(punto).optional(), cliente: z.object(punto).optional() }), req.body);
+  const rec = d.recoger?.lat != null ? d.recoger : null;
+  const { envio, km, exacto, fuera, radio } = calcularEnvio(rec, d.cliente?.lat != null ? d.cliente : null);
+  res.json({ envio, km, exacto, fuera, radio });
+}));
+const esquemaLibre = z.object({
+  mandado: z.string().trim().min(5, 'Cuéntale al repartidor qué necesitas').max(500),
+  recoger: z.object({ direccion: z.string().trim().min(3, 'Escribe dónde se recoge o se compra').max(200), ...punto }),
+  compra_max: z.number().min(0).max(Number(process.env.MANDADO_COMPRA_MAX || 500), `Lo máximo que puede pagar el repartidor es $${process.env.MANDADO_COMPRA_MAX || 500}`).default(0),
+  cliente: z.object({
+    nombre: z.string().trim().min(2).max(80),
+    telefono: z.string().regex(/^[\d\s+()-]{10,16}$/, 'teléfono no válido'),
+    direccion: z.string().trim().min(3, 'Escribe a dónde se entrega').max(200),
+    referencia: z.string().trim().max(200).optional(),
+    ...punto,
+  }),
+});
+r.post('/mandadito', limitePedidos, ah(async (req, res) => {
+  const d = validar(esquemaLibre, req.body);
+  res.status(201).json(await crearMandadoLibre(d));
+}));
+
+/* ---------- ¿Dónde anda el elotero? ---------- */
+r.get('/ambulantes', ah(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ ambulantes: await ambulantesActivos() });
+}));
+const limiteLlamados = rateLimit({ windowMs: 10 * 60 * 1000, limit: 6, standardHeaders: true, legacyHeaders: false,
+  message: { error: 'Hiciste muchos llamados seguidos. Espera unos minutos.' } });
+r.post('/ambulantes/:slug/llamar', limiteLlamados, ah(async (req, res) => {
+  const d = validar(z.object({
+    nota: z.string().trim().max(200).optional(),
+    cliente: z.object({
+      nombre: z.string().trim().min(2, 'Escribe tu nombre').max(60),
+      telefono: z.string().regex(/^[\d\s+()-]{10,16}$/, 'teléfono no válido'),
+      direccion: z.string().trim().min(3, 'Escribe tu calle y número').max(160),
+      referencia: z.string().trim().max(160).optional(),
+      lat: z.number().min(-90).max(90).optional(),
+      lng: z.number().min(-180).max(180).optional(),
+    }),
+  }), req.body);
+  res.status(201).json(await llamar(req.params.slug, d));
+}));
+r.get('/llamados/:token', ah(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ llamado: await llamadoDeToken(req.params.token) });
+}));
+r.post('/llamados/:token/cancelar', ah(async (req, res) => {
+  const l = await cancelarLlamado(req.params.token);
+  res.json({ estado: l.estado });
 }));
 
 r.get('/acceso/:token', ah(async (req, res) => {
