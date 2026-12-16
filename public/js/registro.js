@@ -2,7 +2,8 @@ import { $, api, ic, formatoTelefono, marcarCampo } from './comun.js';
 import { elegirUbicacion } from './mapa.js';
 
 let tipo = 'puesto', vehiculo = 'moto';
-let fotoCara = null;   // data URL de la foto del repartidor, ya reducida
+let fotoCara = null;   // data URL de la foto de perfil del repartidor, ya reducida
+const docs = { ine: null, selfie: null };   // INE y selfie con INE (privadas)
 // Mapa con pin al centro para marcar dónde está el puesto
 let selector = null;
 const abrirMapa = async () => { if (!selector) selector = await elegirUbicacion($('#ubicPuesto'), { alCambiar: () => marcarCampo($('#ubicPuesto'), '') }); };
@@ -25,21 +26,29 @@ const q = new URLSearchParams(location.search);
 if (q.get('codigo')) { $('#codigo').value = q.get('codigo').toUpperCase(); $('[data-tipo=repartidor]').click(); }
 $('#telefono').addEventListener('input', (e) => { e.target.value = formatoTelefono(e.target.value); });
 
-/** Foto de cara: se reduce a 480 px en el celular antes de mandarla. */
-$('#fotoRep').addEventListener('change', async (e) => {
-  const f = e.target.files?.[0]; if (!f) return;
-  try {
-    const img = await createImageBitmap(f);
-    const k = Math.min(1, 480 / Math.max(img.width, img.height));
-    const c = document.createElement('canvas');
-    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    fotoCara = c.toDataURL('image/jpeg', 0.8);
-    $('#fotoPrev').style.backgroundImage = `url(${fotoCara})`;
-    $('#fotoBtn').textContent = 'Cambiar foto';
-    marcarCampo($('#fotoCaja'), '');
-  } catch { marcarCampo($('#fotoCaja'), 'No se pudo leer la foto. Prueba otra vez.'); }
-});
+/** Reduce la foto en el celular antes de mandarla (la INE más grande para que se lea). */
+async function reducir(f, max) {
+  const img = await createImageBitmap(f);
+  const k = Math.min(1, max / Math.max(img.width, img.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.8);
+}
+function alElegir(input, max, caja, prev, btn, guardar) {
+  $(input).addEventListener('change', async (e) => {
+    const f = e.target.files?.[0]; if (!f) return;
+    try {
+      const url = await reducir(f, max); guardar(url);
+      $(prev).style.backgroundImage = `url(${url})`;
+      $(btn).textContent = 'Cambiar';
+      marcarCampo($(caja), '');
+    } catch { marcarCampo($(caja), 'No se pudo leer la foto. Prueba otra vez.'); }
+  });
+}
+alElegir('#fotoRep', 480, '#fotoCaja', '#fotoPrev', '#fotoBtn', (u) => { fotoCara = u; });
+alElegir('#ineFoto', 1100, '#ineCaja', '#inePrev', '#ineBtn', (u) => { docs.ine = u; });
+alElegir('#selfieFoto', 900, '#selfieCaja', '#selfiePrev', '#selfieBtn', (u) => { docs.selfie = u; });
 
 $('#form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -50,16 +59,18 @@ $('#form').addEventListener('submit', async (e) => {
   revisa($('#nombre'), $('#nombre').value.trim().length >= 2 ? '' : 'Escribe tu nombre');
   revisa($('#telefono'), tel.length === 10 ? '' : 'El teléfono lleva 10 dígitos');
   revisa($('#pin'), /^\d{4,6}$/.test($('#pin').value) ? '' : 'De 4 a 6 números');
-  if (tipo === 'repartidor') revisa($('#fotoCaja'), fotoCara ? '' : 'Tómate una foto de cara');
+  if (tipo === 'repartidor') revisa($('#fotoCaja'), fotoCara ? '' : 'Tómate tu foto de perfil');
   if (tipo === 'puesto') {
     revisa($('#pNombre'), $('#pNombre').value.trim().length >= 3 ? '' : 'Escribe el nombre de tu puesto');
     revisa($('#pDir'), $('#pDir').value.trim().length >= 5 ? '' : 'Escribe dónde está tu puesto');
     if (selector) revisa($('#ubicPuesto'), selector.movido() ? '' : 'Mueve el mapa o usa tu ubicación para marcar tu puesto');
   }
+  revisa($('#ineCaja'), docs.ine ? '' : 'Toma la foto del frente de tu INE');
+  revisa($('#selfieCaja'), docs.selfie ? '' : 'Tómate una selfie con tu INE');
   if (!ok) return;
-  const body = { tipo, nombre: $('#nombre').value.trim(), telefono: tel, pin: $('#pin').value };
+  const body = { tipo, nombre: $('#nombre').value.trim(), telefono: tel, pin: $('#pin').value, ine: docs.ine, selfie_ine: docs.selfie };
   if (tipo === 'puesto') {
-    body.puesto = { nombre: $('#pNombre').value.trim(), categoria: $('#pCat').value, direccion: $('#pDir').value.trim(), horario: $('#pHor').value.trim() || undefined, lleva_domicilio: $('#pDom').checked, ambulante: $('#pAmb').checked };
+    body.puesto = { nombre: $('#pNombre').value.trim(), categoria: $('#pCat').value, direccion: $('#pDir').value.trim(), horario: $('#pHor').value.trim() || undefined, lleva_domicilio: $('#pDom').checked, ambulante: $('#pAmb').checked && document.documentElement.classList.contains('f-ambulantes') };
     if (selector?.movido()) Object.assign(body.puesto, selector.valor());
   } else {
     body.vehiculo = vehiculo;

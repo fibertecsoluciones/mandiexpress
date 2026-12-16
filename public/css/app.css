@@ -436,3 +436,25 @@ input[aria-invalid=true],textarea[aria-invalid=true]{border-color:var(--danger);
 .aceptar-caja .tiempos button{min-height:48px;padding:0 4px}
 .falta{width:100%;margin-bottom:6px}
 .falta.tarde{color:#b42318}
+.orden .acciones{flex-wrap:wrap}
+.orden .acciones>.falta{flex:1 0 100%;margin-bottom:0}
+#activo .acciones{flex-wrap:wrap}
+#activo .acciones>*{flex:1 1 auto}
+#activo .acciones>[data-muestra]{flex:1 0 100%}
+
+/* Fotos de verificación (INE): rectangulares, no de perfil */
+.foto-doc .foto-cara-img{border-radius:12px;width:88px;height:62px}
+.doc-fotos{display:flex;gap:10px;margin-top:10px}
+.doc-fotos a{flex:1;aspect-ratio:4/3;border-radius:12px;background:#eceff3 center/cover no-repeat;position:relative;display:block}
+.doc-fotos a span{position:absolute;left:6px;bottom:6px;background:rgba(20,17,26,.75);color:#fff;font-size:.72rem;font-weight:700;padding:3px 8px;border-radius:8px}
+.comprobante-min{width:64px;height:64px;border-radius:12px;background:#eceff3 center/cover no-repeat;flex:none;display:block}
+
+/* Bono por meta */
+.meta{margin-top:10px}
+.meta-barra{height:8px;border-radius:99px;background:var(--line, #ecebf0);overflow:hidden;margin-top:6px}
+.meta-barra span{display:block;height:100%;background:#16a34a;border-radius:99px}
+.meta-ok{margin-top:10px;color:#08744a;font-weight:700}
+
+/* Funciones apagadas (ver src/funciones.js) */
+html:not(.f-ambulantes) [data-f="ambulantes"],
+html:not(.f-mandaditoLibre) [data-f="mandaditoLibre"]{display:none!important}

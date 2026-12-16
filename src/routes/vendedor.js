@@ -1,4 +1,5 @@
 import express, { Router } from 'express';
+import { FUNCIONES, siFuncion } from '../funciones.js';
 import { z } from 'zod';
 import { query } from '../db.js';
 import { ah, validar, HttpError } from '../util.js';
@@ -12,6 +13,7 @@ import { limpiarGrupos } from '../services/opciones.js';
 import { moverAmbulante, terminarRuta, llamadosDelPuesto, responderLlamado, cuotaAmbulante, VIGENCIA_MIN } from '../services/ambulantes.js';
 
 const r = Router();
+r.use(['/ruta', '/llamados'], siFuncion('ambulantes'));
 r.use(requiere('vendedor'));
 
 async function miPuesto(req) {
@@ -36,6 +38,7 @@ r.get('/', ah(async (req, res) => {
   // Si el saldo ya no alcanza para un pedido más, sus clientes no pueden pedirle: se le avisa arriba
   const { saldo } = await saldoDe({ puesto_id: p.id });
   const sinSaldo = saldo - cuotaPuesto() < reglasSaldo().minimo;
+  if (!FUNCIONES.ambulantes) p.ambulante = false;   // rutas del elotero apagadas
   res.json({ puesto: p, productos: productos.rows, propios: propios.rows, calif, ruta, cuota_llamado: cuotaAmbulante(), saldo, sin_saldo: sinSaldo, cuota_pedido: cuotaPuesto() });
 }));
 
@@ -221,8 +224,9 @@ r.post('/recargas', ah(async (req, res) => {
   const d = validar(z.object({
     monto: z.number().int().min(20, 'la recarga mínima es de $20').max(5000),
     referencia: z.string().trim().max(60).optional(),
+    comprobante: z.string({ required_error: 'sube la foto de tu comprobante' }).min(100, 'sube la foto de tu comprobante').max(600000, 'la foto es muy pesada'),
   }), req.body);
-  res.status(201).json({ recarga: await solicitarRecarga({ puesto_id: p.id }, d.monto, d.referencia) });
+  res.status(201).json({ recarga: await solicitarRecarga({ puesto_id: p.id }, d.monto, d.referencia, d.comprobante) });
 }));
 
 /** Ya no trabaja para el puesto: deja de recibir sus pedidos. */

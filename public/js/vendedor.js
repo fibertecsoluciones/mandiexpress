@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, ESTADOS, ic, confirmar, haceCuanto, timbre, activarSonido, sonidoActivo, hoja, estrellas, textoOpciones } from './comun.js';
+import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, ESTADOS, ic, confirmar, haceCuanto, timbre, activarSonido, sonidoActivo, hoja, estrellas, textoOpciones, reducirFoto as fotoDataUrl, metaTxt, comprobanteHtml } from './comun.js';
 import { elegirUbicacion } from './mapa.js';
 
 let puesto, productos = [], pedidos = [], propios = [], editando = null, domicilio = true, calif = null;
@@ -133,20 +133,28 @@ function pintarPropio() {
 }
 
 /* ---------- saldo del puesto: de aquí sale la cuota Mandi de cada pedido entregado ---------- */
-let saldoP = null, montoRecarga = 100;
-const TIPO_MOV = { bono: 'Bono de bienvenida', recarga: 'Recarga', cuota: 'Cuota Mandi', ajuste: 'Ajuste' };
+let saldoP = null, montoRecarga = 100, comprobanteP = null;
+const TIPO_MOV = { bono: 'Bono de bienvenida', meta: 'Bono por meta', recarga: 'Recarga', cuota: 'Cuota Mandi', ajuste: 'Ajuste' };
 async function cargarSaldoPuesto() { saldoP = await api('/api/mi-puesto/saldo'); pintarSaldoPuesto(); }
 function pintarSaldoPuesto() {
   const d = saldoP; if (!d) return;
   const bajo = d.saldo - d.cuota < d.minimo;
+  // Piloto: mientras le alcance, no ve su saldo ni la cuota; solo el avance de su bono
+  if (d.piloto && !bajo && !d.pendiente) {
+    $('#saldoPuesto').innerHTML = d.meta ? `<h2>Tu bono</h2>${metaTxt(d.meta, 'pedidos entregados')}` : '';
+    $('#saldoPuesto').classList.toggle('oculto', !d.meta);
+    return;
+  }
   $('#saldoPuesto').innerHTML = `<h2>Saldo Mandi del puesto</h2>
     <b style="display:block;font-size:1.6rem;color:${bajo ? '#b42318' : 'inherit'}">${dinero(d.saldo)}</b>
-    <p class="m">${bajo ? 'Sin saldo tus clientes no pueden pedirte. Recarga y vuelves a aparecer al momento en que Mandi confirme tu recarga.'
+    <p class="m">${bajo ? `${d.piloto ? 'Se terminó tu saldo de bienvenida. ' : ''}Sin saldo tus clientes no pueden pedirte. Recarga y vuelves a aparecer al momento en que Mandi confirme tu recarga.`
       : `Te alcanza para ${Math.max(0, Math.floor((d.saldo - d.minimo) / d.cuota))} pedidos. Cada pedido entregado descuenta ${dinero(d.cuota)}. Sin porcentajes ni mensualidad.`}${d.pendiente ? ` Recarga de ${dinero(d.pendiente)} por confirmar.` : ''}</p>
+    ${metaTxt(d.meta, 'pedidos entregados')}
     <details style="margin-top:10px" ${bajo ? 'open' : ''}><summary style="cursor:pointer;font-weight:700">Recargar</summary>
       <p class="m" style="white-space:pre-line;margin-top:8px">${esc(d.datosRecarga || 'Pide los datos de la cuenta al administrador.')}</p>
       <p style="margin-top:6px">Concepto: <b>${esc(d.concepto)}</b></p>
       <div class="seg" style="margin-top:8px">${[100, 200, 300, 500].map((m) => `<button type="button" data-monto-p="${m}" aria-pressed="${m === montoRecarga}">${dinero(m)}</button>`).join('')}</div>
+      ${comprobanteHtml('rFotoP')}
       <label for="rRefP">Folio o clave de rastreo (opcional)</label><input id="rRefP" maxlength="60">
       <p class="err" id="rErrP"></p>
       <button class="pri blk" type="button" id="recargarP" style="margin-top:10px">Ya transferí</button>
@@ -159,10 +167,19 @@ $('#saldoPuesto').addEventListener('click', async (e) => {
   const m = e.target.closest('[data-monto-p]');
   if (m) { montoRecarga = Number(m.dataset.montoP); for (const b of document.querySelectorAll('[data-monto-p]')) b.setAttribute('aria-pressed', b === m); return; }
   if (!e.target.closest('#recargarP')) return;
+  if (!comprobanteP) { $('#rErrP').textContent = 'Sube la foto de tu comprobante'; $('#rFotoPCaja').focus(); return; }
+  const b = $('#recargarP'); b.disabled = true;
   try {
-    await api('/api/mi-puesto/recargas', { method: 'POST', body: { monto: montoRecarga, referencia: $('#rRefP').value.trim() || undefined } });
+    await api('/api/mi-puesto/recargas', { method: 'POST', body: { monto: montoRecarga, referencia: $('#rRefP').value.trim() || undefined, comprobante: comprobanteP } });
+    comprobanteP = null;
     toast('Listo. Te avisamos cuando se confirme tu recarga'); await cargarSaldoPuesto();
-  } catch (err) { $('#rErrP').textContent = err.message; }
+  } catch (err) { $('#rErrP').textContent = err.message; b.disabled = false; }
+});
+$('#saldoPuesto').addEventListener('change', async (e) => {
+  if (e.target.id !== 'rFotoP') return;
+  const f = e.target.files?.[0]; if (!f) return;
+  try { comprobanteP = await fotoDataUrl(f, 1100); $('#rFotoPPrev').style.backgroundImage = `url(${comprobanteP})`; $('#rFotoPBtn').textContent = 'Cambiar'; $('#rErrP').textContent = ''; }
+  catch { $('#rErrP').textContent = 'No se pudo leer la foto. Prueba otra vez.'; }
 });
 $('#propio').addEventListener('click', async (e) => {
   const cl = e.target.closest('[data-copiar-link]');
@@ -597,7 +614,11 @@ try {
       timbre(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
       toast(`🛵 ${nombre} ya llegó por el pedido #${id}`);
     },
-    'saldo:cambio': (x) => { if (x?.estado === 'aplicado') toast('¡Tu recarga ya está en tu saldo!'); if (propios.length) cargarSaldoPuesto().catch(() => {}); },
+    'saldo:cambio': (x) => {
+      if (x?.meta) { timbre(); toast(`🎉 ¡Completaste 10 pedidos! Te regalamos ${dinero(x.meta)}`); }
+      else if (x?.estado === 'aplicado') toast('¡Tu recarga ya está en tu saldo!');
+      cargarSaldoPuesto().catch(() => {});
+    },
   });
   setInterval(cargarPedidos, 60000);
   setInterval(pintarPedidos, 30000);          // actualiza "Esperando X min"

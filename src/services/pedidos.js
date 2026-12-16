@@ -72,6 +72,19 @@ async function revisarCliente(c, telefono) {
   return tel;
 }
 
+/**
+ * Primer pedido de un número: hasta $200 en productos. Si era de broma, el repartidor (que le paga al puesto)
+ * pierde poco. Al recibir su primer pedido ya no tiene límite.
+ */
+export const TOPE_PRIMER_PEDIDO = 200;
+async function revisarTope(c, tel, monto) {
+  if (!(Number(monto) > TOPE_PRIMER_PEDIDO)) return;
+  const r = await c.query(
+    `SELECT COUNT(*)::int AS n FROM pedidos p JOIN clientes cl ON cl.id = p.cliente_id WHERE cl.telefono = $1 AND p.estado = 'entregado'`, [tel]);
+  if (r.rows[0].n > 0) return;
+  throw new HttpError(409, `Tu primer pedido puede ser de hasta ${dinero(TOPE_PRIMER_PEDIDO)} en productos. Cuando lo recibas, ya puedes pedir lo que quieras.`);
+}
+
 /** Crea o actualiza al cliente por su teléfono. Regresa { id, token_acceso }. */
 async function guardarCliente(c, cl, tel) {
   return c.query(
@@ -106,6 +119,10 @@ export async function crearMandadoLibre(d) {
   if (!d.cliente.direccion) throw new HttpError(400, 'Marca en el mapa a dónde te lo llevamos');
   const r = await tx(async (c) => {
     const tel = await revisarCliente(c, d.cliente.telefono);
+    if (Number(d.compra_max) > TOPE_PRIMER_PEDIDO) {
+      try { await revisarTope(c, tel, d.compra_max); }
+      catch { throw new HttpError(409, `En tu primer mandadito el repartidor puede comprar hasta ${dinero(TOPE_PRIMER_PEDIDO)}. Cuando lo recibas, ya puedes pedir más.`); }
+    }
     const recoger = d.recoger.lat != null ? { lat: d.recoger.lat, lng: d.recoger.lng } : null;
     const env = calcularEnvio(recoger, d.cliente, { ...tarifa(), cuota: cuotaLibre() });
     if (env.fuera) throw new HttpError(409, `Son unos ${env.km.toLocaleString('es-MX')} km y los mandaditos llegan hasta ${env.radio} km.`);
@@ -250,6 +267,7 @@ export async function crearPedidoGrupo(d) {
     const tel = await revisarCliente(c, d.cliente.telefono);
     const lineasDe = [];
     for (const [i, p] of puestos.entries()) lineasDe.push(await armarLineas(c, p, d.partes[i].items));
+    await revisarTope(c, tel, lineasDe.flat().reduce((s, l) => s + l.importe, 0));
     const env = envioGrupo(puestos, d.cliente);
     if (env.fuera) throw new HttpError(409, `Estás a unos ${env.km.toLocaleString('es-MX')} km y estos puestos entregan hasta ${env.radio} km.`);
     const servicio = Math.min(cuotaServicio(), env.base);
@@ -299,6 +317,7 @@ export async function crearPedido(d) {
 
     const lineas = await armarLineas(c, puesto, d.items);
     const subtotal = lineas.reduce((s, l) => s + l.importe, 0);
+    await revisarTope(c, telCli, subtotal);
     // Envío por distancia, calculado aquí con la ubicación del puesto y del cliente
     const env = d.modo === 'domicilio' ? calcularEnvio(puesto, d.cliente) : { envio: 0, km: null, repartidor: null };
     if (env.fuera) {

@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, distancia, minutos, ic, iniciales, submuestra, fmtDistancia, avanzarEnRuta, Seguidor, confirmar, mantenerPresionado, abrirChat, estrellas, textoOpciones } from './comun.js';
+import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, distancia, minutos, ic, iniciales, submuestra, fmtDistancia, avanzarEnRuta, Seguidor, confirmar, mantenerPresionado, abrirChat, estrellas, textoOpciones, reducirFoto, metaTxt, comprobanteHtml } from './comun.js';
 import { crearMapa } from './mapa.js';
 
 const usuario = await requiereRol('repartidor');
@@ -126,6 +126,12 @@ const kmTxt = (p) => (p.envio_km != null ? `${Number(p.envio_km).toLocaleString(
 const pagaAlPuesto = (p) => !esLibre(p) && p.metodo_pago === 'efectivo' && !p.repartidor_propio && !p.pagado_al_puesto;
 const aCobrar = (p) => (p.metodo_pago === 'transferencia' ? Number(p.total) - Number(p.subtotal) : Number(p.total));
 const esLibre = (p) => p.tipo === 'libre';
+/** Para la etiqueta de la tarjeta: corto, para que quepa en el celular. */
+function listoCorto(p) {
+  if (!p.listo_estimado) return 'Preparando';
+  const min = Math.round((new Date(p.listo_estimado) - Date.now()) / 60000);
+  return min > 0 ? `Listo en ${min} min` : 'Tardando más';
+}
 /** Cuándo estará listo, según lo que dijo el puesto al aceptar. */
 function listoTxt(p) {
   if (p.estado === 'listo') return 'Ya está listo';
@@ -246,7 +252,7 @@ function pintarActivo() {
 function pintarDisponibles() {
   $('#nDisp').textContent = disponibles.length ? `${disponibles.length}` : '';
   $('#disponibles').innerHTML = disponibles.map((p) => `<article class="orden">
-    <div class="top"><span><span class="gana">Ganas ${dinero(ganancia(p))}</span><span class="m km"> · ${kmTxt(p)}</span></span>${!esLibre(p) && p.estado === 'aceptado' && p.listo_estimado ? `<span class="chip info">${esc(listoTxt(p))}</span>` : ''}${esLibre(p) ? '<span class="chip brand">Mandadito</span>' : p.exclusivo ? '<span class="chip dark">De tu puesto</span>' : `<span class="chip ${p.estado === 'listo' ? 'ok' : 'info'}">${p.estado === 'listo' ? 'Listo' : 'Preparando'}</span>`}</div>
+    <div class="top"><span><span class="gana">Ganas ${dinero(ganancia(p))}</span><span class="m km"> · ${kmTxt(p)}</span></span>${esLibre(p) ? '<span class="chip brand">Mandadito</span>' : p.exclusivo ? '<span class="chip dark">De tu puesto</span>' : `<span class="chip ${p.estado === 'listo' ? 'ok' : 'info'}">${p.estado === 'listo' ? 'Listo' : listoCorto(p)}</span>`}</div>
     <div class="cuerpo">${ruta(p)}${enGrupo(p) ? `<p class="m" style="margin:4px 0">🛵 <b>${paradas(p).length} puestos, un solo viaje:</b> también ${esc(p.grupo.map((x) => x.puesto_nombre).join(' y '))} (aquí cerca)</p>` : ''}${esLibre(p) ? `<p class="mandado-txt" style="margin:6px 0">${esc((p.mandado || '').slice(0, 140))}${(p.mandado || '').length > 140 ? '…' : ''}</p><p class="m">${cobro(p)}</p>`
       : `<p class="m">${paradas(p).flatMap((x) => x.items).reduce((s, i) => s + (i.unidad === 'pieza' ? Number(i.cantidad) : 1), 0)} artículos · ${cobro(p)}</p>`}</div>
     <div class="acciones">${activo ? '<button class="dark" disabled>Termina tu mandadito actual</button>'
@@ -464,7 +470,8 @@ async function cargar() {
 
 /* ---------- saldo Mandi (prepago: la cuota de cada entrega se descuenta sola) ---------- */
 let verSaldo = false, detalleSaldo = null;
-const TIPO = { bono: 'Bono de bienvenida', recarga: 'Recarga', cuota: 'Cuota Mandi', ajuste: 'Ajuste' };
+const TIPO = { bono: 'Bono de bienvenida', meta: 'Bono por meta', recarga: 'Recarga', cuota: 'Cuota Mandi', ajuste: 'Ajuste' };
+let comprobante = null;
 function pintarSaldo() {
   if (miPuesto) {
     $('#saldoCaja').innerHTML = `<div class="panel"><span class="m">Eres mandadito de</span><b style="display:block;font-size:1.15rem">${esc(miPuesto)}</b><span class="m">Te llegan sus pedidos. La cuota de Mandi la paga el puesto.</span></div>`;
@@ -472,12 +479,19 @@ function pintarSaldo() {
   }
   const cuota = saldo.cuota || 5;
   const bajo = saldo.saldo < cuota * 2;
+  // Piloto: mientras le alcance, no ve su saldo ni la cuota; solo el avance de su bono
+  if (saldo.piloto && !bajo && !saldo.pendiente) {
+    const m = metaTxt(detalleSaldo?.meta, 'viajes');
+    $('#saldoCaja').innerHTML = m ? `<div class="panel">${m}</div>` : '';
+    return;
+  }
   $('#saldoCaja').innerHTML = `<div class="panel saldo ${bajo ? 'bajo' : ''}">
     <div class="fila" style="align-items:center">
       <span><span class="m">Saldo Mandi</span><b style="display:block;font-size:1.6rem">${dinero(saldo.saldo)}</b>
-        <span class="m">${saldo.pendiente ? `Recarga de ${dinero(saldo.pendiente)} por confirmar` : bajo ? 'Recarga para seguir tomando mandaditos' : `Te alcanza para ${Math.max(0, Math.floor((saldo.saldo - saldo.minimo) / cuota))} mandaditos`}</span></span>
+        <span class="m">${saldo.pendiente ? `Recarga de ${dinero(saldo.pendiente)} por confirmar` : bajo ? (saldo.piloto ? 'Se terminó tu saldo de bienvenida. Recarga para seguir tomando mandaditos' : 'Recarga para seguir tomando mandaditos') : `Te alcanza para ${Math.max(0, Math.floor((saldo.saldo - saldo.minimo) / cuota))} mandaditos`}</span></span>
       <button class="${bajo ? 'pri' : 'out'} sm" data-ver-saldo style="flex:none">${verSaldo ? 'Cerrar' : 'Recargar'}</button>
     </div>
+    ${metaTxt(detalleSaldo?.meta, 'viajes')}
     <div id="saldoDetalle" class="${verSaldo ? '' : 'oculto'}"></div></div>`;
   if (verSaldo) pintarDetalleSaldo();
 }
@@ -491,6 +505,7 @@ function pintarDetalleSaldo() {
     <p style="margin-top:6px">Concepto: <b>${esc(d.concepto)}</b></p>
     <form id="fRecarga" novalidate style="margin-top:12px"><b>2. Avísanos cuánto transferiste</b>
       <div class="seg" id="montos" style="margin-top:8px">${[50, 100, 200, 300].map((m) => `<button type="button" data-monto="${m}" aria-pressed="${m === 100}">${dinero(m)}</button>`).join('')}</div>
+      ${comprobanteHtml('rFoto')}
       <label for="rRef">Folio o clave de rastreo (opcional)</label><input id="rRef" maxlength="60" inputmode="text">
       <p class="err" id="rErr"></p>
       <button class="pri blk" style="margin-top:10px">Ya transferí</button>
@@ -502,7 +517,7 @@ function pintarDetalleSaldo() {
 }
 async function cargarSaldo() {
   detalleSaldo = await api('/api/mandaditos/saldo');
-  saldo = { saldo: detalleSaldo.saldo, pendiente: detalleSaldo.pendiente, minimo: detalleSaldo.minimo, cuota: detalleSaldo.cuota };
+  saldo = { saldo: detalleSaldo.saldo, pendiente: detalleSaldo.pendiente, minimo: detalleSaldo.minimo, cuota: detalleSaldo.cuota, piloto: detalleSaldo.piloto };
   pintarSaldo();
 }
 let montoRecarga = 100;
@@ -515,12 +530,20 @@ document.addEventListener('click', (e) => {
   const m = e.target.closest('[data-monto]');
   if (m) { montoRecarga = Number(m.dataset.monto); for (const b of document.querySelectorAll('[data-monto]')) b.setAttribute('aria-pressed', b === m); }
 });
+document.addEventListener('change', async (e) => {
+  if (e.target.id !== 'rFoto') return;
+  const f = e.target.files?.[0]; if (!f) return;
+  try { comprobante = await reducirFoto(f, 1100); $('#rFotoPrev').style.backgroundImage = `url(${comprobante})`; $('#rFotoBtn').textContent = 'Cambiar'; $('#rErr').textContent = ''; }
+  catch { $('#rErr').textContent = 'No se pudo leer la foto. Prueba otra vez.'; }
+});
 document.addEventListener('submit', async (e) => {
   if (e.target.id !== 'fRecarga') return;
   e.preventDefault();
+  if (!comprobante) { $('#rErr').textContent = 'Sube la foto de tu comprobante'; $('#rFotoCaja').focus(); return; }
   const b = e.target.querySelector('button.pri'); b.disabled = true;
   try {
-    await api('/api/mandaditos/recargas', { method: 'POST', body: { monto: montoRecarga, referencia: $('#rRef').value.trim() || undefined } });
+    await api('/api/mandaditos/recargas', { method: 'POST', body: { monto: montoRecarga, referencia: $('#rRef').value.trim() || undefined, comprobante } });
+    comprobante = null;
     toast('Listo. Te avisamos cuando se confirme tu recarga');
     await cargarSaldo();
   } catch (err) { $('#rErr').textContent = err.message; b.disabled = false; }
@@ -536,7 +559,8 @@ conectar({ tipo: 'repartidores' }, {
     sinLeer++; beep(); toast(`Cliente: ${mensaje.texto}`); pintarBotonChat();
   },
   'saldo:cambio': (x) => {
-    if (x?.estado === 'aplicado') { beep(); toast('¡Tu recarga ya está en tu saldo!'); }
+    if (x?.meta) { beep(); toast(`🎉 ¡Completaste 10 viajes! Te regalamos ${dinero(x.meta)}`); }
+    else if (x?.estado === 'aplicado') { beep(); toast('¡Tu recarga ya está en tu saldo!'); }
     else if (x?.estado === 'rechazado') toast('Tu recarga no se pudo confirmar. Revisa con el administrador.');
     cargar().catch(() => {}); if (verSaldo) cargarSaldo().catch(() => {});
   },

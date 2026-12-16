@@ -14,7 +14,9 @@ import repartidor from './routes/repartidor.js';
 import admin from './routes/admin.js';
 import integracion from './routes/integracion.js';
 import { vigilarExclusivos } from './services/pedidos.js';
-import { servirImagen, servirFotoPersona } from './services/imagenes.js';
+import { servirImagen, servirFotoPersona, servirImagenPrivada } from './services/imagenes.js';
+import { limpiarComprobantes } from './services/saldo.js';
+import { FUNCIONES } from './funciones.js';
 import { requiere } from './middleware/auth.js';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
@@ -46,7 +48,8 @@ app.use(helmet({
     },
   },
 }));
-app.use('/api/auth/registro', express.json({ limit: '400kb' }));   // trae la foto del repartidor
+app.use('/api/auth/registro', express.json({ limit: '1600kb' }));   // trae la INE, la selfie con INE y la foto del repartidor
+app.use(['/api/mi-puesto/recargas', '/api/mandaditos/recargas'], express.json({ limit: '700kb' }));   // trae el comprobante
 app.use(express.json({ limit: '50kb' }));
 
 const PgStore = pgSession(session);
@@ -74,6 +77,11 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Ruta no encontrada'
 // maxAge 0: el navegador revisa con ETag si cambió; así una versión nueva nunca se mezcla con archivos viejos
 app.get('/img/p/:id', servirImagen);   // fotos de productos (en la base de datos)
 app.get('/img/r/:id', requiere(), servirFotoPersona);   // fotos de repartidores: solo con sesión
+app.get('/img/a/:id', requiere('admin'), servirImagenPrivada);   // INE, selfie con INE y comprobantes: solo el admin
+// Funciones apagadas: sus páginas mandan al inicio
+const alInicio = (clave) => (req, res, next) => (FUNCIONES[clave] ? next() : res.redirect(302, '/'));
+app.get(['/cerca', '/cerca.html', '/l/:token'], alInicio('ambulantes'));
+app.get(['/mandadito', '/mandadito.html'], alInicio('mandaditoLibre'));
 app.use(express.static(pub, { extensions: ['html'], maxAge: 0 }));
 const pagina = (archivo) => (req, res) => res.sendFile(path.join(pub, archivo));
 app.get('/p/:token', pagina('seguimiento.html'));
@@ -93,4 +101,5 @@ iniciarSockets(server, sesion);
 
 const port = Number(process.env.PORT || 3000);
 vigilarExclusivos();
+limpiarComprobantes(); setInterval(limpiarComprobantes, 6 * 60 * 60 * 1000).unref();
 server.listen(port, () => console.log(`Mandi Express escuchando en http://localhost:${port}`));

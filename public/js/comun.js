@@ -1,5 +1,11 @@
 // Utilidades compartidas por todas las páginas.
 
+/* ---------- funciones encendidas ----------
+   Lo marcado con data-f="clave" se esconde hasta que el servidor dice que esa función está encendida
+   (la etiqueta <html> recibe la clase f-clave). */
+export const funciones = fetch('/api/funciones').then((r) => r.json()).catch(() => ({}));
+funciones.then((f) => { for (const [k, v] of Object.entries(f)) document.documentElement.classList.toggle(`f-${k}`, !!v); });
+
 /* ---------- íconos (trazos de 24×24) ---------- */
 const ICONOS = {
   home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
@@ -454,3 +460,27 @@ export function marcarCampo(input, msg) {
   if (!el) { el = document.createElement('p'); el.id = id; el.className = 'campo-err'; input.insertAdjacentElement('afterend', el); input.setAttribute('aria-describedby', id); }
   el.textContent = msg;
 }
+
+/** Reduce una foto en el celular antes de subirla (data URL JPEG). */
+export async function reducirFoto(f, max = 1100) {
+  const img = await createImageBitmap(f);
+  const k = Math.min(1, max / Math.max(img.width, img.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.8);
+}
+/** Avance hacia el bono por meta: "Llevas 4 de 10 pedidos para tu bono de $100". */
+export function metaTxt(m, palabra = 'pedidos') {
+  if (!m) return '';
+  if (m.cobrado) return `<p class="m meta-ok">🎉 Ya ganaste tu bono de ${dinero(m.monto)} por completar ${m.entregas} ${palabra}.</p>`;
+  const pct = Math.round((m.llevas / m.entregas) * 100);
+  return `<div class="meta"><p class="m">🎁 Llevas <b>${m.llevas} de ${m.entregas}</b> ${palabra} para tu bono de <b>${dinero(m.monto)}</b></p>
+    <div class="meta-barra" role="progressbar" aria-valuemin="0" aria-valuemax="${m.entregas}" aria-valuenow="${m.llevas}" aria-label="Avance para el bono"><span style="width:${pct}%"></span></div></div>`;
+}
+/** Bloque para subir el comprobante de una recarga. */
+export const comprobanteHtml = (id) => `<label for="${id}">Foto de tu comprobante</label>
+  <div class="foto-cara foto-doc" id="${id}Caja" tabindex="-1"><span class="foto-cara-img" id="${id}Prev" aria-hidden="true"></span>
+    <span><b>Obligatoria</b><br><span class="m">Del ticket de OXXO o la captura de tu transferencia.</span>
+      <label class="btn out sm" for="${id}" style="margin-top:8px;display:flex;width:max-content" id="${id}Btn">Subir foto</label></span>
+    <input type="file" id="${id}" accept="image/*" class="oculto"></div>`;

@@ -95,7 +95,9 @@ function pintarSolicitudes() {
           ? `Dueño: <b>${esc(u.nombre)}</b> · ${esc(u.telefono)}<br>${esc(CAT[u.mi_puesto_categoria] || '')} · ${esc(u.mi_puesto_direccion || '')}${u.mi_puesto_horario ? ' · ' + esc(u.mi_puesto_horario) : ''}<br>Link: /${esc(u.mi_puesto_slug || '')} · ${u.mi_puesto_lat != null ? `<a href="https://www.google.com/maps?q=${u.mi_puesto_lat},${u.mi_puesto_lng}" target="_blank" rel="noopener">Ver en el mapa</a>` : '<b style="color:#b54708">sin ubicación en el mapa</b>'}`
           : `${esc(u.telefono)} · ${esc(VEH[u.vehiculo] || '')}<br>${u.puesto_solicitado_nombre ? `Mandadito de <b>${esc(u.puesto_solicitado_nombre)}</b>` : 'Repartidor de Mandi (para todos)'}`}
         <br>Se registró ${new Date(u.registrado || u.creado).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</p>
-        <p class="m">Antes de aprobar, márcale por WhatsApp para confirmar que es quien dice${u.rol === 'repartidor' ? ' y que la foto es de su cara' : ''}.</p></div>
+        ${u.ine_foto_id || u.selfie_ine_id ? `<div class="doc-fotos">${u.ine_foto_id ? `<a href="/img/a/${u.ine_foto_id}" target="_blank" rel="noopener" style="background-image:url(/img/a/${u.ine_foto_id})" aria-label="Ver INE de ${esc(u.nombre)}"><span>INE</span></a>` : ''}${u.selfie_ine_id ? `<a href="/img/a/${u.selfie_ine_id}" target="_blank" rel="noopener" style="background-image:url(/img/a/${u.selfie_ine_id})" aria-label="Ver selfie con INE de ${esc(u.nombre)}"><span>Selfie con INE</span></a>` : ''}</div>`
+          : '<p class="m" style="margin-top:8px"><b style="color:#b54708">Sin fotos de INE</b></p>'}
+        <p class="m" style="margin-top:8px">Revisa que el nombre y la cara de la INE coincidan con la selfie${u.rol === 'repartidor' ? ' y con su foto de perfil' : ''}. Al aprobar o rechazar, la INE y la selfie se borran.</p></div>
       <div class="acciones"><a class="btn out redondo" style="flex:none" href="https://wa.me/52${esc(u.telefono)}" target="_blank" rel="noopener" aria-label="WhatsApp">${ic('chat', 20)}</a>
         <button class="out" data-sol="${u.id}" data-acc="rechazar">Rechazar</button><button class="ok" data-sol="${u.id}" data-acc="aprobar">Aprobar</button></div>
     </article>`).join('') : '';
@@ -224,8 +226,8 @@ async function cargarSaldos() {
   $('#nPendNav').innerHTML = n ? `<span class="num">${n}</span>` : '';
   $('#pendientes').innerHTML = saldos.pendientes.map((m) => `<article class="orden">
     <div class="top"><b>${esc(m.nombre)} · ${dinero(m.monto)}</b><span class="chip warn">Por confirmar</span></div>
-    <div class="cuerpo"><p class="m">${m.puesto_id ? 'Puesto · ' : ''}Concepto MANDI-${m.puesto_id ? 'P' + m.puesto_id : m.repartidor_id} · ${esc(m.telefono)}${m.referencia ? ` · folio ${esc(m.referencia)}` : ''}<br>${new Date(m.creado).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</p>
-      <p class="m">Revisa en tu banco que llegó antes de confirmar.</p></div>
+    <div class="cuerpo" style="display:flex;gap:12px;align-items:flex-start">${m.comprobante_id ? `<a class="comprobante-min" href="/img/a/${m.comprobante_id}" target="_blank" rel="noopener" style="background-image:url(/img/a/${m.comprobante_id})" aria-label="Ver comprobante de ${esc(m.nombre)}"></a>` : ''}<div><p class="m">${m.puesto_id ? 'Puesto · ' : ''}Concepto MANDI-${m.puesto_id ? 'P' + m.puesto_id : m.repartidor_id} · ${esc(m.telefono)}${m.referencia ? ` · folio ${esc(m.referencia)}` : ''}<br>${new Date(m.creado).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</p>
+      <p class="m">${m.comprobante_id ? 'Toca el comprobante para verlo grande y revisa en tu banco que llegó.' : 'Revisa en tu banco que llegó antes de confirmar.'}</p></div></div>
     <div class="acciones"><button class="out" data-rec="${m.id}" data-acc="rechazar">No llegó</button><button class="ok" data-rec="${m.id}" data-acc="confirmar">Confirmar ${dinero(m.monto)}</button></div>
   </article>`).join('') || `<div class="vacio" style="padding:18px">${ic('check', 32)}<p class="m">No hay recargas pendientes</p></div>`;
   $('#saldos').innerHTML = `<div class="lista-card">${saldos.repartidores.map((r) => `<div class="item" style="flex-wrap:wrap">

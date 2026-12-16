@@ -1,6 +1,8 @@
 import { query, tx } from '../db.js';
 import { HttpError } from '../util.js';
 import { emitir } from '../sockets.js';
+import { FUNCIONES } from '../funciones.js';
+import { guardarDataUrl, borrarImagen } from './imagenes.js';
 
 /**
  * Saldo Mandi (prepago). Hay dos tipos de cuenta:
@@ -11,10 +13,18 @@ import { emitir } from '../sockets.js';
  * Cada cuenta recibe un bono de bienvenida, recarga por transferencia (el admin la confirma con un toque)
  * y puede trabajar mientras su saldo, después de la cuota, no baje de SALDO_MINIMO.
  */
-const num = (v, def) => (v === undefined || v === '' || Number.isNaN(Number(v)) ? def : Number(v));
+/**
+ * Reglas fijas (en el código, no en variables):
+ *  - Bono de bienvenida al aprobar el registro: $50.
+ *  - Bono por meta: $100 al completar 10 pedidos entregados (solo cuentas que recibieron el de bienvenida).
+ *  - Saldo mínimo $0: sin saldo no se trabaja.
+ */
+export const BONO_BIENVENIDA = 50;
+export const BONO_META = 100;
+export const META_ENTREGAS = 10;
 export const reglasSaldo = () => ({
-  bono: num(process.env.BONO_BIENVENIDA, 100),
-  minimo: num(process.env.SALDO_MINIMO, -20),
+  bono: BONO_BIENVENIDA,
+  minimo: 0,
   datosRecarga: (process.env.RECARGA_DATOS || '').replace(/\\n/g, '\n'),   // en Railway se escribe \n para saltar de línea
 });
 
@@ -94,6 +104,43 @@ export async function cobrarCuota(c, pedido) {
        VALUES ($1,'cuota',$2,$3,$4) ON CONFLICT DO NOTHING`,
       [pedido.puesto_id, -pu, pedido.id, `Cuota del pedido #${pedido.id}`]);
   }
+  await revisarMeta(c, pedido);
+}
+
+/** Pedidos entregados que cuentan para la meta (un viaje de varios puestos cuenta como uno para el repartidor). */
+async function entregasDe(cuenta, c = { query }) {
+  const r = cuenta.puesto_id
+    ? await c.query(`SELECT COUNT(*)::int AS n FROM pedidos WHERE puesto_id = $1 AND estado = 'entregado'`, [cuenta.puesto_id])
+    : await c.query(`SELECT COUNT(DISTINCT COALESCE(grupo_id, id))::int AS n FROM pedidos WHERE repartidor_id = $1 AND estado = 'entregado'`, [cuenta.repartidor_id]);
+  return r.rows[0].n;
+}
+/** La meta aplica a quien recibió el bono de bienvenida (puestos y repartidores de Mandi aprobados). */
+async function aplicaMeta(cuenta, c = { query }) {
+  const [k, id] = col(cuenta);
+  const r = await c.query(
+    `SELECT EXISTS (SELECT 1 FROM movimientos_saldo WHERE ${k} = $1 AND tipo = 'bono') AS bono,
+            EXISTS (SELECT 1 FROM movimientos_saldo WHERE ${k} = $1 AND tipo = 'meta') AS cobrado`, [id]);
+  return r.rows[0];
+}
+/** Al entregar: si el puesto o el repartidor llegó a la meta, recibe el bono una sola vez. */
+async function revisarMeta(c, pedido) {
+  const cuentas = [];
+  if (pedido.puesto_id) cuentas.push({ puesto_id: pedido.puesto_id });
+  if (pedido.repartidor_id) {
+    const u = (await c.query('SELECT puesto_id FROM usuarios WHERE id = $1', [pedido.repartidor_id])).rows[0];
+    if (u && !u.puesto_id) cuentas.push({ repartidor_id: pedido.repartidor_id });
+  }
+  for (const cuenta of cuentas) {
+    const a = await aplicaMeta(cuenta, c);
+    if (!a.bono || a.cobrado) continue;
+    if (await entregasDe(cuenta, c) < META_ENTREGAS) continue;
+    const [k, id] = col(cuenta);
+    const r = await c.query(
+      `INSERT INTO movimientos_saldo (${k}, tipo, monto, nota) VALUES ($1,'meta',$2,$3) ON CONFLICT DO NOTHING RETURNING id`,
+      [id, BONO_META, `Bono por completar ${META_ENTREGAS} pedidos`]);
+    // Se avisa cuando ya se guardó el cambio de estado
+    if (r.rowCount) setTimeout(() => emitir(sala(cuenta), 'saldo:cambio', { meta: BONO_META }), 400);
+  }
 }
 
 /** Puestos cuyo saldo ya no alcanza para la cuota de un pedido más (no pueden recibir pedidos hasta recargar). */
@@ -119,18 +166,21 @@ export async function movimientos(cuenta, limite = 20) {
 export async function estadoDeCuenta(cuenta) {
   const { saldo, pendiente } = await saldoDe(cuenta);
   const { minimo, datosRecarga } = reglasSaldo();
-  return { saldo, pendiente, minimo, datosRecarga, concepto: conceptoDe(cuenta), movimientos: await movimientos(cuenta) };
+  const a = await aplicaMeta(cuenta);
+  const meta = a.bono ? { monto: BONO_META, entregas: META_ENTREGAS, llevas: Math.min(META_ENTREGAS, await entregasDe(cuenta)), cobrado: a.cobrado } : null;
+  return { saldo, pendiente, minimo, datosRecarga, concepto: conceptoDe(cuenta), meta, piloto: FUNCIONES.piloto, movimientos: await movimientos(cuenta) };
 }
 
 /** Avisa que ya transfirió. Queda pendiente hasta que el admin la confirme. */
-export async function solicitarRecarga(cuenta, monto, referencia) {
+export async function solicitarRecarga(cuenta, monto, referencia, comprobante) {
   const [k, id] = col(cuenta);
   const ya = await query(`SELECT COUNT(*)::int AS n FROM movimientos_saldo WHERE ${k} = $1 AND tipo = 'recarga' AND estado = 'pendiente'`, [id]);
   if (ya.rows[0].n >= 3) throw new HttpError(409, 'Ya tienes recargas esperando confirmación. Espera a que las revisen.');
+  const fotoId = await guardarDataUrl(comprobante);   // foto del comprobante: obligatoria
   const m = (await query(
-    `INSERT INTO movimientos_saldo (${k}, tipo, monto, estado, referencia, nota)
-     VALUES ($1,'recarga',$2,'pendiente',$3,'Recarga por transferencia') RETURNING *`,
-    [id, monto, referencia || null])).rows[0];
+    `INSERT INTO movimientos_saldo (${k}, tipo, monto, estado, referencia, nota, comprobante_id)
+     VALUES ($1,'recarga',$2,'pendiente',$3,'Recarga por transferencia',$4) RETURNING *`,
+    [id, monto, referencia || null, fotoId]).catch(async (e) => { await borrarImagen(fotoId); throw e; })).rows[0];
   emitir('admin', 'saldo:recarga', { id: m.id });
   return m;
 }
@@ -157,4 +207,11 @@ export async function ajustarSaldo(cuenta, monto, nota, adminId) {
      VALUES ($1,'ajuste',$2,$3,$4,now()) RETURNING *`, [id, monto, nota, adminId])).rows[0];
   emitir(sala(cuenta), 'saldo:cambio', { id: m.id });
   return m;
+}
+
+/** Comprobantes de recargas ya revisadas hace más de 30 días: se borran (la recarga queda registrada). */
+export async function limpiarComprobantes() {
+  await query(
+    `DELETE FROM imagenes WHERE id IN (SELECT comprobante_id FROM movimientos_saldo
+       WHERE comprobante_id IS NOT NULL AND estado <> 'pendiente' AND resuelto < now() - interval '30 days')`).catch(() => {});
 }

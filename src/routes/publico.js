@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { FUNCIONES, siFuncion } from '../funciones.js';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { query } from '../db.js';
@@ -12,6 +13,11 @@ import { calcularEnvio, cuotaPuesto } from '../envio.js';
 import { puestosSinSaldo } from '../services/saldo.js';
 
 const r = Router();
+
+/** Qué funciones están encendidas (el frontend esconde lo apagado). */
+r.get('/funciones', (req, res) => res.json(FUNCIONES));
+r.use('/mandadito', siFuncion('mandaditoLibre'));
+r.use(['/ambulantes', '/llamados'], siFuncion('ambulantes'));
 
 /**
  * Dónde se abre el mapa al marcar una ubicación: MAPA_CENTRO="lat,lng" en Railway,

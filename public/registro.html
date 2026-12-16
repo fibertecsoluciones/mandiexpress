@@ -40,7 +40,7 @@
         <div id="ubicPuesto"></div>
         <label for="pHor">Horario (opcional)</label><input id="pHor" maxlength="60" placeholder="7:00 a 11:00">
         <label class="fila" style="justify-content:space-between;align-items:center;margin-top:14px"><span>Llevo a domicilio</span><input id="pDom" type="checkbox" checked style="width:24px;height:24px;min-height:0;padding:0;accent-color:var(--brand)"></label>
-        <label class="fila" style="justify-content:space-between;align-items:center;margin-top:10px"><span>Vendo en ruta (elotero, pan en bici, triciclo…)<br><span class="m">Tus clientes te ven en el mapa y te llaman a su calle</span></span><input id="pAmb" type="checkbox" style="width:24px;height:24px;min-height:0;padding:0;accent-color:var(--brand);flex:none"></label>
+        <label class="fila" data-f="ambulantes" style="justify-content:space-between;align-items:center;margin-top:10px"><span>Vendo en ruta (elotero, pan en bici, triciclo…)<br><span class="m">Tus clientes te ven en el mapa y te llaman a su calle</span></span><input id="pAmb" type="checkbox" style="width:24px;height:24px;min-height:0;padding:0;accent-color:var(--brand);flex:none"></label>
       </div>
 
       <div id="cRep" class="oculto">
@@ -50,16 +50,31 @@
           <button type="button" data-veh="moto" aria-pressed="true">Moto</button><button type="button" data-veh="bici" aria-pressed="false">Bici</button>
           <button type="button" data-veh="auto" aria-pressed="false">Auto</button><button type="button" data-veh="pie" aria-pressed="false">A pie</button>
         </div>
-        <label for="fotoRep">Tu foto de cara</label>
+        <label for="fotoRep">Tu foto de perfil</label>
         <div class="foto-cara" id="fotoCaja" tabindex="-1">
           <span class="foto-cara-img" id="fotoPrev" aria-hidden="true"></span>
-          <span><b>El puesto la ve para saber que eres tú</b><br><span class="m">Sin lentes oscuros ni gorra, con buena luz.</span>
-            <label class="btn out sm" for="fotoRep" style="margin-top:8px;display:inline-flex" id="fotoBtn">Tomar foto</label></span>
+          <span><b>La ven el puesto y el cliente para saber que eres tú</b><br><span class="m">De frente, sin lentes oscuros ni gorra, con buena luz.</span>
+            <label class="btn out sm" for="fotoRep" style="margin-top:8px;display:flex;width:max-content" id="fotoBtn">Tomar foto</label></span>
           <input type="file" id="fotoRep" accept="image/*" capture="user" class="oculto">
         </div>
         <label for="codigo">¿Repartes para un puesto? Código del puesto (opcional)</label>
         <input id="codigo" maxlength="10" autocapitalize="characters" placeholder="Te lo da el puesto, ej. A1B2C3">
         <p class="m" style="margin-top:4px">Con el código, te llegan primero los pedidos de ese puesto. Sin código, repartes para todos.</p>
+      </div>
+
+      <h2 style="margin:22px 0 0;font-size:1rem">Verifica que eres tú</h2>
+      <p class="m" style="margin-top:4px">Estas dos fotos solo las ve Mandi para aprobar tu registro. Al revisarlo se borran.</p>
+      <div class="foto-cara foto-doc" id="ineCaja" tabindex="-1">
+        <span class="foto-cara-img" id="inePrev" aria-hidden="true"></span>
+        <span><b>Frente de tu INE</b><br><span class="m">Que se lean tu nombre y tu foto.</span>
+          <label class="btn out sm" for="ineFoto" style="margin-top:8px;display:flex;width:max-content" id="ineBtn">Tomar foto</label></span>
+        <input type="file" id="ineFoto" accept="image/*" capture="environment" class="oculto">
+      </div>
+      <div class="foto-cara foto-doc" id="selfieCaja" tabindex="-1">
+        <span class="foto-cara-img" id="selfiePrev" aria-hidden="true"></span>
+        <span><b>Selfie con tu INE</b><br><span class="m">Sostén tu INE junto a tu cara.</span>
+          <label class="btn out sm" for="selfieFoto" style="margin-top:8px;display:flex;width:max-content" id="selfieBtn">Tomar selfie</label></span>
+        <input type="file" id="selfieFoto" accept="image/*" capture="user" class="oculto">
       </div>
 
       <p class="err" id="err"></p>

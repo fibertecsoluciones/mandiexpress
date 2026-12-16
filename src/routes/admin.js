@@ -39,7 +39,7 @@ r.delete('/usuarios/:id/foto', ah(async (req, res) => {
 r.get('/usuarios', ah(async (req, res) => {
   const { rows } = await query(
     `SELECT u.id, u.rol, u.nombre, u.telefono, u.activo, u.creado, u.puesto_id, p.nombre AS puesto_nombre,
-            u.estado, u.vehiculo, u.registrado, u.foto_id, ps.nombre AS puesto_solicitado_nombre,
+            u.estado, u.vehiculo, u.registrado, u.foto_id, u.ine_foto_id, u.selfie_ine_id, ps.nombre AS puesto_solicitado_nombre,
             (SELECT json_build_object('promedio', ROUND(AVG(k.estrellas_repartidor)::numeric, 1), 'n', COUNT(k.estrellas_repartidor))
                FROM calificaciones k WHERE k.repartidor_id = u.id) AS calif,
             mp.nombre AS mi_puesto, mp.slug AS mi_puesto_slug, mp.categoria AS mi_puesto_categoria, mp.direccion AS mi_puesto_direccion, mp.horario AS mi_puesto_horario, mp.lat AS mi_puesto_lat, mp.lng AS mi_puesto_lng
@@ -82,6 +82,9 @@ r.post('/usuarios/:id/:accion(aprobar|rechazar)', ah(async (req, res) => {
     const x = (await c.query(
       `UPDATE usuarios SET estado = $2 WHERE id = $1 AND estado = 'pendiente' RETURNING *`, [id, aprobar ? 'aprobado' : 'rechazado'])).rows[0];
     if (!x) throw new HttpError(409, 'Ese registro ya fue revisado');
+    // La INE y la selfie con INE ya cumplieron: se borran (aprobado o rechazado). Solo queda la foto de perfil.
+    await c.query('UPDATE usuarios SET ine_foto_id = NULL, selfie_ine_id = NULL WHERE id = $1', [x.id]);
+    await c.query('DELETE FROM imagenes WHERE id = ANY($1::int[])', [[x.ine_foto_id, x.selfie_ine_id].filter(Boolean)]);
     if (!aprobar) return x;
     if (x.rol === 'vendedor') {
       const pu = (await c.query('UPDATE puestos SET activo = true WHERE usuario_id = $1 RETURNING id', [x.id])).rows;
@@ -194,7 +197,7 @@ r.get('/saldos', ah(async (req, res) => {
                   COALESCE(SUM(-m.monto) FILTER (WHERE m.estado = 'aplicado' AND m.tipo = 'cuota'), 0) AS cuotas
              FROM usuarios u LEFT JOIN movimientos_saldo m ON m.repartidor_id = u.id
             WHERE u.rol = 'repartidor' AND u.puesto_id IS NULL AND u.estado = 'aprobado' GROUP BY u.id ORDER BY u.nombre`),
-    query(`SELECT m.id, m.monto, m.referencia, m.creado, m.repartidor_id, m.puesto_id,
+    query(`SELECT m.id, m.monto, m.referencia, m.creado, m.repartidor_id, m.puesto_id, m.comprobante_id,
                   COALESCE(u.nombre, pu.nombre) AS nombre, COALESCE(u.telefono, v.telefono) AS telefono
              FROM movimientos_saldo m
              LEFT JOIN usuarios u ON u.id = m.repartidor_id

@@ -26,7 +26,7 @@
   <section id="tPedidos">
     <div class="stats"><div class="stat"><b id="kVendido">$0</b><span>Vendido hoy</span></div><div class="stat"><b id="kActivos">0</b><span>Pedidos activos</span></div></div>
     <button class="aviso-sonido oculto" id="activarSonido" type="button">🔔 Toca aquí para que te suenen los pedidos</button>
-    <div id="rutaCaja"></div>
+    <div id="rutaCaja" data-f="ambulantes"></div>
     <div id="pedidos"></div>
   </section>
 
@@ -51,7 +51,7 @@
       <label for="horario">Horario que ven los clientes</label>
       <input id="horario" maxlength="60" placeholder="7:00 a 11:00">
       <div class="item" style="padding:16px 0 4px;border:0"><span class="txt"><b>Llevo a domicilio</b><br><span class="m">Los repartidores llevan tus pedidos</span></span><button type="button" class="switch" id="domicilio" aria-pressed="true" aria-label="Llevo a domicilio"></button></div>
-      <div class="item" style="padding:12px 0 4px;border:0"><span class="txt"><b>Vendo en ruta</b><br><span class="m">Elotero, pan en bici, triciclo… Tus clientes te ven en el mapa y te llaman a su calle</span></span><button type="button" class="switch" id="ambulante" aria-pressed="false" aria-label="Vendo en ruta"></button></div>
+      <div class="item" data-f="ambulantes" style="padding:12px 0 4px;border:0"><span class="txt"><b>Vendo en ruta</b><br><span class="m">Elotero, pan en bici, triciclo… Tus clientes te ven en el mapa y te llaman a su calle</span></span><button type="button" class="switch" id="ambulante" aria-pressed="false" aria-label="Vendo en ruta"></button></div>
       <button class="pri blk" style="margin-top:16px">Guardar cambios</button>
     </form>
     <div class="panel" id="ubicacion"></div>

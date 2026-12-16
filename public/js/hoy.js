@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, conectar, iniciales, ic, CATEGORIAS, navCliente, esqueleto, invitarInstalar, estrellas } from './comun.js';
+import { $, esc, api, dinero, conectar, iniciales, ic, CATEGORIAS, navCliente, esqueleto, invitarInstalar, estrellas , funciones } from './comun.js';
 
 let cat = '', puestos = [], q = '';
 const ENVIO_TXT = (p) => (p.lleva_domicilio ? 'Envío a domicilio' : 'Solo para recoger');
@@ -79,6 +79,7 @@ async function pedidoEnCurso() {
 
 /* ¿Dónde anda el elotero? Vendedores en ruta ahora mismo */
 async function cargarAmbulantes() {
+  if (!(await funciones).ambulantes) return;
   try {
     const { ambulantes } = await api('/api/ambulantes');
     $('#ambCaja').innerHTML = `<a class="amb-banner" href="/cerca">${ambulantes.length ? '<span class="vivo" aria-hidden="true"></span>' : '🗺️'}

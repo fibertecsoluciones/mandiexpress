@@ -1,4 +1,5 @@
 import express, { Router } from 'express';
+import { FUNCIONES } from '../funciones.js';
 import { guardarImagen } from '../services/imagenes.js';
 import { z } from 'zod';
 import { query } from '../db.js';
@@ -25,7 +26,7 @@ r.get('/', ah(async (req, res) => {
   ]);
   // El mandadito de un puesto no maneja saldo: la cuota la paga su puesto
   const yo = (await query(`SELECT u.puesto_id, u.foto_id, p.nombre AS puesto FROM usuarios u LEFT JOIN puestos p ON p.id = u.puesto_id WHERE u.id = $1`, [req.usuario.id])).rows[0];
-  const saldo = yo?.puesto_id ? null : { ...(await saldoDe({ repartidor_id: req.usuario.id })), minimo: reglasSaldo().minimo, cuota: cuotaServicio() };
+  const saldo = yo?.puesto_id ? null : { ...(await saldoDe({ repartidor_id: req.usuario.id })), minimo: reglasSaldo().minimo, cuota: cuotaServicio(), piloto: FUNCIONES.piloto };
   // El teléfono del cliente solo se ve mientras lleva el pedido (para llamarle al llegar)
   for (const p of disponibles) delete p.cliente_tel;
   disponibles.forEach(sumarGrupo);
@@ -63,8 +64,9 @@ r.post('/recargas', ah(async (req, res) => {
   const d = validar(z.object({
     monto: z.number().int().min(20, 'la recarga mínima es de $20').max(5000),
     referencia: z.string().trim().max(60).optional(),
+    comprobante: z.string({ required_error: 'sube la foto de tu comprobante' }).min(100, 'sube la foto de tu comprobante').max(600000, 'la foto es muy pesada'),
   }), req.body);
-  res.status(201).json({ recarga: await solicitarRecarga({ repartidor_id: req.usuario.id }, d.monto, d.referencia) });
+  res.status(201).json({ recarga: await solicitarRecarga({ repartidor_id: req.usuario.id }, d.monto, d.referencia, d.comprobante) });
 }));
 
 /** Su foto de cara, una sola vez. Para cambiarla, el admin la quita y la vuelve a subir. */

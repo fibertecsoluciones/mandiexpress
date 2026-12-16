@@ -51,6 +51,9 @@ r.post('/registro', limiteRegistro, ah(async (req, res) => {
     nombre: z.string().trim().min(2, 'escribe tu nombre').max(60),
     telefono: z.string().min(10, 'el teléfono lleva 10 dígitos'),
     pin: z.string().regex(/^\d{4,6}$/, 'el PIN debe tener de 4 a 6 dígitos'),
+    // Verificación (privada, solo la ve el admin y se borra al aprobar o rechazar)
+    ine: z.string({ required_error: 'falta la foto de tu INE' }).min(100, 'falta la foto de tu INE').max(600000, 'la foto es muy pesada'),
+    selfie_ine: z.string({ required_error: 'falta tu selfie con la INE' }).min(100, 'falta tu selfie con la INE').max(600000, 'la foto es muy pesada'),
   };
   const d = validar(z.discriminatedUnion('tipo', [
     z.object({
@@ -85,12 +88,19 @@ r.post('/registro', limiteRegistro, ah(async (req, res) => {
   }
   const hash = await bcrypt.hash(d.pin, 10);
   // Foto de cara del repartidor: el puesto la ve para entregarle el pedido solo a él
-  const fotoId = d.tipo === 'repartidor' ? await guardarDataUrl(d.foto) : null;
+  const fotos = [];
+  const guarda = async (u) => { const id = await guardarDataUrl(u); fotos.push(id); return id; };
+  let fotoId = null, ineId, selfieId;
+  try {
+    fotoId = d.tipo === 'repartidor' ? await guarda(d.foto) : null;
+    ineId = await guarda(d.ine);
+    selfieId = await guarda(d.selfie_ine);
+  } catch (e) { for (const id of fotos) await borrarImagen(id); throw e; }
   const r2 = await tx(async (c) => {
     const u = (await c.query(
-      `INSERT INTO usuarios (rol, nombre, telefono, pin_hash, estado, vehiculo, puesto_solicitado, registrado, foto_id)
-       VALUES ($1,$2,$3,$4,'pendiente',$5,$6,now(),$7) RETURNING id`,
-      [d.tipo === 'puesto' ? 'vendedor' : 'repartidor', d.nombre, tel, hash, d.tipo === 'repartidor' ? d.vehiculo : null, puestoDe?.id ?? null, fotoId])).rows[0];
+      `INSERT INTO usuarios (rol, nombre, telefono, pin_hash, estado, vehiculo, puesto_solicitado, registrado, foto_id, ine_foto_id, selfie_ine_id)
+       VALUES ($1,$2,$3,$4,'pendiente',$5,$6,now(),$7,$8,$9) RETURNING id`,
+      [d.tipo === 'puesto' ? 'vendedor' : 'repartidor', d.nombre, tel, hash, d.tipo === 'repartidor' ? d.vehiculo : null, puestoDe?.id ?? null, fotoId, ineId, selfieId])).rows[0];
     if (d.tipo === 'puesto') {
       const slug = await slugLibre(c, d.puesto.nombre);
       await c.query(
@@ -100,7 +110,7 @@ r.post('/registro', limiteRegistro, ah(async (req, res) => {
           COLORES[Math.floor(Math.random() * COLORES.length)], d.puesto.direccion, d.puesto.lat ?? null, d.puesto.lng ?? null, d.puesto.ambulante]);
     }
     return u;
-  }).catch(async (e) => { if (fotoId) await borrarImagen(fotoId); throw e; });
+  }).catch(async (e) => { for (const id of fotos) await borrarImagen(id); throw e; });
   emitir('admin', 'registro:nuevo', { id: r2.id });
   res.status(201).json({ ok: true, puesto: puestoDe?.nombre || null });
 }));

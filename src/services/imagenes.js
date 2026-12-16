@@ -42,14 +42,30 @@ export async function servirFotoPersona(req, res, next) {
   } catch (e) { next(e); }
 }
 
-/** GET /img/p/:id — la URL cambia con cada foto nueva, así que se puede guardar en caché un año. */
+/** GET /img/p/:id — foto de producto (pública). La URL cambia con cada foto nueva, así que se puede guardar en caché un año. */
 export async function servirImagen(req, res, next) {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) return res.status(404).end();
-    const r = await query('SELECT datos, tipo FROM imagenes WHERE id = $1', [id]);
+    // Solo fotos de productos: la INE, las selfies, los comprobantes y las fotos de repartidores nunca salen por aquí
+    const r = await query('SELECT i.datos, i.tipo FROM imagenes i WHERE i.id = $1 AND EXISTS (SELECT 1 FROM productos p WHERE p.foto_id = i.id)', [id]);
     if (!r.rowCount) return res.status(404).end();
     res.set({ 'Content-Type': r.rows[0].tipo, 'Cache-Control': 'public, max-age=31536000, immutable' });
+    res.send(r.rows[0].datos);
+  } catch (e) { next(e); }
+}
+
+/** GET /img/a/:id — documentos privados (INE, selfie con INE, comprobantes). Solo el admin; sin caché compartida. */
+export async function servirImagenPrivada(req, res, next) {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(404).end();
+    const r = await query(
+      `SELECT i.datos, i.tipo FROM imagenes i WHERE i.id = $1 AND (
+         EXISTS (SELECT 1 FROM usuarios u WHERE u.ine_foto_id = i.id OR u.selfie_ine_id = i.id OR u.foto_id = i.id)
+      OR EXISTS (SELECT 1 FROM movimientos_saldo m WHERE m.comprobante_id = i.id))`, [id]);
+    if (!r.rowCount) return res.status(404).end();
+    res.set({ 'Content-Type': r.rows[0].tipo, 'Cache-Control': 'private, no-store' });
     res.send(r.rows[0].datos);
   } catch (e) { next(e); }
 }
