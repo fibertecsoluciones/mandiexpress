@@ -450,13 +450,23 @@ $('#nuevo').addEventListener('submit', async (e) => {
 
 /* ---------- pedidos ---------- */
 const CHIP = { enviado: 'warn', aceptado: 'info', listo: 'ok', en_camino: 'brand', entregado: 'ok', cancelado: 'no' };
+/** "Listo en 12 min" / "Ya se pasó el tiempo", según lo que el puesto dijo al aceptar. */
+function faltaTxt(p) {
+  if (!p.listo_estimado) return '';
+  const min = Math.round((new Date(p.listo_estimado) - Date.now()) / 60000);
+  return min > 0 ? `<p class="m falta">⏱️ Listo en <b>${min} min</b>${p.modo === 'domicilio' ? ' · el repartidor llega a esa hora' : ''}</p>`
+    : `<p class="m falta tarde">⏱️ <b>Ya se pasó el tiempo</b>${p.modo === 'domicilio' ? ': el repartidor puede estar esperando' : ''}</p>`;
+}
 // Efectivo con repartidor de Mandi: le cobra los productos al repartidor al entregárselos
 const cobraAlRepartidor = (p) => p.metodo_pago === 'efectivo' && !p.repartidor_propio;
 const porPagar = (p) => p.metodo_pago === 'transferencia' && !p.pago_confirmado;
 const botonPago = (p) => `<button class="ok" data-acc="pago" data-id="${p.id}">${ic('check', 18)}Ya me llegó el pago</button>`;
 const ACCIONES = {
-  enviado: (p) => `<button class="out" data-acc="cancelar" data-id="${p.id}">Rechazar</button><button class="ok" data-acc="aceptar" data-id="${p.id}">Aceptar</button>`,
-  aceptado: (p) => (porPagar(p) ? botonPago(p) : `<button class="pri" data-acc="listo" data-id="${p.id}">Marcar listo</button>`),
+  // Aceptar = decir en cuánto estará listo: así el repartidor llega justo a tiempo
+  enviado: (p) => `<div class="aceptar-caja"><b>Aceptar · ¿en cuánto lo tienes listo?</b>
+      <div class="tiempos">${[5, 10, 20, 30].map((m) => `<button class="ok" data-acc="aceptar" data-min="${m}" data-id="${p.id}">${m} min</button>`).join('')}</div>
+      <button class="ghost sm" data-acc="cancelar" data-id="${p.id}">Rechazar</button></div>`,
+  aceptado: (p) => `${faltaTxt(p)}${porPagar(p) ? botonPago(p) : `<button class="pri" data-acc="listo" data-id="${p.id}">Marcar listo</button>`}`,
   listo: (p) => (p.modo === 'recoger'
     ? (porPagar(p) ? botonPago(p)
       : `<button class="out" data-acc="no_vino" data-id="${p.id}">No vino</button><button class="ok" data-acc="entregado" data-id="${p.id}">Ya lo recogió</button>`)
@@ -548,7 +558,8 @@ $('#pedidos').addEventListener('click', async (e) => {
   }))) return;
   b.disabled = true;
   try {
-    await api(`/api/mi-puesto/pedidos/${b.dataset.id}/${b.dataset.acc}`, { method: 'POST' });
+    await api(`/api/mi-puesto/pedidos/${b.dataset.id}/${b.dataset.acc}`, { method: 'POST', body: b.dataset.min ? { minutos: Number(b.dataset.min) } : undefined });
+    if (b.dataset.acc === 'aceptar') toast(`Aceptado: listo en ${b.dataset.min} min`);
     if (b.dataset.acc === 'pagado') toast('Listo, ya va en camino');
     if (b.dataset.acc === 'soltar') toast('Listo, ya lo ven los repartidores de Mandi');
     await cargarPedidos();
@@ -581,6 +592,11 @@ try {
   conectar({ tipo: 'puesto' }, {
     'pedido:nuevo': cargarPedidos, 'pedido:estado': cargarPedidos,
     'llamado:nuevo': () => { cargarLlamados().catch(() => {}); },
+    // El repartidor tocó "Ya llegué": se le avisa al puesto con timbre
+    'repartidor:llego': ({ id, nombre }) => {
+      timbre(); if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+      toast(`🛵 ${nombre} ya llegó por el pedido #${id}`);
+    },
     'saldo:cambio': (x) => { if (x?.estado === 'aplicado') toast('¡Tu recarga ya está en tu saldo!'); if (propios.length) cargarSaldoPuesto().catch(() => {}); },
   });
   setInterval(cargarPedidos, 60000);

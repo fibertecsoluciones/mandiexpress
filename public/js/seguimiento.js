@@ -54,7 +54,10 @@ function eta() {
   const dest = ped.lat != null ? { lat: ped.lat, lng: ped.lng } : null;
   const pu = ped.puesto.lat != null ? { lat: ped.puesto.lat, lng: ped.puesto.lng } : null;
   if (ped.estado === 'enviado') return `${esc(ped.puesto.nombre)} va a confirmar tu pedido`;
-  if (ped.modo === 'recoger') return ped.estado === 'listo' ? 'Pasa a recogerlo al puesto' : ped.estado === 'aceptado' ? 'Te avisamos aquí cuando esté listo' : '';
+  const aprox = ped.estado === 'aceptado' && ped.listo_estimado && new Date(ped.listo_estimado) > new Date()
+    ? `Listo aprox. a las ${new Date(ped.listo_estimado).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' })}` : '';
+  if (ped.modo === 'recoger') return ped.estado === 'listo' ? 'Pasa a recogerlo al puesto' : ped.estado === 'aceptado' ? (aprox ? `${aprox}. Te avisamos aquí.` : 'Te avisamos aquí cuando esté listo') : '';
+  if (aprox && !ped.repartidor) return aprox;
   if (!ped.repartidor || !['aceptado', 'listo', 'en_camino'].includes(ped.estado)) return ped.estado === 'aceptado' || ped.estado === 'listo' ? 'Buscando repartidor…' : '';
   const nombre = esc(ped.repartidor.nombre);
   if (!ubic) return `${nombre} tomó tu mandadito`;

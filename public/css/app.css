@@ -429,3 +429,10 @@ input[aria-invalid=true],textarea[aria-invalid=true]{border-color:var(--danger);
 .pago-linea{margin:2px 0 6px;font-size:1rem}
 /* El mapa no se monta sobre el botón fijo de abajo */
 .picker{isolation:isolate}
+
+/* Aceptar con tiempo de preparación */
+.aceptar-caja{width:100%}
+.aceptar-caja .tiempos{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0 6px}
+.aceptar-caja .tiempos button{min-height:48px;padding:0 4px}
+.falta{width:100%;margin-bottom:6px}
+.falta.tarde{color:#b42318}

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { query } from '../db.js';
 import { ah, validar, HttpError } from '../util.js';
 import { requiere } from '../middleware/auth.js';
-import { cambiarEstado, detallePedidos, tomarMandadito, hoySQL, TZ, cuotaServicio, visibleParaRepartidor } from '../services/pedidos.js';
+import { cambiarEstado, detallePedidos, tomarMandadito, hoySQL, TZ, cuotaServicio, visibleParaRepartidor, casiListo } from '../services/pedidos.js';
 import { emitir } from '../sockets.js';
 import { mensajes, enviarMensaje, chatAbierto } from '../services/chat.js';
 import { saldoDe, reglasSaldo, estadoDeCuenta, solicitarRecarga } from '../services/saldo.js';
@@ -17,7 +17,8 @@ r.get('/', ah(async (req, res) => {
     // Libres para todos, más los exclusivos de su puesto si es mandadito de un puesto
     // De un grupo (varios puestos, un envío) solo se ofrece el principal, y cuando todos los puestos ya aceptaron
     detallePedidos(`pe.modo = 'domicilio' AND pe.repartidor_id IS NULL AND pe.estado IN ('aceptado','listo') AND (${visibleParaRepartidor('$1')})
-      AND (pe.grupo_id IS NULL OR (pe.grupo_id = pe.id AND NOT EXISTS (SELECT 1 FROM pedidos g WHERE g.grupo_id = pe.id AND g.estado = 'enviado')))`, [req.usuario.id]),
+      AND (pe.grupo_id IS NULL OR (pe.grupo_id = pe.id AND NOT EXISTS (SELECT 1 FROM pedidos g WHERE g.grupo_id = pe.id AND g.estado <> 'cancelado'
+           AND (g.estado = 'enviado' OR NOT ${casiListo('g')}))))`, [req.usuario.id]),
     detallePedidos(`pe.repartidor_id = $1 AND pe.estado IN ('aceptado','listo','en_camino') AND (pe.grupo_id IS NULL OR pe.grupo_id = pe.id)`, [req.usuario.id]),
     query(`SELECT COALESCE(SUM(COALESCE(pago_repartidor, envio)),0) AS total, COUNT(*)::int AS viajes FROM pedidos
             WHERE repartidor_id = $1 AND estado = 'entregado' AND ${hoySQL('actualizado', 2)}`, [req.usuario.id, TZ]),
@@ -115,6 +116,18 @@ r.get('/:id/chat', ah(async (req, res) => {
 r.post('/:id/chat', ah(async (req, res) => {
   const p = await miPedido(req);
   res.status(201).json({ mensaje: await enviarMensaje(p, 'repartidor', req.body?.texto) });
+}));
+
+/** "Ya llegué al puesto": se le avisa al puesto (por si aún no lo marca listo). */
+r.post('/:id/llegue', ah(async (req, res) => {
+  const p = (await query(
+    `SELECT pe.id, pe.puesto_id, pe.estado FROM pedidos pe WHERE pe.id = $1 AND pe.repartidor_id = $2 AND pe.estado IN ('aceptado','listo')`,
+    [Number(req.params.id), req.usuario.id])).rows[0];
+  if (!p) throw new HttpError(409, 'Ese pedido ya no está por recoger');
+  // En un grupo, se avisa a todos los puestos del viaje
+  const ids = (await query(`SELECT id, puesto_id FROM pedidos WHERE (id = $1 OR grupo_id = $1) AND estado IN ('aceptado','listo')`, [p.id])).rows;
+  for (const x of ids) emitir(`puesto:${x.puesto_id}`, 'repartidor:llego', { id: x.id, nombre: req.usuario.nombre });
+  res.json({ ok: true });
 }));
 
 r.post('/:id/:accion', ah(async (req, res) => {

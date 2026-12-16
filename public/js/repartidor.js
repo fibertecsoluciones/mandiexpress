@@ -126,6 +126,14 @@ const kmTxt = (p) => (p.envio_km != null ? `${Number(p.envio_km).toLocaleString(
 const pagaAlPuesto = (p) => !esLibre(p) && p.metodo_pago === 'efectivo' && !p.repartidor_propio && !p.pagado_al_puesto;
 const aCobrar = (p) => (p.metodo_pago === 'transferencia' ? Number(p.total) - Number(p.subtotal) : Number(p.total));
 const esLibre = (p) => p.tipo === 'libre';
+/** Cuándo estará listo, según lo que dijo el puesto al aceptar. */
+function listoTxt(p) {
+  if (p.estado === 'listo') return 'Ya está listo';
+  if (!p.listo_estimado) return 'Lo están preparando';
+  const min = Math.round((new Date(p.listo_estimado) - Date.now()) / 60000);
+  const hora = new Date(p.listo_estimado).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' });
+  return min > 0 ? `Listo en ${min} min (${hora})` : 'Está tardando un poco más';
+}
 const conCompra = (p) => esLibre(p) && Number(p.compra_max) > 0;
 // Mandadito libre: el repartidor paga la compra y el cliente le paga ticket + envío
 const cobroLibre = (p) => (!conCompra(p) ? `Cobra ${dinero(p.envio)} en efectivo`
@@ -169,7 +177,7 @@ function pintarActivo() {
         <button class="pri" style="min-height:60px;border-radius:18px;padding:0 16px">${ic('bag', 20)}Ya lo tengo</button></form>
        <span class="ayuda-mantener">Escribe lo que gastaste (máximo ${dinero(p.compra_max)}). Guarda el ticket para el cliente.</span>`
     : p.estado === 'listo' ? `<button class="pri blk" data-acc="recogido" style="min-height:60px;border-radius:18px">${ic('bag', 20)}${esLibre(p) ? 'Ya lo tengo' : 'Ya lo recogí'}</button>`
-      : '<p class="m">Esperando a que el vendedor lo marque listo…</p>';
+      : `<p class="m" style="margin-bottom:8px">${listoTxt(p)}</p><button class="out blk" data-llegue style="min-height:52px;border-radius:16px">${ic('pin', 18)}Ya llegué al puesto</button>`;
 
   if (mapaPedidoId !== p.id || !$('#mapa')) {      // mandadito nuevo: se arma todo, incluido el mapa
     $('#activo').innerHTML = '<div id="activoTitulo"></div><div class="mapa-mini" id="mapa"></div><div id="activoTarjeta"></div>';
@@ -238,7 +246,7 @@ function pintarActivo() {
 function pintarDisponibles() {
   $('#nDisp').textContent = disponibles.length ? `${disponibles.length}` : '';
   $('#disponibles').innerHTML = disponibles.map((p) => `<article class="orden">
-    <div class="top"><span><span class="gana">Ganas ${dinero(ganancia(p))}</span><span class="m km"> · ${kmTxt(p)}</span></span>${esLibre(p) ? '<span class="chip brand">Mandadito</span>' : p.exclusivo ? '<span class="chip dark">De tu puesto</span>' : `<span class="chip ${p.estado === 'listo' ? 'ok' : 'info'}">${p.estado === 'listo' ? 'Listo' : 'Preparando'}</span>`}</div>
+    <div class="top"><span><span class="gana">Ganas ${dinero(ganancia(p))}</span><span class="m km"> · ${kmTxt(p)}</span></span>${!esLibre(p) && p.estado === 'aceptado' && p.listo_estimado ? `<span class="chip info">${esc(listoTxt(p))}</span>` : ''}${esLibre(p) ? '<span class="chip brand">Mandadito</span>' : p.exclusivo ? '<span class="chip dark">De tu puesto</span>' : `<span class="chip ${p.estado === 'listo' ? 'ok' : 'info'}">${p.estado === 'listo' ? 'Listo' : 'Preparando'}</span>`}</div>
     <div class="cuerpo">${ruta(p)}${enGrupo(p) ? `<p class="m" style="margin:4px 0">🛵 <b>${paradas(p).length} puestos, un solo viaje:</b> también ${esc(p.grupo.map((x) => x.puesto_nombre).join(' y '))} (aquí cerca)</p>` : ''}${esLibre(p) ? `<p class="mandado-txt" style="margin:6px 0">${esc((p.mandado || '').slice(0, 140))}${(p.mandado || '').length > 140 ? '…' : ''}</p><p class="m">${cobro(p)}</p>`
       : `<p class="m">${paradas(p).flatMap((x) => x.items).reduce((s, i) => s + (i.unidad === 'pieza' ? Number(i.cantidad) : 1), 0)} artículos · ${cobro(p)}</p>`}</div>
     <div class="acciones">${activo ? '<button class="dark" disabled>Termina tu mandadito actual</button>'
@@ -418,6 +426,14 @@ document.addEventListener('click', async (e) => {
 });
 
 document.addEventListener('click', async (e) => {
+  const ll = e.target.closest('[data-llegue]');
+  if (ll && activo) {
+    ll.disabled = true;
+    try { await api(`/api/mandaditos/${activo.id}/llegue`, { method: 'POST' }); toast('Le avisamos al puesto que ya llegaste'); }
+    catch (err) { toast(err.message); }
+    setTimeout(() => { ll.disabled = false; }, 30000);   // para no estar timbrando al puesto
+    return;
+  }
   if (e.target.closest('[data-muestra]')) { mostrarEnPuesto(); return; }
   const t = e.target.closest('[data-tomar],[data-acc]'); if (!t) return;
   if (t.dataset.acc === 'no-esta' && !(await confirmar({

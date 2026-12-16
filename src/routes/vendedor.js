@@ -257,8 +257,8 @@ r.post('/pedidos/:id/pago', ah(async (req, res) => {
 r.post('/pedidos/:id/:accion', ah(async (req, res) => {
   const accion = req.params.accion;
   if (!['aceptar', 'listo', 'entregado', 'cancelar', 'pagado', 'no_vino'].includes(accion)) throw new HttpError(400, 'Acción no válida');
-  const p = await cambiarEstado(Number(req.params.id), accion, req.usuario);
-  res.json({ pedido: { id: p.id, estado: p.estado } });
+  const p = await cambiarEstado(Number(req.params.id), accion, req.usuario, { minutos: req.body?.minutos });
+  res.json({ pedido: { id: p.id, estado: p.estado, listo_estimado: p.listo_estimado } });
 }));
 
 export default r;

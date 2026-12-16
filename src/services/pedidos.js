@@ -444,6 +444,12 @@ export async function cambiarEstado(pedidoId, accion, usuario, extra = {}) {
       }
       if (accion === 'no_esta') await devolverExistencias(c, otros.map((o) => o.id));
     }
+    if (accion === 'aceptar') {
+      // ¿En cuánto estará listo? (5, 10, 20, 30 min…). Con eso se decide cuándo avisar a los repartidores
+      const min = Math.min(120, Math.max(1, Math.round(Number(extra.minutos) || 10)));
+      const r2 = await c.query('UPDATE pedidos SET listo_estimado = now() + make_interval(mins => $2) WHERE id = $1 RETURNING *', [p.id, min]);
+      u.rows[0] = r2.rows[0];
+    }
     if (accion === 'aceptar' && p.modo === 'domicilio' && p.grupo_id == null && await entregaPropia(c, p.puesto_id)) {
       // Primero solo para su mandadito; se suelta a todos al vencer (o nunca, si el puesto no puso tiempo)
       const ex = await c.query(
@@ -605,9 +611,18 @@ export async function entregaPropia(c, puestoId) {
  * - un repartidor de Mandi ve los que no están reservados para el mandadito del puesto.
  */
 export const visibleParaRepartidor = (param) =>
-  `CASE WHEN (SELECT puesto_id FROM usuarios WHERE id = ${param}) IS NOT NULL
+  `(CASE WHEN (SELECT puesto_id FROM usuarios WHERE id = ${param}) IS NOT NULL
         THEN pe.puesto_id = (SELECT puesto_id FROM usuarios WHERE id = ${param})
-        ELSE pe.exclusivo_hasta IS NULL OR pe.exclusivo_hasta <= now() END`;
+        ELSE pe.exclusivo_hasta IS NULL OR pe.exclusivo_hasta <= now() END) AND ${casiListo('pe')}`;
+
+/**
+ * Minutos antes de que esté listo en que el pedido les aparece a los repartidores
+ * (lo que tarda uno en llegar al puesto). Así ni la comida espera ni el repartidor espera.
+ */
+export const anticipoMin = () => { const n = Math.round(Number(process.env.ANTICIPO_REPARTIDOR_MIN ?? 7)); return Number.isFinite(n) && n >= 0 && n <= 60 ? n : 7; };
+/** SQL: el pedido ya está listo o le faltan pocos minutos (pedidos viejos, sin tiempo, se ven como antes). */
+export const casiListo = (a) =>
+  `(${a}.estado = 'listo' OR ${a}.listo_estimado IS NULL OR ${a}.listo_estimado <= now() + make_interval(mins => ${anticipoMin()}))`;
 
 /** El puesto suelta el pedido a todos los repartidores de Mandi (su mandadito no puede). */
 export async function soltarPedido(pedidoId, usuario) {
@@ -633,6 +648,12 @@ export function vigilarExclusivos() {
           WHERE repartidor_id IS NULL AND estado IN ('aceptado','listo')
             AND exclusivo_hasta <= now() AND exclusivo_hasta > now() - interval '31 seconds'`);
       for (const p of rows) { emitir('repartidores', 'mandaditos:cambio', { id: p.id }); emitir(`puesto:${p.puesto_id}`, 'pedido:estado', { id: p.id }); }
+      // Pedidos que acaban de entrar a "casi listo": ahora sí se les avisa a los repartidores
+      const casi = await query(
+        `SELECT id FROM pedidos WHERE repartidor_id IS NULL AND modo = 'domicilio' AND estado = 'aceptado'
+            AND listo_estimado - make_interval(mins => $1) <= now()
+            AND listo_estimado - make_interval(mins => $1) > now() - interval '31 seconds'`, [anticipoMin()]);
+      for (const p of casi.rows) emitir('repartidores', 'mandaditos:cambio', { id: p.id });
     } catch { /* se reintenta en la siguiente vuelta */ }
   }, 30000);
   t.unref();

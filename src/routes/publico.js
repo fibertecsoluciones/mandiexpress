@@ -203,7 +203,7 @@ r.get('/seguimiento/:token', ah(async (req, res) => {
       total: p.total, direccion_entrega: p.direccion_entrega, lat: p.lat, lng: p.lng, creado: p.creado, items: p.items,
       puesto: { nombre: p.puesto_nombre, slug: p.puesto_slug, lat: p.puesto_lat, lng: p.puesto_lng, direccion: p.puesto_direccion },
       repartidor: p.repartidor_nombre ? { nombre: p.repartidor_nombre } : null,
-      tipo: p.tipo, mandado: p.mandado, compra_max: p.compra_max, compra_real: p.compra_real, partes,
+      listo_estimado: p.listo_estimado, tipo: p.tipo, mandado: p.mandado, compra_max: p.compra_max, compra_real: p.compra_real, partes,
       chat: chatAbierto(p),
       calificado: p.estado === 'entregado' ? (await query('SELECT 1 FROM calificaciones WHERE pedido_id = $1', [p.id])).rowCount > 0 : null,
     },
