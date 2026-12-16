@@ -145,9 +145,18 @@ const conCompra = (p) => esLibre(p) && Number(p.compra_max) > 0;
 const cobroLibre = (p) => (!conCompra(p) ? `Cobra ${dinero(p.envio)} en efectivo`
   : p.compra_real != null ? `Cobra ${dinero(p.total)} (compra ${dinero(p.compra_real)} + envío)`
     : `Compra hasta ${dinero(p.compra_max)} · cobra el ticket + ${dinero(p.envio)} de envío`);
+/** Envío gratis que el puesto no pudo llevar: el puesto le paga al repartidor su envío al recoger. */
+const envioPuesto = (p) => Number(p.envio_puesto || 0);
+function pagoPuestoTxt(p) {
+  const ep = envioPuesto(p);
+  if (!ep) return `Paga ${dinero(p.subtotal)} al puesto`;
+  if (p.metodo_pago !== 'efectivo') return `El puesto te da ${dinero(ep)} de tu envío`;
+  const neto = Number(p.subtotal) - ep;
+  return neto >= 0 ? `Paga ${dinero(neto)} al puesto (ya te descuenta tu envío de ${dinero(ep)})` : `El puesto te da ${dinero(-neto)} (tu envío de ${dinero(ep)} menos los productos)`;
+}
 const cobro = (p) => esLibre(p) ? cobroLibre(p) : enGrupo(p) ? `Paga a cada puesto lo suyo · cobra ${dinero(p.total_grupo)} en efectivo` : (p.metodo_pago === 'transferencia'
-  ? `Productos pagados por transferencia · cobra ${dinero(aCobrar(p))} en efectivo`
-  : `Paga ${dinero(p.subtotal)} al puesto · cobra ${dinero(p.total)} en efectivo`);
+  ? `Productos pagados por transferencia · ${envioPuesto(p) ? `${pagoPuestoTxt(p).toLowerCase()} · ` : ''}cobra ${dinero(aCobrar(p))} en efectivo`
+  : `${pagoPuestoTxt(p)} · cobra ${dinero(p.total)} en efectivo`);
 let saldo = { saldo: 0, pendiente: 0, minimo: -20, cuota: 5 };
 let miPuesto = null;   // si es mandadito de un puesto, su puesto paga la cuota
 const alcanza = (p) => !!miPuesto || saldo.saldo - Number(p.servicio || 0) >= saldo.minimo;
@@ -176,7 +185,7 @@ function pintarActivo() {
     ? `<div class="aviso-pago">${ic('money', 22)}<span><b>Paga a cada puesto lo suyo</b><br>Cuando todos confirmen en su app, te sale el camino.</span></div>`
     : p.estado === 'listo' && pagaAlPuesto(p)
     // En efectivo el puesto confirma que le pagaste; entonces te sale el camino solo
-    ? `<div class="aviso-pago">${ic('money', 22)}<span><b>Paga ${dinero(p.subtotal)} al puesto</b><br>Cuando el puesto lo confirme en su app, te sale el camino.</span></div>`
+    ? `<div class="aviso-pago">${ic('money', 22)}<span><b>${pagoPuestoTxt(p)}</b><br>Cuando el puesto lo confirme en su app, te sale el camino.</span></div>`
     : p.estado === 'listo' && conCompra(p)
     // Mandadito con compra: escribe lo que dice el ticket (no puede pasar de lo autorizado)
     ? `<form class="pide-codigo" id="formGasto" novalidate><input id="gastoEnt" inputmode="decimal" placeholder="$ ticket" style="letter-spacing:0;font-size:1.3rem" aria-label="Cuánto gastaste">
@@ -202,7 +211,7 @@ function pintarActivo() {
           : esLibre(p) ? `<p class="mandado-txt" style="margin:8px 0">${esc(p.mandado || '')}</p>`
           : `<ul>${p.items.map((i) => `<li><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}${i.opciones?.length ? `<span class="opc-linea">${esc(textoOpciones(i.opciones))}</span>` : ''}</span></li>`).join('')}</ul>`}
         <p style="font-weight:700">${ic('money', 18).replace('class="ic"', 'class="ic" style="display:inline;vertical-align:-3px;margin-right:6px"')}${cobro(p)}</p>
-        ${!enCamino && !enGrupo(p) && pagaAlPuesto(p) ? `<p class="m" style="margin-top:4px">Al recoger le pagas <b>${dinero(p.subtotal)}</b> al puesto</p>` : ''}
+        ${!enCamino && !enGrupo(p) && pagaAlPuesto(p) ? `<p class="m" style="margin-top:4px">Al recoger: <b>${pagoPuestoTxt(p)}</b></p>` : ''}
         <p class="m" style="margin-top:4px">Ganas <b style="color:var(--ok)">${dinero(ganancia(p))}</b> · ${kmTxt(p)}</p>
         <p class="m" id="gps" style="margin-top:6px">${esc(gpsTxt)}</p>
         <p class="m" id="rutaEstado" style="margin-top:4px;font-weight:700">${rutaMsg ? `Ruta: ${esc(rutaMsg)}` : ''}</p>

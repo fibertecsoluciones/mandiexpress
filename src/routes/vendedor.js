@@ -1,4 +1,5 @@
 import express, { Router } from 'express';
+import { RADIO_GRATIS_KM, tarifa } from '../envio.js';
 import { FUNCIONES, siFuncion } from '../funciones.js';
 import { z } from 'zod';
 import { query } from '../db.js';
@@ -39,6 +40,7 @@ r.get('/', ah(async (req, res) => {
   const { saldo } = await saldoDe({ puesto_id: p.id });
   const sinSaldo = saldo - cuotaPuesto() < reglasSaldo().minimo;
   if (!FUNCIONES.ambulantes) p.ambulante = false;   // rutas del elotero apagadas
+  p.gratis_km = RADIO_GRATIS_KM; p.factor_calles = tarifa().factorCalles;
   res.json({ puesto: p, productos: productos.rows, propios: propios.rows, calif, ruta, cuota_llamado: cuotaAmbulante(), saldo, sin_saldo: sinSaldo, cuota_pedido: cuotaPuesto() });
 }));
 
@@ -263,7 +265,7 @@ r.post('/pedidos/:id/pago', ah(async (req, res) => {
 
 r.post('/pedidos/:id/:accion', ah(async (req, res) => {
   const accion = req.params.accion;
-  if (!['aceptar', 'listo', 'entregado', 'cancelar', 'pagado', 'no_vino', 'en_camino', 'entregar_puesto', 'no_estaba'].includes(accion)) throw new HttpError(400, 'Acción no válida');
+  if (!['aceptar', 'listo', 'entregado', 'cancelar', 'pagado', 'no_vino', 'en_camino', 'entregar_puesto', 'no_estaba', 'pasar_mandi'].includes(accion)) throw new HttpError(400, 'Acción no válida');
   const p = await cambiarEstado(Number(req.params.id), accion, req.usuario, { minutos: req.body?.minutos, codigo: req.body?.codigo });
   res.json({ pedido: { id: p.id, estado: p.estado, listo_estimado: p.listo_estimado, entrega_token: p.entrega_token } });
 }));

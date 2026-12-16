@@ -178,7 +178,8 @@ function pintar() {
     <small>Dáselo al repartidor solo cuando tengas tu pedido en la mano.</small></div>` : '';
   $('#detalle').innerHTML = `${libre() ? detalleLibre() : ped.partes ? detalleGrupo() : ped.items.map((i) => `<div class="linea"><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}${i.opciones?.length ? `<span class="opc-linea">${esc(textoOpciones(i.opciones))}</span>` : ''}</span><span>${dinero(i.importe)}</span></div>`).join('')
     + (ped.entrega_puesto ? `<div class="linea m"><span>Envío del puesto</span><span>${envioTotal() ? dinero(envioTotal()) : 'Gratis'}</span></div>`
-      : envioTotal() ? `<div class="linea m"><span>Envío</span><span>${dinero(envioTotal())}</span></div>` : '')
+      : envioTotal() ? `<div class="linea m"><span>Envío</span><span>${dinero(envioTotal())}</span></div>`
+      : ped.modo === 'domicilio' ? `<div class="linea m"><span>Envío</span><span>Gratis</span></div>` : '')
     + `<div class="linea total"><span>Total</span><span>${dinero(ped.total)}</span></div>`}
     ${cobroTxt()}
     ${ped.modo === 'domicilio' ? `<p class="m" style="margin-top:4px">${esc(ped.direccion_entrega || '')}</p>` : ''}

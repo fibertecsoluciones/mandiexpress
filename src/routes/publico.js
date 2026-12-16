@@ -9,7 +9,7 @@ import { crearPedido, crearPedidoGrupo, crearMandadoLibre, detallePedidos, cance
 import { mensajes, enviarMensaje, chatAbierto } from '../services/chat.js';
 import { ambulantesActivos, llamar, llamadoDeToken, cancelarLlamado } from '../services/ambulantes.js';
 import { emitir } from '../sockets.js';
-import { calcularEnvio, cuotaPuesto } from '../envio.js';
+import { calcularEnvio, cuotaPuesto, envioDelPuesto, RADIO_GRATIS_KM } from '../envio.js';
 import { puestosSinSaldo } from '../services/saldo.js';
 
 const r = Router();
@@ -76,7 +76,7 @@ r.get('/rescate', ah(async (req, res) => {
 r.get('/puestos/:slug', ah(async (req, res) => {
   const p = (await query(
     `SELECT id, nombre, slug, categoria, horario, abierto_hoy, lleva_domicilio, color, direccion, lat, lng,
-            pago_cuenta, pago_titular, envio_propio, CASE WHEN pausado_hasta > now() THEN pausado_hasta END AS pausado_hasta,
+            pago_cuenta, pago_titular, envio_propio, entrega_propia AS entrega_gratis, CASE WHEN pausado_hasta > now() THEN pausado_hasta END AS pausado_hasta,
             (SELECT json_build_object('promedio', ROUND(AVG(k.estrellas_puesto)::numeric, 1), 'n', COUNT(k.estrellas_puesto))
                FROM calificaciones k WHERE k.puesto_id = p.id) AS calif
        FROM puestos p WHERE slug = $1 AND activo`, [req.params.slug])).rows[0];
@@ -86,12 +86,14 @@ r.get('/puestos/:slug', ah(async (req, res) => {
       WHERE puesto_id = $1 AND activo ORDER BY orden, id`, [p.id])).rows;
   // Rescate de cierre: solo se manda si sigue vigente
   for (const x of productos) if (!ofertaActiva(x)) { x.oferta_precio = null; x.oferta_hasta = null; }
-  const { lat, lng, pago_cuenta, pago_titular, envio_propio, ...puesto } = p;
+  const { lat, lng, pago_cuenta, pago_titular, envio_propio, entrega_gratis, ...puesto } = p;
   puesto.acepta_transferencia = aceptaTransferencia(p);   // los datos de la cuenta se muestran hasta que se hace el pedido
   // Con mandadito propio (y saldo para la cuota), el puesto entrega y puede fijar su envío.
   // Si no, tarifa de Mandi hasta que el cliente comparta su ubicación.
   puesto.entrega_propia = p.lleva_domicilio && await entregaPropia({ query }, p.id);
-  const propio = puesto.entrega_propia && envio_propio != null ? Number(envio_propio) : null;
+  // Puesto con quien entregue: gratis hasta 1 km; el precio depende de la ubicación del cliente
+  puesto.gratis_km = p.lleva_domicilio && entrega_gratis ? RADIO_GRATIS_KM : null;
+  const propio = puesto.entrega_propia && !puesto.gratis_km && envio_propio != null ? Number(envio_propio) : null;
   puesto.envio_fijo = propio != null;
   puesto.sin_saldo = (await puestosSinSaldo([p.id], cuotaPuesto())).has(p.id);
   res.json({ puesto, productos, envio: propio ?? calcularEnvio(null, null).envio });
@@ -99,10 +101,14 @@ r.get('/puestos/:slug', ah(async (req, res) => {
 
 /** Cotiza el envío desde un puesto a una ubicación. El mismo cálculo que se cobra al crear el pedido. */
 r.get('/puestos/:slug/envio', ah(async (req, res) => {
-  const p = (await query('SELECT id, lat, lng, envio_propio FROM puestos WHERE slug = $1 AND activo', [req.params.slug])).rows[0];
+  const p = (await query('SELECT id, lat, lng, envio_propio, entrega_propia, lleva_domicilio FROM puestos WHERE slug = $1 AND activo', [req.params.slug])).rows[0];
   if (!p) throw new HttpError(404, 'Ese puesto no existe');
   const lat = Number(req.query.lat), lng = Number(req.query.lng);
   const cliente = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+  if (p.entrega_propia && p.lleva_domicilio) {
+    const e = envioDelPuesto(p, cliente);
+    return res.json({ envio: e.envio, km: e.km, exacto: e.exacto, fuera: e.fuera, radio: e.radio, gratis: e.gratis, gratis_km: RADIO_GRATIS_KM });
+  }
   const { envio, km, exacto, fuera, radio } = calcularEnvio(p, cliente);
   const propio = p.envio_propio != null && await entregaPropia({ query }, p.id);
   res.json({ envio: propio ? Number(p.envio_propio) : envio, km, exacto, fuera, radio });

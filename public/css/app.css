@@ -474,3 +474,10 @@ html:not(.f-repartidorPropio) [data-f="repartidorPropio"]{display:none!important
 .fila-copiar .m{grid-area:et;font-size:.8rem}
 .fila-copiar b{grid-area:val;font-variant-numeric:tabular-nums;word-break:break-word}
 .fila-copiar button{grid-area:bt;min-height:40px}
+
+.mapa-gratis{height:220px;border-radius:14px;overflow:hidden;margin-top:10px}
+.entrega-reg .opcion-entrega{cursor:pointer}
+.entrega-reg .opcion-entrega input{position:absolute;opacity:0;pointer-events:none}
+.entrega-reg .opcion-entrega:focus-within{outline:3px solid #f7b3cf;outline-offset:2px}
+.opcion-entrega .m{display:block}
+.opcion-entrega .m{font-weight:500}

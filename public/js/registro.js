@@ -70,7 +70,7 @@ $('#form').addEventListener('submit', async (e) => {
   if (!ok) return;
   const body = { tipo, nombre: $('#nombre').value.trim(), telefono: tel, pin: $('#pin').value, ine: docs.ine, selfie_ine: docs.selfie };
   if (tipo === 'puesto') {
-    body.puesto = { nombre: $('#pNombre').value.trim(), categoria: $('#pCat').value, direccion: $('#pDir').value.trim(), horario: $('#pHor').value.trim() || undefined, lleva_domicilio: $('#pDom').checked, ambulante: $('#pAmb').checked && document.documentElement.classList.contains('f-ambulantes') };
+    body.puesto = { nombre: $('#pNombre').value.trim(), categoria: $('#pCat').value, direccion: $('#pDir').value.trim(), horario: $('#pHor').value.trim() || undefined, entrega: document.querySelector('[name=pEntrega]:checked')?.value || 'mandi', ambulante: $('#pAmb').checked && document.documentElement.classList.contains('f-ambulantes') };
     if (selector?.movido()) Object.assign(body.puesto, selector.valor());
   } else {
     body.vehiculo = vehiculo;
@@ -89,4 +89,10 @@ $('#form').addEventListener('submit', async (e) => {
   } catch (err) {
     $('#err').textContent = err.message; b.disabled = false; b.textContent = 'Enviar registro';
   }
+});
+
+/* ¿Cómo entregas? Marca la opción elegida */
+document.addEventListener('change', (e) => {
+  if (e.target.name !== 'pEntrega') return;
+  document.querySelectorAll('.entrega-reg .opcion-entrega').forEach((l) => l.classList.toggle('sel', l.contains(e.target)));
 });

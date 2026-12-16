@@ -8,7 +8,7 @@
  *   - CUOTA_PUESTO ($3): se descuenta del saldo del puesto por cada pedido entregado (también los de recoger).
  * Con el mandadito propio del puesto solo se cobra la del puesto. El mandadito libre (sin puesto) lleva CUOTA_MANDADO_LIBRE ($6) en el envío.
  *
- * Con los valores de fábrica ($9 por km + $3): 1–3 km → $30, 4 km → $40, 5 km → $50, 8 km → $75.
+ * Con los valores de fábrica ($9 por km + $3, mínimo $25): 1–2 km → $25, 3 km → $30, 4 km → $40, 5 km → $50, 8 km → $75.
  * Los km por calle se estiman con la línea recta × ENVIO_FACTOR_CALLES (1.3), así no se gasta Google.
  */
 const num = (v, def) => (v === undefined || v === '' || Number.isNaN(Number(v)) ? def : Number(v));
@@ -26,7 +26,7 @@ export function tarifa() {
   return {
     base: num(e.ENVIO_BASE, 0),
     porKm: num(e.ENVIO_POR_KM, 9),
-    min: num(e.ENVIO_MIN, 30),
+    min: num(e.ENVIO_MIN, 25),
     max: num(e.ENVIO_MAX, 150),
     redondeo: num(e.ENVIO_REDONDEO, 5),
     factorCalles: num(e.ENVIO_FACTOR_CALLES, 1.3),
@@ -54,6 +54,18 @@ const tieneCoords = (p) => p && p.lat != null && p.lng != null && Number.isFinit
  *           cuota (de Mandi, incluida en el envío), repartidor (envío − cuota), exacto,
  *           fuera (true si está más lejos que ENVIO_RADIO_KM), radio }.
  */
+/**
+ * Puestos que "tienen quien entregue": gratis hasta este radio (km por calle, igual que la tarifa);
+ * más lejos cobran la tarifa de Mandi. Fijo en el código.
+ */
+export const RADIO_GRATIS_KM = 1;
+/** Envío de un puesto que entrega con su gente: 0 cerca, tarifa de Mandi lejos (o sin ubicación). */
+export function envioDelPuesto(puesto, cliente) {
+  const env = calcularEnvio(puesto, cliente);
+  const gratis = env.km != null && env.km <= RADIO_GRATIS_KM;
+  return { ...env, envio: gratis ? 0 : env.envio, gratis };
+}
+
 export function calcularEnvio(puesto, cliente, t = tarifa()) {
   let envio, km = null;
   if (tieneCoords(puesto) && tieneCoords(cliente)) {

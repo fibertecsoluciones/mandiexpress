@@ -37,7 +37,6 @@ function pintarPuesto() {
   pintarPausa();
   $('#horario').value = puesto.horario || '';
   domicilio = puesto.lleva_domicilio;
-  $('#domicilio').setAttribute('aria-pressed', domicilio);
   $('#ambulante').setAttribute('aria-pressed', !!puesto.ambulante);
   pintarRuta();
   $('#copiarLink').innerHTML = `${ic('copy', 20)}${esc(location.host)}/${esc(puesto.slug)}`;
@@ -58,11 +57,10 @@ $('#abierto').addEventListener('click', async () => {
     toast(puesto.abierto_hoy ? 'Ya apareces como abierto' : 'Ya no recibes pedidos hoy');
   } catch (e) { toast(e.message); }
 });
-$('#domicilio').addEventListener('click', () => { domicilio = !domicilio; $('#domicilio').setAttribute('aria-pressed', domicilio); });
 $('#ajustes').addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
-    ({ puesto } = await api('/api/mi-puesto', { method: 'PATCH', body: { horario: $('#horario').value.trim(), lleva_domicilio: domicilio } }));
+    ({ puesto } = await api('/api/mi-puesto', { method: 'PATCH', body: { horario: $('#horario').value.trim() } }));
     pintarPuesto(); toast('Cambios guardados');
   } catch (err) { toast(err.message); }
 });
@@ -102,42 +100,46 @@ $('#ubicacion').addEventListener('click', async (e) => {
 });
 
 /** ¿Quién entrega tus pedidos a domicilio? Repartidores de Mandi o el mismo puesto ("Yo los entrego"). */
-let quienEntrega = null, precioPropio = null;
+let quienEntrega = null, mapaGratis = null;
+const OPCIONES_ENTREGA = {
+  propia: { icono: 'store', titulo: 'Tengo quien entregue', txt: (km) => `Gratis hasta ${km} km de tu puesto. Más lejos cobras la tarifa de Mandi. Al salir le mandas un link por WhatsApp a quien entrega.` },
+  mandi: { icono: 'bike', titulo: 'Que entreguen los repartidores de Mandi', txt: () => 'El envío lo marca Mandi según la distancia.' },
+  no: { icono: 'bag', titulo: 'No entrego, solo para recoger', txt: () => 'Tus clientes pasan por su pedido.' },
+};
 function pintarQuienEntrega() {
-  if (!puesto.lleva_domicilio) {
-    $('#propio').innerHTML = `<h2>Entregas a domicilio</h2><p class="m">Activa "Llevo a domicilio" en Mi puesto para recibir pedidos a domicilio.</p>`;
-    return;
-  }
-  quienEntrega ??= puesto.entrega_propia ? 'puesto' : 'mandi';
-  precioPropio ??= puesto.entrega_propia && Number(puesto.envio_propio) > 0 ? Number(puesto.envio_propio) : null;
-  const yo = quienEntrega === 'puesto';
-  $('#propio').innerHTML = `<h2>¿Quién entrega tus pedidos a domicilio?</h2>
-    <button type="button" class="opcion-entrega ${yo ? '' : 'sel'}" data-quien="mandi" aria-pressed="${!yo}">
-      <b>${ic('bike', 18)} Repartidores de Mandi</b><span class="m">El envío lo marca Mandi según la distancia.</span></button>
-    <button type="button" class="opcion-entrega ${yo ? 'sel' : ''}" data-quien="puesto" aria-pressed="${yo}">
-      <b>${ic('store', 18)} Yo los entrego</b><span class="m">Tú o alguien de tu confianza, sin registrar a nadie. Al salir le mandas un link por WhatsApp.</span></button>
-    ${yo ? `<div class="seg" style="margin-top:4px"><button type="button" data-precio="gratis" aria-pressed="${precioPropio == null}">Gratis</button><button type="button" data-precio="cobro" aria-pressed="${precioPropio != null}">Cobro un envío</button></div>
-      ${precioPropio != null ? `<label for="precioPropio">¿Cuánto cobras de envío?</label><input id="precioPropio" type="number" inputmode="numeric" min="1" max="500" step="1" value="${precioPropio || ''}" placeholder="15">` : ''}
-      <p class="m" style="margin-top:8px">Tu cliente verá: "Envío del puesto: ${precioPropio ? dinero(precioPropio) : 'Gratis'}".</p>` : ''}
+  quienEntrega ??= !puesto.lleva_domicilio ? 'no' : puesto.entrega_propia ? 'propia' : 'mandi';
+  const km = puesto.gratis_km || 1;
+  $('#propio').innerHTML = `<h2>¿Cómo entregas a domicilio?</h2>
+    ${Object.entries(OPCIONES_ENTREGA).map(([k, o]) => `<button type="button" class="opcion-entrega ${quienEntrega === k ? 'sel' : ''}" data-quien="${k}" aria-pressed="${quienEntrega === k}">
+      <b>${ic(o.icono, 18)} ${o.titulo}</b><span class="m">${o.txt(km)}</span></button>`).join('')}
+    ${quienEntrega === 'propia' ? `<div id="mapaGratis" class="mapa-gratis" role="img" aria-label="Zona de envío gratis alrededor de tu puesto"></div>
+      <p class="m" style="margin-top:6px">El círculo es donde entregas <b>gratis</b>. Fuera de él, tu cliente paga la tarifa de Mandi y tú te quedas el envío (menos $6 de Mandi). Si algún día no puedes, lo pasas a un repartidor de Mandi.</p>` : ''}
     <p class="err" id="qErr"></p>
     <button class="pri blk" id="guardarQuien" type="button" style="margin-top:10px">Guardar</button>`;
+  mapaGratis?.remove(); mapaGratis = null;
+  if (quienEntrega === 'propia' && window.L && puesto.lat != null) {
+    const c = [Number(puesto.lat), Number(puesto.lng)];
+    try {
+      const el = $('#mapaGratis');
+      // Se crea con vista fija (la pestaña puede estar oculta); al verse, se ajusta al círculo
+      mapaGratis = L.map(el, { zoomControl: false, attributionControl: true, scrollWheelZoom: false }).setView(c, 14);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapaGratis);
+      // El kilómetro es por calle: en línea recta el círculo es un poco más chico
+      const radio = (km * 1000) / (puesto.factor_calles || 1.3);
+      const circulo = L.circle(c, { radius: radio, color: '#e4126b', weight: 2, fillColor: '#e4126b', fillOpacity: 0.12 }).addTo(mapaGratis);
+      L.circleMarker(c, { radius: 7, color: '#fff', weight: 3, fillColor: '#e4126b', fillOpacity: 1 }).addTo(mapaGratis);
+      const m = mapaGratis;
+      new ResizeObserver(() => { if (el.offsetWidth && m === mapaGratis) { m.invalidateSize(); m.fitBounds(circulo.getBounds(), { padding: [12, 12] }); } }).observe(el);
+    } catch { mapaGratis = null; }
+  }
 }
 $('#propio').addEventListener('click', async (e) => {
   const q = e.target.closest('[data-quien]');
   if (q) { quienEntrega = q.dataset.quien; pintarQuienEntrega(); return; }
-  const pr = e.target.closest('[data-precio]');
-  if (pr) { precioPropio = pr.dataset.precio === 'gratis' ? null : (precioPropio || 15); pintarQuienEntrega(); if (precioPropio) $('#precioPropio')?.focus(); return; }
   if (!e.target.closest('#guardarQuien')) return;
-  const yo = quienEntrega === 'puesto';
-  let envio = 0;
-  if (yo && precioPropio != null) {
-    envio = Math.round(Number($('#precioPropio').value));
-    if (!(envio >= 1 && envio <= 500)) { $('#qErr').textContent = 'Escribe cuánto cobras de envío, o elige Gratis'; return; }
-    precioPropio = envio;
-  }
   try {
-    ({ puesto } = await api('/api/mi-puesto', { method: 'PATCH', body: { entrega_propia: yo, ...(yo ? { envio_propio: envio } : {}) } }));
-    toast(yo ? `Listo: tú entregas, envío ${envio ? dinero(envio) : 'gratis'}` : 'Listo: entregan los repartidores de Mandi');
+    ({ puesto } = await api('/api/mi-puesto', { method: 'PATCH', body: { lleva_domicilio: quienEntrega !== 'no', entrega_propia: quienEntrega === 'propia' } }));
+    toast({ propia: 'Listo: tú entregas, gratis cerca de tu puesto', mandi: 'Listo: entregan los repartidores de Mandi', no: 'Listo: solo para recoger' }[quienEntrega]);
     pintarQuienEntrega();
   } catch (err) { $('#qErr').textContent = err.message; }
 });
@@ -519,11 +521,19 @@ const CHIP = { enviado: 'warn', aceptado: 'info', listo: 'ok', en_camino: 'brand
 function faltaTxt(p) {
   if (!p.listo_estimado) return '';
   const min = Math.round((new Date(p.listo_estimado) - Date.now()) / 60000);
-  return min > 0 ? `<p class="m falta">⏱️ Listo en <b>${min} min</b>${p.modo === 'domicilio' ? ' · el repartidor llega a esa hora' : ''}</p>`
-    : `<p class="m falta tarde">⏱️ <b>Ya se pasó el tiempo</b>${p.modo === 'domicilio' ? ': el repartidor puede estar esperando' : ''}</p>`;
+  const rep = p.modo === 'domicilio' && !p.entrega_puesto;
+  return min > 0 ? `<p class="m falta">⏱️ Listo en <b>${min} min</b>${rep ? ' · el repartidor llega a esa hora' : ''}</p>`
+    : `<p class="m falta tarde">⏱️ <b>Ya se pasó el tiempo</b>${rep ? ': el repartidor puede estar esperando' : ''}</p>`;
 }
 // Efectivo con repartidor de Mandi: le cobra los productos al repartidor al entregárselos
 const cobraAlRepartidor = (p) => p.metodo_pago === 'efectivo' && !p.repartidor_propio;
+/** Lo que se dan puesto y repartidor al recoger (con el envío que el puesto paga si no pudo llevarlo). */
+function pagadoTxt(p) {
+  const ep = Number(p.envio_puesto || 0), n = esc(p.repartidor_nombre);
+  if (!ep) return `${n} me pagó ${dinero(p.subtotal)}`;
+  const neto = Number(p.subtotal) - ep;
+  return neto >= 0 ? `${n} me pagó ${dinero(neto)} (ya con su envío de ${dinero(ep)})` : `Le di ${dinero(-neto)} a ${n} (su envío menos los productos)`;
+}
 const porPagar = (p) => p.metodo_pago === 'transferencia' && !p.pago_confirmado;
 const botonPago = (p) => `<button class="ok" data-acc="pago" data-id="${p.id}">${ic('check', 18)}Ya me llegó el pago</button>`;
 const ACCIONES = {
@@ -531,17 +541,20 @@ const ACCIONES = {
   enviado: (p) => `<div class="aceptar-caja"><b>Aceptar · ¿en cuánto lo tienes listo?</b>
       <div class="tiempos">${[5, 10, 20, 30].map((m) => `<button class="ok" data-acc="aceptar" data-min="${m}" data-id="${p.id}">${m} min</button>`).join('')}</div>
       <button class="ghost sm" data-acc="cancelar" data-id="${p.id}">Rechazar</button></div>`,
-  aceptado: (p) => `${faltaTxt(p)}${porPagar(p) ? botonPago(p) : p.entrega_puesto ? `<button class="pri" data-acc="en_camino" data-id="${p.id}">${ic('bike', 18)}Va en camino</button>` : `<button class="pri" data-acc="listo" data-id="${p.id}">Marcar listo</button>`}`,
-  listo: (p) => (p.entrega_puesto ? (porPagar(p) ? botonPago(p) : `<button class="pri" data-acc="en_camino" data-id="${p.id}">${ic('bike', 18)}Va en camino</button>`) : p.modo === 'recoger'
+  aceptado: (p) => `${faltaTxt(p)}${porPagar(p) ? botonPago(p) : p.entrega_puesto ? `<button class="pri" data-acc="en_camino" data-id="${p.id}">${ic('bike', 18)}Va en camino</button>` : `<button class="pri" data-acc="listo" data-id="${p.id}">Marcar listo</button>`}${rescateHtml(p)}`,
+  listo: (p) => (p.entrega_puesto ? `${porPagar(p) ? botonPago(p) : `<button class="pri" data-acc="en_camino" data-id="${p.id}">${ic('bike', 18)}Va en camino</button>`}${rescateHtml(p)}` : p.modo === 'recoger'
     ? (porPagar(p) ? botonPago(p)
       : `<button class="out" data-acc="no_vino" data-id="${p.id}">No vino</button><button class="ok" data-acc="entregado" data-id="${p.id}">Ya lo recogió</button>`)
     : p.repartidor_nombre
       // El puesto entrega el pedido en la mano: si es efectivo, primero cobra los productos al repartidor
-      ? `<button class="ok" data-acc="pagado" data-id="${p.id}">${ic('check', 18)}${cobraAlRepartidor(p) ? `${esc(p.repartidor_nombre)} me pagó ${dinero(p.subtotal)}` : `Ya se lo llevó ${esc(p.repartidor_nombre)}`}</button>`
+      ? `<button class="ok" data-acc="pagado" data-id="${p.id}">${ic('check', 18)}${cobraAlRepartidor(p) ? pagadoTxt(p) : `Ya se lo llevó ${esc(p.repartidor_nombre)}`}</button>${Number(p.envio_puesto) && !cobraAlRepartidor(p) ? `<p class="m" style="width:100%">Dale ${dinero(p.envio_puesto)} de su envío a ${esc(p.repartidor_nombre)}</p>` : ''}`
       : `<p class="m" style="display:flex;gap:8px;align-items:center">${ic('bike', 18)}Buscando repartidor…</p>`),
   en_camino: (p) => (p.entrega_puesto ? entregaPuestoHtml(p)
     : `<p class="m" style="display:flex;gap:8px;align-items:center">${ic('bike', 18)}En camino con ${esc(p.repartidor_nombre || 'el repartidor')}</p>`),
 };
+
+/** "Hoy no puedo": el pedido pasa a los repartidores de Mandi; el cliente paga lo mismo. */
+const rescateHtml = (p) => (p.entrega_puesto ? `<button class="ghost sm blk" data-acc="pasar_mandi" data-id="${p.id}" data-gratis="${Number(p.envio) ? '' : '1'}" style="margin-top:4px;flex:1 0 100%">Hoy no puedo, que lo lleve Mandi</button>` : '');
 
 /** Pedido que entrega el puesto, ya en camino: link para quien lo lleva, o entregar aquí con el código. */
 function entregaPuestoHtml(p) {
@@ -561,7 +574,8 @@ function entregaPuestoHtml(p) {
 /** Quién lleva el pedido; si espera al mandadito del puesto, botón para soltarlo a Mandi. */
 function repartoTxt(p) {
   if (p.modo !== 'domicilio' || !['aceptado', 'listo', 'en_camino'].includes(p.estado)) return '';
-  if (p.entrega_puesto) return p.estado === 'en_camino' ? `<p class="m">${ic('store', 16)} Lo entregas tú${p.entrega_lat != null ? ' · el cliente ya ve la ubicación en vivo' : ''}</p>` : `<p class="m">${ic('store', 16)} Lo entregas tú · envío ${Number(p.envio) ? dinero(p.envio) : 'gratis'}</p>`;
+  if (p.entrega_puesto) return p.estado === 'en_camino' ? `<p class="m">${ic('store', 16)} Lo entregas tú${p.entrega_lat != null ? ' · el cliente ya ve la ubicación en vivo' : ''}</p>`
+    : `<p class="m">${ic('store', 16)} Lo entregas tú · ${Number(p.envio) ? `envío ${dinero(p.envio)} (te quedas ${dinero(Number(p.envio) - (Number(p.cuota_puesto) - 3 > 0 ? 3 : 0))}${p.envio_km ? ` · ${String(p.envio_km)} km` : ''})` : `envío gratis${p.envio_km != null ? ` · ${String(p.envio_km)} km` : ''}`}</p>`;
   if (p.repartidor_nombre) {
     // Foto del repartidor: el pedido se entrega solo a esta persona
     const vehiculo = { moto: 'en moto', bici: 'en bici', auto: 'en auto', pie: 'a pie' }[p.repartidor_vehiculo] || '';
@@ -636,6 +650,12 @@ $('#pedidos').addEventListener('click', async (e) => {
   if (b.dataset.acc === 'cancelar' && !(await confirmar({
     titulo: `¿Rechazar el pedido #${b.dataset.id}?`, texto: 'El cliente verá que su pedido fue cancelado. Esto no se puede deshacer.', si: 'Sí, rechazar', no: 'No, regresar', peligro: true,
   }))) return;
+  if (b.dataset.acc === 'pasar_mandi' && !(await confirmar({
+    titulo: '¿Que lo lleve un repartidor de Mandi?',
+    texto: b.dataset.gratis ? 'Como el envío era gratis para tu cliente, tú le das $25 de envío al repartidor cuando pase por el pedido. Tu cliente sigue sin pagar envío.'
+      : 'El repartidor cobra el envío al cliente, como cualquier pedido de Mandi. Tú solo pagas tus $3.',
+    si: 'Sí, que lo lleve Mandi', no: 'Regresar',
+  }))) return;
   if (b.dataset.acc === 'no_estaba' && !(await confirmar({
     titulo: `¿El cliente del pedido #${b.dataset.id} no estaba?`, texto: 'Antes llámale y espera unos minutos. Se cancela y ese cliente ya no podrá pedir hasta que Mandi lo revise.', si: 'Sí, no estaba', no: 'Regresar', peligro: true,
   }))) return;
@@ -655,6 +675,7 @@ $('#pedidos').addEventListener('click', async (e) => {
     if (b.dataset.acc === 'pagado') toast('Listo, ya va en camino');
     if (b.dataset.acc === 'soltar') toast('Listo, ya lo ven los repartidores de Mandi');
     if (b.dataset.acc === 'en_camino') toast('En camino. Manda el link a quien lo entrega');
+    if (b.dataset.acc === 'pasar_mandi') toast('Listo, ya lo ven los repartidores de Mandi');
     if (b.dataset.acc === 'entregar_puesto') toast('¡Pedido entregado!');
     await cargarPedidos();
   }

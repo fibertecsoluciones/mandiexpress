@@ -14,7 +14,8 @@ function leer(k, def) { try { return JSON.parse(localStorage.getItem(k)) ?? def;
 function guardar(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* sin almacenamiento */ } }
 
 const paso = (p) => (p.unidad === 'pieza' ? 1 : 0.5);
-const fmtCant = (c, u) => (u === 'pieza' ? String(c) : `${c} ${u}`);
+const PLURAL = { orden: 'órdenes', litro: 'litros', paquete: 'paquetes' };
+const fmtCant = (c, u) => (u === 'pieza' ? String(c) : `${c} ${Number(c) !== 1 && PLURAL[u] ? PLURAL[u] : u}`);
 
 $('#icAtras').innerHTML = ic('back');
 $('#regresar').innerHTML = ic('back');
@@ -95,9 +96,10 @@ function pintarTienda() {
     <div class="meta" style="margin-top:14px">
       ${puesto.horario ? `<span>${ic('clock', 16)}${esc(puesto.horario)}</span>` : ''}
       <span>${ic(puesto.lleva_domicilio ? 'bike' : 'store', 16)}${!puesto.lleva_domicilio ? 'Solo para recoger'
-        : puesto.entrega_propia ? `Entrega propia del puesto${puesto.envio_fijo ? ' · ' + dinero(envio) : ''}` : 'Envío según distancia'}</span>
+        : puesto.gratis_km ? 'Lo entrega el mismo puesto' : puesto.entrega_propia ? `Entrega propia del puesto${puesto.envio_fijo ? ' · ' + dinero(envio) : ''}` : 'Envío según distancia'}</span>
     </div>
-    ${puesto.entrega_propia ? '<span class="chip propia" style="margin-top:10px">🛵 Este puesto tiene su propio mandadito</span>' : ''}`;
+    ${puesto.gratis_km ? `<span class="chip propia" style="margin-top:10px">🎁 Envío gratis cerca del puesto (hasta ${puesto.gratis_km} km)</span>`
+      : puesto.entrega_propia ? '<span class="chip propia" style="margin-top:10px">🛵 Este puesto tiene su propio mandadito</span>' : ''}`;
   $('#productos').innerHTML = productos.map((p) => {
     const c = enCarrito(p), puede = p.disponible && puesto.abierto_hoy && !pausado(), tope = c >= quedan(p);
     const ctrl = !puede ? `<span class="chip no">${p.disponible ? 'No disponible' : 'Agotado'}</span>`
@@ -144,14 +146,15 @@ function pintarPedido() {
   $('#lineas').innerHTML = lineas().map((l) => `<div class="linea"><span>${esc(fmtCant(l.c, l.p.unidad))}${l.p.unidad === 'pieza' ? ' ×' : ''} ${esc(l.p.nombre)}${l.sel.length ? `<span class="opc-linea">${esc(elegidasTxt(l.p, l.sel))}</span>` : ''}${l.i != null ? `<button type="button" class="ghost sm" data-quitar-combo="${l.i}" style="min-height:30px;padding:0 8px;margin-top:2px">Quitar</button>` : ''}</span><b>${dinero(l.imp)}</b></div>`).join('')
     + `<div class="linea m"><span>Subtotal${grupoActivo() ? ` (${partesConAlgo().length} puestos)` : ''}</span><span>${dinero(subtotalTodo())}</span></div>`
     + (!envioConocido() ? `<div class="linea m"><span>Envío</span><span>Marca tu ubicación</span></div>`
-      : envioActual() ? `<div class="linea m"><span>Envío${grupoActivo() ? ' (un solo viaje)' : ''}</span><span>${dinero(envioActual())}</span></div>` : '')
+      : envioActual() ? `<div class="linea m"><span>Envío${grupoActivo() ? ' (un solo viaje)' : ''}</span><span>${dinero(envioActual())}</span></div>`
+      : aDomicilio() ? `<div class="linea m"><span>Envío</span><span style="color:var(--ok);font-weight:700">Gratis</span></div>` : '')
     + `<div class="linea total"><span>Total</span><span>${totalTxt()}</span></div>`
     + (pago === 'transferencia' ? `<p class="m" style="margin-top:6px">Transfieres ${dinero(subtotal())} al puesto${aDomicilio() ? ` y pagas ${dinero(envioActual())} de envío en efectivo al recibir` : ''}.</p>` : '');
   const opt = (grupo, k, l, sub, sel) => `<button type="button" data-${grupo}="${k}" aria-pressed="${sel}">${l}<small>${sub}</small></button>`;
   if (grupoActivo()) { modo = 'domicilio'; pago = 'efectivo'; }
   $('#modos').innerHTML = grupoActivo() ? opt('modo', 'domicilio', 'A domicilio', 'Un solo envío', true) : puesto.lleva_domicilio
     ? opt('modo', 'domicilio', puesto.entrega_propia ? 'Entrega del puesto' : 'A domicilio',
-        lejos ? `Solo hasta ${lejos.radio} km` : ubic || puesto.envio_fijo ? '+' + dinero(envio) : 'Según tu ubicación', modo === 'domicilio')
+        lejos ? `Solo hasta ${lejos.radio} km` : ubic || puesto.envio_fijo ? (Number(envio) ? '+' + dinero(envio) : 'Envío gratis') : puesto.gratis_km ? `Gratis cerca` : 'Según tu ubicación', modo === 'domicilio')
       + opt('modo', 'recoger', 'Paso a recoger', 'Gratis', modo === 'recoger')
     : opt('modo', 'recoger', 'Paso a recoger', 'Este puesto no lleva', true);
   $('#modos').style.gridTemplateColumns = puesto.lleva_domicilio ? '' : '1fr';
@@ -292,7 +295,8 @@ async function cotizarEnvio() {
     const c = await api(`/api/puestos/${encodeURIComponent(slug)}/envio?lat=${ubic.lat}&lng=${ubic.lng}`);
     envio = c.envio; envioKm = c.km;
     lejos = c.fuera ? { km: c.km, radio: c.radio } : null;
-    $('#ubicTxt').textContent = lejos ? '' : `📍 Listo: envío ${dinero(c.envio)}. El repartidor llega directo a este punto.`;
+    $('#ubicTxt').textContent = lejos ? '' : c.gratis ? '📍 ¡Estás cerca! Envío gratis: el puesto te lo lleva.'
+      : c.gratis_km ? `📍 Listo: envío ${dinero(c.envio)} (gratis solo a menos de ${c.gratis_km} km).` : `📍 Listo: envío ${dinero(c.envio)}. El repartidor llega directo a este punto.`;
     pintarPedido();
   } catch { /* se queda la tarifa fija */ }
 }

@@ -3,7 +3,7 @@ import { FUNCIONES } from '../funciones.js';
 import { HttpError, normalizarTelefono, token, telefonoWhatsApp, dinero } from '../util.js';
 import { emitir } from '../sockets.js';
 import { randomInt } from 'node:crypto';
-import { calcularEnvio, cuotaServicio, cuotaPuesto, cuotaLibre, tarifa, metros } from '../envio.js';
+import { calcularEnvio, cuotaServicio, cuotaPuesto, cuotaLibre, tarifa, metros, envioDelPuesto } from '../envio.js';
 import { cobrarCuota, revisarSaldoParaTomar, alcanza, puestosSinSaldo } from './saldo.js';
 import { elegirOpciones, textoOpciones } from './opciones.js';
 
@@ -42,7 +42,11 @@ const TRANSICIONES = {
   en_camino:       { rol: 'vendedor', de: ['aceptado', 'listo'], a: 'en_camino', soloModo: 'domicilio', delPuesto: true },
   entregar_puesto: { rol: 'vendedor', de: ['en_camino'],         a: 'entregado', soloModo: 'domicilio', delPuesto: true },
   no_estaba:       { rol: 'vendedor', de: ['en_camino'],         a: 'cancelado', soloModo: 'domicilio', delPuesto: true },
+  // "Hoy no puedo, que lo lleve Mandi": pasa a los repartidores sin cambiar lo que paga el cliente
+  pasar_mandi:     { rol: 'vendedor', de: ['aceptado', 'listo'], a: null,        soloModo: 'domicilio', delPuesto: true },
 };
+/** Si el envío era gratis y lo lleva Mandi, el puesto le paga al repartidor el mínimo de la tarifa. */
+const envioRescate = () => tarifa().min;
 /** Una vez que el pedido del puesto va en camino, se cierra solo a las 3 h si nadie reportó "no me llegó". */
 export const CIERRE_ENTREGA_H = 3;
 
@@ -334,11 +338,12 @@ export async function crearPedido(d) {
     }
     // Si el puesto entrega con su propio mandadito y fijó su precio, se usa ese
     const delPuesto = d.modo === 'domicilio' && await entregaDelPuesto(c, puesto.id);
-    const envio = delPuesto ? Number(puesto.envio_propio ?? 0)
+    // Puesto con quien entregue: gratis hasta 1 km; más lejos, la tarifa de Mandi (y paga las dos cuotas)
+    const envio = delPuesto ? envioDelPuesto(puesto, d.cliente).envio
       : d.modo === 'domicilio' && puesto.envio_propio != null && await repartidorPropioActivo(c, puesto.id) ? Number(puesto.envio_propio) : env.envio;
     // La cuota de Mandi va DENTRO del envío: el cliente no la ve aparte ni la paga de más.
-    // Si entrega el puesto, no hay repartidor de Mandi: solo paga el puesto su cuota.
     const servicio = d.modo === 'domicilio' && !delPuesto ? Math.min(cuotaServicio(), envio) : 0;
+    const cuotaP = cuotaPuesto() + (delPuesto && envio > 0 ? cuotaServicio() : 0);
 
     const tel = telCli;
     const cli = await guardarCliente(c, d.cliente, tel);
@@ -351,7 +356,7 @@ export async function crearPedido(d) {
        d.modo === 'domicilio' ? d.cliente.direccion : null, d.cliente.referencia || null,
        d.modo === 'domicilio' ? d.cliente.lat ?? null : null, d.modo === 'domicilio' ? d.cliente.lng ?? null : null,
        d.notas || null, token(), env.km, d.modo === 'domicilio' ? envio - servicio : null, servicio,
-       d.modo === 'domicilio' ? nuevoCodigo() : null, cuotaPuesto(), delPuesto]);
+       d.modo === 'domicilio' ? nuevoCodigo() : null, cuotaP, delPuesto]);
     const ped = ins.rows[0];
     await guardarItems(c, ped.id, lineas);
     await c.query('INSERT INTO pedido_eventos (pedido_id, estado) VALUES ($1, $2)', [ped.id, 'enviado']);
@@ -408,6 +413,18 @@ export async function cambiarEstado(pedidoId, accion, usuario, extra = {}) {
     if (!t.de.includes(p.estado)) throw new HttpError(409, `El pedido está "${p.estado}"`);
     if (t.delPuesto && !p.entrega_puesto) throw new HttpError(409, 'Este pedido lo entrega un repartidor de Mandi');
     if (accion === 'pagado' && p.entrega_puesto) throw new HttpError(409, 'Este pedido lo entregas tú');
+    if (accion === 'pasar_mandi') {
+      // El cliente paga lo mismo. Envío gratis: el puesto le paga al repartidor el mínimo (efectivo, al recoger).
+      const gratis = Number(p.envio) === 0;
+      const envioRep = gratis ? envioRescate() : Number(p.envio);
+      const serv = Math.min(cuotaServicio(), envioRep);
+      const r2 = await c.query(
+        `UPDATE pedidos SET entrega_puesto = false, entrega_token = NULL, envio_puesto = $2, servicio = $3,
+                pago_repartidor = $4, cuota_puesto = $5, actualizado = now() WHERE id = $1 RETURNING *`,
+        [p.id, gratis ? envioRep : 0, serv, envioRep - serv, cuotaPuesto()]);
+      await c.query('INSERT INTO pedido_eventos (pedido_id, estado, usuario_id) VALUES ($1,$2,$3)', [p.id, p.estado, usuario.id]);
+      return Object.assign(r2.rows[0], { arrastrados: [] });
+    }
     const sale = accion === 'listo' || accion === 'en_camino' || (accion === 'entregado' && p.modo === 'recoger');
     if (sale && p.metodo_pago === 'transferencia' && !p.pago_confirmado) {
       throw new HttpError(409, 'Primero confirma que te llegó la transferencia');
@@ -421,7 +438,9 @@ export async function cambiarEstado(pedidoId, accion, usuario, extra = {}) {
       await c.query('UPDATE pedidos SET compra_real = $2, subtotal = $2, total = $2 + envio WHERE id = $1', [p.id, g]);
     }
     if (accion === 'recogido' && await debePagarAlPuesto(c, p)) {
-      throw new HttpError(409, `Paga ${dinero(p.subtotal)} al puesto; el puesto lo confirma en su app y te sale el camino.`);
+      const neto = Number(p.subtotal) - Number(p.envio_puesto || 0);
+      throw new HttpError(409, neto >= 0 ? `Paga ${dinero(neto)} al puesto; el puesto lo confirma en su app y te sale el camino.`
+        : `El puesto te da ${dinero(-neto)}; cuando lo confirme en su app te sale el camino.`);
     }
     const enGrupo = p.grupo_id != null && p.grupo_id === p.id;
     if (accion === 'entregar' && enGrupo) {
