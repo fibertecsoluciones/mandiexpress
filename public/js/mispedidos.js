@@ -21,10 +21,19 @@ async function cargar() {
     return;
   }
   $('#lista').innerHTML = mios.map((p) => fila(p)).join('');
-  // Estado actual de los pedidos recientes (últimos 7 días)
-  const estados = await Promise.all(mios.map((p) => (Date.now() - p.fecha < 7 * 864e5
-    ? api(`/api/seguimiento/${encodeURIComponent(p.token)}`).then((d) => d.pedido.estado).catch(() => null)
-    : null)));
+  // Estado actual de cada pedido. Los que ya no existen en Mandi (borrados) se quitan de este celular.
+  const BORRADO = Symbol('borrado');
+  const estados = await Promise.all(mios.map((p) => api(`/api/seguimiento/${encodeURIComponent(p.token)}`)
+    .then((d) => d.pedido.estado).catch((e) => (e.status === 404 ? BORRADO : null))));
+  const quedan = mios.filter((_, i) => estados[i] !== BORRADO);
+  if (quedan.length !== mios.length) {
+    const est = estados.filter((x) => x !== BORRADO);
+    mios = quedan;
+    try { localStorage.setItem('misPedidos', JSON.stringify(mios)); } catch { /* sin almacenamiento */ }
+    if (!mios.length) { cargar(); return; }
+    $('#lista').innerHTML = mios.map((p, i) => fila(p, est[i])).join('');
+    return;
+  }
   $('#lista').innerHTML = mios.map((p, i) => fila(p, estados[i])).join('');
 }
 cargar();
