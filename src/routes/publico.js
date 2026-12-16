@@ -135,9 +135,10 @@ const esquemaPedido = z.object({
 /* ---------- Varios puestos en un solo envío ---------- */
 /** Puestos cerca de este que pueden ir en el mismo envío (+$5 por puesto). */
 r.get('/puestos/:slug/cercanos', ah(async (req, res) => {
-  const p = (await query('SELECT id, lat, lng FROM puestos WHERE slug = $1 AND activo', [req.params.slug])).rows[0];
+  const p = (await query('SELECT id, lat, lng, entrega_propia FROM puestos WHERE slug = $1 AND activo', [req.params.slug])).rows[0];
   if (!p) throw new HttpError(404, 'Ese puesto no existe');
-  res.json({ puestos: await puestosCercanos(p), ...reglasGrupo() });
+  // Si el puesto entrega con su gente, no se junta con otros en un solo envío
+  res.json({ puestos: p.entrega_propia ? [] : await puestosCercanos(p), ...reglasGrupo() });
 }));
 r.post('/grupo/cotizar', ah(async (req, res) => {
   const d = validar(z.object({ puestos: z.array(z.string()).min(1).max(3), lat: z.number().optional(), lng: z.number().optional() }), req.body);
@@ -199,7 +200,9 @@ r.get('/seguimiento/:token', ah(async (req, res) => {
   const codigo = ['entregado', 'cancelado'].includes(p.estado) ? null
     : (await query('SELECT codigo_entrega FROM pedidos WHERE id = $1', [p.id])).rows[0]?.codigo_entrega || null;
   let ubicacion = null;
-  if (p.repartidor_id && ['aceptado', 'listo', 'en_camino'].includes(p.estado)) {
+  if (p.entrega_puesto && p.estado === 'en_camino' && p.entrega_lat != null) {
+    ubicacion = { lat: p.entrega_lat, lng: p.entrega_lng, actualizado: p.entrega_ubic_at };
+  } else if (p.repartidor_id && ['aceptado', 'listo', 'en_camino'].includes(p.estado)) {
     ubicacion = (await query('SELECT lat, lng, actualizado FROM ubicaciones WHERE repartidor_id = $1', [p.repartidor_id])).rows[0] || null;
   }
   res.json({
@@ -210,12 +213,24 @@ r.get('/seguimiento/:token', ah(async (req, res) => {
       puesto: { nombre: p.puesto_nombre, slug: p.puesto_slug, lat: p.puesto_lat, lng: p.puesto_lng, direccion: p.puesto_direccion },
       repartidor: p.repartidor_nombre ? { nombre: p.repartidor_nombre } : null,
       listo_estimado: p.listo_estimado, tipo: p.tipo, mandado: p.mandado, compra_max: p.compra_max, compra_real: p.compra_real, partes,
-      chat: chatAbierto(p),
+      chat: chatAbierto(p), entrega_puesto: p.entrega_puesto, no_llego: !!p.no_llego_at,
       calificado: p.estado === 'entregado' ? (await query('SELECT 1 FROM calificaciones WHERE pedido_id = $1', [p.id])).rowCount > 0 : null,
     },
     ubicacion,
     ruta: ubicacion && p.ruta ? { tramo: p.ruta_tramo, path: p.ruta, distancia: p.ruta_distancia, duracion: p.ruta_duracion } : null,
   });
+}));
+
+/** "No me llegó": el pedido que entrega el puesto no se cierra solo y Mandi lo revisa. */
+r.post('/seguimiento/:token/no-llego', ah(async (req, res) => {
+  const p = (await query(
+    `UPDATE pedidos SET no_llego_at = COALESCE(no_llego_at, now()) WHERE token = $1 AND entrega_puesto
+        AND (estado = 'en_camino' OR (estado = 'entregado' AND actualizado > now() - interval '24 hours'))
+      RETURNING id, puesto_id, token`, [req.params.token])).rows[0];
+  if (!p) throw new HttpError(409, 'Este pedido ya no se puede reportar');
+  emitir('admin', 'pedido:reporte', { id: p.id });
+  emitir(`puesto:${p.puesto_id}`, 'pedido:no_llego', { id: p.id });
+  res.json({ ok: true });
 }));
 
 /** El cliente cancela desde su link, solo mientras el puesto no lo ha aceptado. */

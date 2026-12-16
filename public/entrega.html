@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f1b3a">
+<meta name="robots" content="noindex">
+<title>Entrega · Mandi Express</title>
+<link rel="icon" href="/img/icono.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div class="app">
+  <header class="appbar"><h1 id="titulo">Entrega</h1></header>
+  <div class="mapa-cerca" id="mapa" style="height:46vh;min-height:280px"></div>
+  <div style="padding:16px 0 40px">
+    <div class="panel" id="datos"><p class="m">Cargando…</p></div>
+    <div class="panel oculto" id="gps"></div>
+    <div class="panel oculto" id="entregar">
+      <h2>Al llegar</h2>
+      <p class="m">Pídele al cliente su código de entrega (lo ve en su celular).</p>
+      <label for="codigo">Código de entrega</label>
+      <input id="codigo" class="input-codigo" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="0000">
+      <p class="err" id="err"></p>
+      <button class="pri blk" id="btnEntregar" type="button" style="margin-top:10px">Entregar</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script type="module" src="/js/entrega.js"></script>
+</body>
+</html>

@@ -1,5 +1,4 @@
 import express, { Router } from 'express';
-import { FUNCIONES } from '../funciones.js';
 import { guardarImagen } from '../services/imagenes.js';
 import { z } from 'zod';
 import { query } from '../db.js';
@@ -8,7 +7,7 @@ import { requiere } from '../middleware/auth.js';
 import { cambiarEstado, detallePedidos, tomarMandadito, hoySQL, TZ, cuotaServicio, visibleParaRepartidor, casiListo } from '../services/pedidos.js';
 import { emitir } from '../sockets.js';
 import { mensajes, enviarMensaje, chatAbierto } from '../services/chat.js';
-import { saldoDe, reglasSaldo, estadoDeCuenta, solicitarRecarga } from '../services/saldo.js';
+import { saldoDe, reglasSaldo, estadoDeCuenta, solicitarRecarga, enBono } from '../services/saldo.js';
 
 const r = Router();
 r.use(requiere('repartidor'));
@@ -26,7 +25,7 @@ r.get('/', ah(async (req, res) => {
   ]);
   // El mandadito de un puesto no maneja saldo: la cuota la paga su puesto
   const yo = (await query(`SELECT u.puesto_id, u.foto_id, p.nombre AS puesto FROM usuarios u LEFT JOIN puestos p ON p.id = u.puesto_id WHERE u.id = $1`, [req.usuario.id])).rows[0];
-  const saldo = yo?.puesto_id ? null : { ...(await saldoDe({ repartidor_id: req.usuario.id })), minimo: reglasSaldo().minimo, cuota: cuotaServicio(), piloto: FUNCIONES.piloto };
+  const saldo = yo?.puesto_id ? null : { ...(await saldoDe({ repartidor_id: req.usuario.id })), minimo: reglasSaldo().minimo, cuota: cuotaServicio(), piloto: await enBono({ repartidor_id: req.usuario.id }) };
   // El teléfono del cliente solo se ve mientras lleva el pedido (para llamarle al llegar)
   for (const p of disponibles) delete p.cliente_tel;
   disponibles.forEach(sumarGrupo);

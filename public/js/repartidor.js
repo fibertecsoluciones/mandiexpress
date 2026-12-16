@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, distancia, minutos, ic, iniciales, submuestra, fmtDistancia, avanzarEnRuta, Seguidor, confirmar, mantenerPresionado, abrirChat, estrellas, textoOpciones, reducirFoto, metaTxt, comprobanteHtml } from './comun.js';
+import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, distancia, minutos, ic, iniciales, submuestra, fmtDistancia, avanzarEnRuta, Seguidor, confirmar, mantenerPresionado, abrirChat, estrellas, textoOpciones, reducirFoto, metaTxt, comprobanteHtml, datosCopiables } from './comun.js';
 import { crearMapa } from './mapa.js';
 
 const usuario = await requiereRol('repartidor');
@@ -481,6 +481,8 @@ function pintarSaldo() {
   const bajo = saldo.saldo < cuota * 2;
   // Piloto: mientras le alcance, no ve su saldo ni la cuota; solo el avance de su bono
   if (saldo.piloto && !bajo && !saldo.pendiente) {
+    // En su bono: solo el avance de la meta (se pide una vez para saberlo)
+    if (!detalleSaldo && !pintarSaldo.pidiendo) { pintarSaldo.pidiendo = true; cargarSaldo().catch(() => {}).finally(() => { pintarSaldo.pidiendo = false; }); }
     const m = metaTxt(detalleSaldo?.meta, 'viajes');
     $('#saldoCaja').innerHTML = m ? `<div class="panel">${m}</div>` : '';
     return;
@@ -501,8 +503,7 @@ function pintarDetalleSaldo() {
   const d = detalleSaldo;
   el.innerHTML = `<div style="margin-top:14px;border-top:1px solid var(--line);padding-top:14px">
     <b>1. Transfiere a Mandi</b>
-    <p class="m" style="white-space:pre-line;margin-top:4px">${esc(d.datosRecarga || 'Pide los datos de la cuenta al administrador.')}</p>
-    <p style="margin-top:6px">Concepto: <b>${esc(d.concepto)}</b></p>
+    ${d.datosRecarga ? datosCopiables(d.datosRecarga, [['Concepto', d.concepto]]) : `<p class="m" style="margin-top:4px">Pide los datos de la cuenta al administrador.</p>${datosCopiables('', [['Concepto', d.concepto]])}`}
     <form id="fRecarga" novalidate style="margin-top:12px"><b>2. Avísanos cuánto transferiste</b>
       <div class="seg" id="montos" style="margin-top:8px">${[50, 100, 200, 300].map((m) => `<button type="button" data-monto="${m}" aria-pressed="${m === 100}">${dinero(m)}</button>`).join('')}</div>
       ${comprobanteHtml('rFoto')}

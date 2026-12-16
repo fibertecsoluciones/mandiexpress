@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, cant, conectar, distancia, minutos, toast, ic, iniciales, fmtDistancia, Seguidor, confirmar, abrirChat, textoOpciones, invitarInstalar } from './comun.js';
+import { $, esc, api, dinero, cant, conectar, distancia, minutos, toast, ic, iniciales, fmtDistancia, Seguidor, confirmar, abrirChat, textoOpciones, invitarInstalar, filaCopiar } from './comun.js';
 import { crearMapa } from './mapa.js';
 
 const token = location.pathname.split('/').pop();
@@ -58,6 +58,7 @@ function eta() {
     ? `Listo aprox. a las ${new Date(ped.listo_estimado).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' })}` : '';
   if (ped.modo === 'recoger') return ped.estado === 'listo' ? 'Pasa a recogerlo al puesto' : ped.estado === 'aceptado' ? (aprox ? `${aprox}. Te avisamos aquí.` : 'Te avisamos aquí cuando esté listo') : '';
   if (aprox && !ped.repartidor) return aprox;
+  if (ped.entrega_puesto) return etaPuesto(dest);
   if (!ped.repartidor || !['aceptado', 'listo', 'en_camino'].includes(ped.estado)) return ped.estado === 'aceptado' || ped.estado === 'listo' ? 'Buscando repartidor…' : '';
   const nombre = esc(ped.repartidor.nombre);
   if (!ubic) return `${nombre} tomó tu mandadito`;
@@ -77,6 +78,18 @@ function eta() {
   return `${nombre} va por tu pedido${viejo}`;
 }
 
+/** Pedido que entrega el puesto con su gente: ubicación en vivo si quien entrega abrió el link. */
+function etaPuesto(dest) {
+  const quien = esc(ped.puesto.nombre);
+  if (['aceptado', 'listo'].includes(ped.estado)) return `${quien} lo está preparando y te lo lleva`;
+  if (ped.estado !== 'en_camino') return '';
+  if (!ubic || !dest) return `${quien} ya va en camino con tu pedido`;
+  const hace = (Date.now() - new Date(ubic.actualizado || ubic.t || Date.now()).getTime()) / 60000;
+  const viejo = hace > 2 ? ` · ubicación de hace ${Math.round(hace)} min` : '';
+  const m = distancia(ubic, dest);
+  return m < 60 ? `Ya está llegando${viejo}` : `Llega en ~${minutos(m)} min${viejo}`;
+}
+
 /** Botón de chat con el repartidor (con globito de mensajes nuevos). */
 let sinLeer = 0, chat = null;
 const botonChat = () => (ped.chat ? `<button class="btn redondo" id="btnChat" aria-label="Mensaje al repartidor" style="position:relative">${ic('chat', 20)}${sinLeer ? `<span class="punto-nuevo" style="position:absolute;top:-4px;right:-4px">${sinLeer}</span>` : ''}</button>` : '');
@@ -84,6 +97,11 @@ function persona() {
   if (libre() && !ped.repartidor) {
     return `<div class="persona"><span class="avatar" style="background:var(--brand)">M</span>
       <div class="txt"><b>Mandadito</b><p class="m">Buscando un repartidor cerca</p></div>${ic('bike', 26)}</div>`;
+  }
+  if (ped.entrega_puesto && ['aceptado', 'listo', 'en_camino', 'entregado'].includes(ped.estado)) {
+    return `<div class="persona"><span class="avatar" style="background:var(--brand)">${esc(iniciales(ped.puesto.nombre))}</span>
+      <div class="txt"><b>${esc(ped.puesto.nombre)}</b><p class="m">${ped.estado === 'en_camino' ? 'Te lo entrega el mismo puesto' : 'El puesto te lo entrega'}</p></div>
+      <a class="btn redondo" href="/${esc(ped.puesto.slug)}" aria-label="Ver el puesto">${ic('store', 20)}</a></div>`;
   }
   if (ped.repartidor && ['aceptado', 'listo', 'en_camino', 'entregado'].includes(ped.estado) && ped.modo === 'domicilio') {
     return `<div class="persona"><span class="avatar" style="background:#1f6f8a">${esc((ped.repartidor.nombre.trim()[0] || 'R').toUpperCase())}</span>
@@ -144,15 +162,10 @@ function cobroTxt() {
   if (['cancelado', 'entregado'].includes(ped.estado) || !ped.transferencia) return '';
   const t = ped.transferencia;
   return `<div class="panel" style="margin:12px 0 0;background:var(--warn-soft)">
-    <b>Transfiere ${dinero(ped.subtotal)} a ${esc(t.titular)}</b>
-    <p style="margin-top:4px">${t.banco ? esc(t.banco) + ' · ' : ''}<b>${esc(t.cuenta)}</b></p>
-    <button type="button" class="out sm" data-copiar="${esc(t.cuenta.replace(/\s/g, ''))}" style="margin-top:8px">Copiar cuenta</button>
+    <b>Transfiere ${dinero(ped.subtotal)}</b>
+    <div class="datos-copiar">${t.banco ? `<div class="fila-copiar"><span class="m">Banco</span><b>${esc(t.banco)}</b></div>` : ''}${filaCopiar('Cuenta o tarjeta', t.cuenta)}${filaCopiar('Beneficiario', t.titular)}${filaCopiar('Monto', dinero(ped.subtotal), String(Number(ped.subtotal)))}</div>
     <p class="m" style="margin-top:8px">El puesto lo prepara en cuanto confirme tu pago.${efectivo}</p></div>`;
 }
-document.addEventListener('click', async (e) => {
-  const b = e.target.closest('[data-copiar]'); if (!b) return;
-  try { await navigator.clipboard.writeText(b.dataset.copiar); toast('Cuenta copiada'); } catch { toast(b.dataset.copiar); }
-});
 
 function pintar() {
   $('#sub').textContent = `Pedido #${ped.id} · ${libre() ? 'Mandadito' : ped.partes ? ped.partes.filter((x) => x.estado !== 'cancelado').map((x) => x.puesto.nombre).join(' + ') : ped.puesto.nombre}`;
@@ -164,7 +177,8 @@ function pintar() {
   $('#codigo').innerHTML = ped.codigo ? `<div class="codigo-entrega"><span>Tu código de entrega</span><b>${esc(ped.codigo)}</b>
     <small>Dáselo al repartidor solo cuando tengas tu pedido en la mano.</small></div>` : '';
   $('#detalle').innerHTML = `${libre() ? detalleLibre() : ped.partes ? detalleGrupo() : ped.items.map((i) => `<div class="linea"><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}${i.opciones?.length ? `<span class="opc-linea">${esc(textoOpciones(i.opciones))}</span>` : ''}</span><span>${dinero(i.importe)}</span></div>`).join('')
-    + (envioTotal() ? `<div class="linea m"><span>Envío</span><span>${dinero(envioTotal())}</span></div>` : '')
+    + (ped.entrega_puesto ? `<div class="linea m"><span>Envío del puesto</span><span>${envioTotal() ? dinero(envioTotal()) : 'Gratis'}</span></div>`
+      : envioTotal() ? `<div class="linea m"><span>Envío</span><span>${dinero(envioTotal())}</span></div>` : '')
     + `<div class="linea total"><span>Total</span><span>${dinero(ped.total)}</span></div>`}
     ${cobroTxt()}
     ${ped.modo === 'domicilio' ? `<p class="m" style="margin-top:4px">${esc(ped.direccion_entrega || '')}</p>` : ''}
@@ -179,7 +193,7 @@ function pintar() {
 const MOTIVOS = {
   cliente: 'Cancelaste este pedido.',
   rechazado: 'El puesto no pudo tomar tu pedido. No se te cobró nada.',
-  no_se_presento: 'No se pudo entregar: el repartidor no te encontró. Si fue un error, escríbenos por WhatsApp.',
+  no_se_presento: 'No se pudo entregar: no te encontraron en tu domicilio. Si fue un error, escríbenos por WhatsApp.',
 };
 // Respaldo: si el puesto no ve su panel, el cliente le puede avisar por WhatsApp (solo en el celular que pidió)
 const waRespaldo = () => { try { return sessionStorage.getItem(`wa:${token}`); } catch { return null; } };
@@ -195,6 +209,10 @@ function cancelarTxtBase() {
   }
   if (ped.estado === 'enviado') return `<button class="out blk" id="btnCancelar" style="margin-top:14px">Cancelar pedido</button>`;
   if (['aceptado', 'listo'].includes(ped.estado)) return `<p class="m" style="margin-top:10px">El puesto ya lo está preparando, por eso ya no se puede cancelar.</p>`;
+  if (ped.entrega_puesto && ped.estado === 'en_camino') {
+    return ped.no_llego ? `<p class="m" style="margin-top:10px;font-weight:700">Avisamos al puesto y a Mandi que no te ha llegado. Te van a contactar.</p>`
+      : `<button class="out blk" id="btnNoLlego" style="margin-top:14px">No me llegó</button>`;
+  }
   if (ped.estado === 'cancelado' && MOTIVOS[ped.motivo]) return `<p class="m" style="margin-top:10px;font-weight:700">${MOTIVOS[ped.motivo]}</p>`;
   return '';
 }
@@ -252,6 +270,14 @@ document.addEventListener('click', async (e) => {
     sinLeer = 0; $('#persona').innerHTML = persona();
     chat = await abrirChat({ titulo: `Mensaje a ${ped.repartidor.nombre}`, url: `/api/seguimiento/${encodeURIComponent(token)}/chat`, yo: 'cliente',
       rapidos: ['Ya salgo', 'Toca el timbre', 'Déjalo con el vigilante'], alCerrar: () => { chat = null; } });
+    return;
+  }
+  const nl = e.target.closest('#btnNoLlego');
+  if (nl) {
+    if (!(await confirmar({ titulo: '¿No te ha llegado tu pedido?', texto: 'Le avisamos al puesto y a Mandi para que te contacten.', si: 'Sí, avisar', no: 'Regresar' }))) return;
+    nl.disabled = true;
+    try { await api(`/api/seguimiento/${encodeURIComponent(token)}/no-llego`, { method: 'POST' }); toast('Listo, ya les avisamos'); await cargar(); }
+    catch (err) { toast(err.message); nl.disabled = false; }
     return;
   }
   const b = e.target.closest('#btnCancelar'); if (!b) return;

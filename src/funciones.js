@@ -2,13 +2,17 @@
  * Interruptores de funciones. Para encender una en una versión futura, cambia su valor a true.
  *  - ambulantes: rutas del elotero (vendedores en ruta y "llámalo a tu calle").
  *  - mandaditoLibre: mandaditos que no son de un puesto (farmacia, paquetes…).
- *  - piloto: mientras les alcance el saldo, puestos y repartidores no ven la cuota ni su saldo
- *    (se descuenta del bono sin mostrarse). Cuando se les acaba, ven todo para recargar.
+ *  - repartidorPropio: repartidor del puesto registrado con el código del puesto (esquema viejo).
+ *  - piloto: cada cuenta empieza "en su bono": no ve su saldo ni la cuota (se descuenta sin mostrarse).
+ *    Cuando se le acaba, le aparece "recarga" con los datos. Desde su primera recarga ve su saldo siempre.
  */
 export const FUNCIONES = Object.freeze({
   ambulantes: false,
   mandaditoLibre: false,
   piloto: true,
+  // Esquema viejo: el repartidor del puesto se registra con el código del puesto (con INE).
+  // Apagado: el puesto que entrega con su gente usa "Yo los entrego" y el link de entrega.
+  repartidorPropio: false,
 });
 
 /** Middleware: si la función está apagada, la ruta no existe. */

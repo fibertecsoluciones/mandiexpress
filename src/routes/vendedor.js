@@ -130,7 +130,10 @@ r.patch('/', ah(async (req, res) => {
     lat: z.number().min(-90).max(90).optional(),
     lng: z.number().min(-180).max(180).optional(),
     ambulante: z.boolean().optional(),
+    // "Yo los entrego": el puesto entrega con su gente, con su precio (0 = gratis)
+    entrega_propia: z.boolean().optional(),
   }), req.body);
+  if (d.entrega_propia === true && d.envio_propio == null) d.envio_propio = 0;
   if ((d.lat == null) !== (d.lng == null)) throw new HttpError(400, 'Falta la ubicación completa');
   const vacio = (v) => (v === undefined ? null : v.replace(/\s+/g, ' ').trim());
   const u = (await query(
@@ -142,11 +145,11 @@ r.patch('/', ah(async (req, res) => {
             envio_propio = CASE WHEN $8 THEN $9::numeric ELSE envio_propio END,
             soltar_min   = CASE WHEN $10 THEN $11::int ELSE soltar_min END,
             direccion = COALESCE($12, direccion), lat = COALESCE($13, lat), lng = COALESCE($14, lng),
-            ambulante = COALESCE($15, ambulante)
+            ambulante = COALESCE($15, ambulante), entrega_propia = COALESCE($16, entrega_propia)
       WHERE id = $1 RETURNING *`,
     [p.id, d.abierto_hoy ?? null, d.lleva_domicilio ?? null, d.horario ?? null, vacio(d.pago_banco), vacio(d.pago_cuenta), vacio(d.pago_titular),
       d.envio_propio !== undefined, d.envio_propio ?? null, d.soltar_min !== undefined, d.soltar_min ?? null,
-      d.direccion ?? null, d.lat ?? null, d.lng ?? null, d.ambulante ?? null])).rows[0];
+      d.direccion ?? null, d.lat ?? null, d.lng ?? null, d.ambulante ?? null, d.entrega_propia ?? null])).rows[0];
   if (d.ambulante === false) await terminarRuta(p.id);
   emitir('hoy', 'puesto:cambio', { id: p.id });
   res.json({ puesto: u });
@@ -260,9 +263,9 @@ r.post('/pedidos/:id/pago', ah(async (req, res) => {
 
 r.post('/pedidos/:id/:accion', ah(async (req, res) => {
   const accion = req.params.accion;
-  if (!['aceptar', 'listo', 'entregado', 'cancelar', 'pagado', 'no_vino'].includes(accion)) throw new HttpError(400, 'Acción no válida');
-  const p = await cambiarEstado(Number(req.params.id), accion, req.usuario, { minutos: req.body?.minutos });
-  res.json({ pedido: { id: p.id, estado: p.estado, listo_estimado: p.listo_estimado } });
+  if (!['aceptar', 'listo', 'entregado', 'cancelar', 'pagado', 'no_vino', 'en_camino', 'entregar_puesto', 'no_estaba'].includes(accion)) throw new HttpError(400, 'Acción no válida');
+  const p = await cambiarEstado(Number(req.params.id), accion, req.usuario, { minutos: req.body?.minutos, codigo: req.body?.codigo });
+  res.json({ pedido: { id: p.id, estado: p.estado, listo_estimado: p.listo_estimado, entrega_token: p.entrega_token } });
 }));
 
 export default r;

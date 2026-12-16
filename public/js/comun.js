@@ -484,3 +484,36 @@ export const comprobanteHtml = (id) => `<label for="${id}">Foto de tu comprobant
     <span><b>Obligatoria</b><br><span class="m">Del ticket de OXXO o la captura de tu transferencia.</span>
       <label class="btn out sm" for="${id}" style="margin-top:8px;display:flex;width:max-content" id="${id}Btn">Subir foto</label></span>
     <input type="file" id="${id}" accept="image/*" class="oculto"></div>`;
+
+/* ---------- datos para transferir, cada uno con su botón "Copiar" ---------- */
+/** Un renglón: etiqueta, valor y "Copiar". Los números se copian sin espacios (así los acepta la app del banco). */
+export function filaCopiar(etiqueta, valor, copiar = null) {
+  if (!valor) return '';
+  const v = String(valor).trim();
+  const copia = copiar ?? (/^[\d\s-]+$/.test(v) ? v.replace(/[\s-]/g, '') : v);
+  return `<div class="fila-copiar"><span class="m">${esc(etiqueta)}</span><b>${esc(v)}</b>
+    <button type="button" class="out sm" data-copiar-dato="${esc(copia)}" data-que="${esc(etiqueta)}" aria-label="Copiar ${esc(etiqueta)}">${ic('copy', 15)}Copiar</button></div>`;
+}
+/**
+ * Texto de datos (ej. RECARGA_DATOS): cada renglón "Etiqueta: valor" sale con su botón Copiar;
+ * los renglones sin ":" se muestran como texto. `extra` agrega renglones al final (ej. el concepto).
+ */
+export function datosCopiables(texto, extra = []) {
+  const lineas = String(texto || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const html = lineas.map((l) => {
+    const i = l.indexOf(':');
+    return i > 0 && i < 40 && l.slice(i + 1).trim() ? filaCopiar(l.slice(0, i).trim(), l.slice(i + 1).trim()) : `<p class="m" style="margin:6px 0">${esc(l)}</p>`;
+  }).join('') + extra.map(([e, v]) => filaCopiar(e, v)).join('');
+  return `<div class="datos-copiar">${html}</div>`;
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-copiar-dato]'); if (!b) return;
+  const v = b.dataset.copiarDato;
+  try { await navigator.clipboard.writeText(v); }
+  catch {
+    const t = document.createElement('textarea'); t.value = v; t.setAttribute('readonly', ''); t.style.position = 'absolute'; t.style.left = '-9999px';
+    document.body.appendChild(t); t.select(); try { document.execCommand('copy'); } catch { /* sin portapapeles */ } t.remove();
+  }
+  toast(`Copiado: ${b.dataset.que || 'dato'}`);
+  const antes = b.innerHTML; b.innerHTML = `${ic('check', 15)}Copiado`; setTimeout(() => { b.innerHTML = antes; }, 1500);
+});

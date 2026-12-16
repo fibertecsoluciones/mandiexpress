@@ -278,6 +278,7 @@ if (window.io) {
   s.on('saldo:recarga', () => { toast('Nueva recarga por confirmar'); cargarSaldos().catch(() => {}); });
   s.on('calificacion:baja', () => { toast('Llegó una calificación baja'); cargarCalifBajas().catch(() => {}); });
   s.on('pedido:nuevo', () => cargarPedidos().catch(() => {}));
+  s.on('pedido:reporte', ({ id }) => { toast(`Un cliente dice que no le llegó el pedido #${id}. Revísalo con el puesto.`); cargarPedidos().catch(() => {}); });
   s.on('registro:nuevo', () => { toast('Nuevo registro por validar'); cargarUsuarios().catch(() => {}); });
   s.on('puesto:cambio', () => { cargarPuestos().catch(() => {}); cargarResumen().catch(() => {}); });
 }

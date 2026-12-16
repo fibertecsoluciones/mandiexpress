@@ -13,10 +13,11 @@ import vendedor from './routes/vendedor.js';
 import repartidor from './routes/repartidor.js';
 import admin from './routes/admin.js';
 import integracion from './routes/integracion.js';
-import { vigilarExclusivos } from './services/pedidos.js';
+import { vigilarExclusivos, cerrarEntregasViejas } from './services/pedidos.js';
 import { servirImagen, servirFotoPersona, servirImagenPrivada } from './services/imagenes.js';
 import { limpiarComprobantes } from './services/saldo.js';
 import { FUNCIONES } from './funciones.js';
+import entrega from './routes/entrega.js';
 import { requiere } from './middleware/auth.js';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
@@ -70,6 +71,7 @@ app.use('/api/mi-puesto', vendedor);
 app.use('/api/mandaditos', repartidor);
 app.use('/api/admin', admin);
 app.use('/api/integracion', integracion);
+app.use('/api/entrega', entrega);
 app.use('/api', publico);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
 
@@ -87,6 +89,7 @@ const pagina = (archivo) => (req, res) => res.sendFile(path.join(pub, archivo));
 app.get('/p/:token', pagina('seguimiento.html'));
 app.get('/a/:token', pagina('acceso.html'));
 app.get('/l/:token', pagina('llamado.html'));
+app.get('/e/:token', pagina('entrega.html'));
 app.get('/:slug([a-z0-9-]+)', pagina('puesto.html'));
 
 /* ---------- Errores ---------- */
@@ -102,4 +105,5 @@ iniciarSockets(server, sesion);
 const port = Number(process.env.PORT || 3000);
 vigilarExclusivos();
 limpiarComprobantes(); setInterval(limpiarComprobantes, 6 * 60 * 60 * 1000).unref();
+setInterval(() => cerrarEntregasViejas().catch(() => {}), 5 * 60 * 1000).unref();
 server.listen(port, () => console.log(`Mandi Express escuchando en http://localhost:${port}`));

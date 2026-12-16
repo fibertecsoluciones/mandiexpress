@@ -1,4 +1,5 @@
 import { query, tx } from '../db.js';
+import { FUNCIONES } from '../funciones.js';
 import { HttpError, normalizarTelefono, token, telefonoWhatsApp, dinero } from '../util.js';
 import { emitir } from '../sockets.js';
 import { randomInt } from 'node:crypto';
@@ -37,7 +38,13 @@ const TRANSICIONES = {
   no_esta:   { rol: 'repartidor', de: ['en_camino'],           a: 'cancelado', soloModo: 'domicilio' },
   recogido:  { rol: 'repartidor', de: ['listo'],               a: 'en_camino', soloModo: 'domicilio' },
   entregar:  { rol: 'repartidor', de: ['en_camino'],           a: 'entregado', soloModo: 'domicilio' },
+  // El puesto entrega con su gente ("Yo los entrego"): sale, entrega con el código del cliente o no lo encontró
+  en_camino:       { rol: 'vendedor', de: ['aceptado', 'listo'], a: 'en_camino', soloModo: 'domicilio', delPuesto: true },
+  entregar_puesto: { rol: 'vendedor', de: ['en_camino'],         a: 'entregado', soloModo: 'domicilio', delPuesto: true },
+  no_estaba:       { rol: 'vendedor', de: ['en_camino'],         a: 'cancelado', soloModo: 'domicilio', delPuesto: true },
 };
+/** Una vez que el pedido del puesto va en camino, se cierra solo a las 3 h si nadie reportó "no me llegó". */
+export const CIERRE_ENTREGA_H = 3;
 
 /**
  * Entrega sin escribir dirección: basta el pin del mapa y una referencia.
@@ -229,7 +236,7 @@ export async function puestosCercanos(base) {
   const { metros: m } = reglasGrupo();
   const { rows } = await query(
     `SELECT id, nombre, slug, categoria, color, lat, lng FROM puestos
-      WHERE activo AND NOT es_libre AND NOT ambulante AND abierto_hoy AND lleva_domicilio AND id <> $1 AND lat IS NOT NULL
+      WHERE activo AND NOT es_libre AND NOT ambulante AND NOT entrega_propia AND abierto_hoy AND lleva_domicilio AND id <> $1 AND lat IS NOT NULL
         AND (pausado_hasta IS NULL OR pausado_hasta <= now())`, [base.id]);
   const sin = await puestosSinSaldo(rows.map((p) => p.id), cuotaPuesto());
   return rows.filter((p) => !sin.has(p.id)).map((p) => ({ ...p, metros: Math.round(metros(base, { lat: Number(p.lat), lng: Number(p.lng) })) }))
@@ -258,6 +265,8 @@ export async function crearPedidoGrupo(d) {
   const r = await tx(async (c) => {
     const puestos = [];
     for (const slug of slugs) puestos.push(await puestoParaPedido(c, slug, 'domicilio'));
+    const propio = puestos.find((x) => x.entrega_propia);
+    if (propio) throw new HttpError(409, `${propio.nombre} entrega con su propia gente: pídele por separado.`);
     const base = puestos[0];
     for (const p of puestos.slice(1)) {
       if (base.lat == null || p.lat == null || metros(base, p) > maxM) {
@@ -324,22 +333,25 @@ export async function crearPedido(d) {
       throw new HttpError(409, `Estás a unos ${env.km.toLocaleString('es-MX')} km y este puesto entrega hasta ${env.radio} km. Puedes pedir para recoger.`);
     }
     // Si el puesto entrega con su propio mandadito y fijó su precio, se usa ese
-    const envio = d.modo === 'domicilio' && puesto.envio_propio != null && await entregaPropia(c, puesto.id) ? Number(puesto.envio_propio) : env.envio;
-    // La cuota de Mandi va DENTRO del envío: el cliente no la ve aparte ni la paga de más
-    const servicio = d.modo === 'domicilio' ? Math.min(cuotaServicio(), envio) : 0;
+    const delPuesto = d.modo === 'domicilio' && await entregaDelPuesto(c, puesto.id);
+    const envio = delPuesto ? Number(puesto.envio_propio ?? 0)
+      : d.modo === 'domicilio' && puesto.envio_propio != null && await repartidorPropioActivo(c, puesto.id) ? Number(puesto.envio_propio) : env.envio;
+    // La cuota de Mandi va DENTRO del envío: el cliente no la ve aparte ni la paga de más.
+    // Si entrega el puesto, no hay repartidor de Mandi: solo paga el puesto su cuota.
+    const servicio = d.modo === 'domicilio' && !delPuesto ? Math.min(cuotaServicio(), envio) : 0;
 
     const tel = telCli;
     const cli = await guardarCliente(c, d.cliente, tel);
 
     const ins = await c.query(
       `INSERT INTO pedidos (puesto_id, cliente_id, modo, metodo_pago, subtotal, envio, total,
-                            direccion_entrega, referencia, lat, lng, notas, token, envio_km, pago_repartidor, servicio, codigo_entrega, cuota_puesto)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
+                            direccion_entrega, referencia, lat, lng, notas, token, envio_km, pago_repartidor, servicio, codigo_entrega, cuota_puesto, entrega_puesto)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
       [puesto.id, cli.rows[0].id, d.modo, d.metodo_pago, subtotal, envio, subtotal + envio,
        d.modo === 'domicilio' ? d.cliente.direccion : null, d.cliente.referencia || null,
        d.modo === 'domicilio' ? d.cliente.lat ?? null : null, d.modo === 'domicilio' ? d.cliente.lng ?? null : null,
        d.notas || null, token(), env.km, d.modo === 'domicilio' ? envio - servicio : null, servicio,
-       d.modo === 'domicilio' ? nuevoCodigo() : null, cuotaPuesto()]);
+       d.modo === 'domicilio' ? nuevoCodigo() : null, cuotaPuesto(), delPuesto]);
     const ped = ins.rows[0];
     await guardarItems(c, ped.id, lineas);
     await c.query('INSERT INTO pedido_eventos (pedido_id, estado) VALUES ($1, $2)', [ped.id, 'enviado']);
@@ -394,7 +406,9 @@ export async function cambiarEstado(pedidoId, accion, usuario, extra = {}) {
     if (t.rol === 'repartidor' && p.repartidor_id !== usuario.id) throw new HttpError(403, 'Este mandadito no es tuyo');
     if (t.soloModo && p.modo !== t.soloModo) throw new HttpError(409, 'No aplica para este tipo de entrega');
     if (!t.de.includes(p.estado)) throw new HttpError(409, `El pedido está "${p.estado}"`);
-    const sale = accion === 'listo' || (accion === 'entregado' && p.modo === 'recoger');
+    if (t.delPuesto && !p.entrega_puesto) throw new HttpError(409, 'Este pedido lo entrega un repartidor de Mandi');
+    if (accion === 'pagado' && p.entrega_puesto) throw new HttpError(409, 'Este pedido lo entregas tú');
+    const sale = accion === 'listo' || accion === 'en_camino' || (accion === 'entregado' && p.modo === 'recoger');
     if (sale && p.metodo_pago === 'transferencia' && !p.pago_confirmado) {
       throw new HttpError(409, 'Primero confirma que te llegó la transferencia');
     }
@@ -417,14 +431,14 @@ export async function cambiarEstado(pedidoId, accion, usuario, extra = {}) {
           WHERE g.grupo_id = $1 AND g.id <> $1 AND g.estado NOT IN ('en_camino', 'cancelado')`, [p.id])).rows;
       if (falta.length) throw new HttpError(409, `Aún falta recoger en ${falta.map((x) => x.nombre).join(', ')}`);
     }
-    if (accion === 'no_esta') {
+    if (accion === 'no_esta' || accion === 'no_estaba') {
       // Antes de marcarlo, que espere y llame: así no se bloquea a un cliente por un descuido
       const sal = (await c.query(`SELECT MAX(creado) AS t FROM pedido_eventos WHERE pedido_id = $1 AND estado = 'en_camino'`, [p.id])).rows[0].t;
       if (sal && Date.now() - new Date(sal).getTime() < ESPERA_NO_ESTA_MIN * 60000) {
         throw new HttpError(409, `Llama al cliente y espera un poco. Podrás marcarlo a los ${ESPERA_NO_ESTA_MIN} minutos de salir del puesto.`);
       }
     }
-    if (accion === 'entregar' && p.codigo_entrega) {
+    if ((accion === 'entregar' || accion === 'entregar_puesto') && p.codigo_entrega) {
       // El cliente da el código al recibir: así nadie marca "entregado" sin haber llegado
       if (p.codigo_intentos >= MAX_INTENTOS) {
         return { error: new HttpError(423, 'Ya no puedes intentar más. Llama al cliente o a Mandi para cerrar este pedido.') };
@@ -438,7 +452,7 @@ export async function cambiarEstado(pedidoId, accion, usuario, extra = {}) {
           : 'Código incorrecto. Ya no puedes intentar más: llama al cliente o a Mandi.') };
       }
     }
-    const motivo = { cancelar: 'rechazado', no_vino: 'no_se_presento', no_esta: 'no_se_presento' }[accion] || null;
+    const motivo = { cancelar: 'rechazado', no_vino: 'no_se_presento', no_esta: 'no_se_presento', no_estaba: 'no_se_presento' }[accion] || null;
     const u = await c.query(
       `UPDATE pedidos SET estado = $2, actualizado = now(),
               motivo_cancelacion = COALESCE($3, motivo_cancelacion),
@@ -446,7 +460,7 @@ export async function cambiarEstado(pedidoId, accion, usuario, extra = {}) {
         WHERE id = $1 RETURNING *`, [p.id, t.a, motivo, accion === 'pagado']);
     if (motivo === 'no_se_presento') {
       await c.query(`UPDATE clientes SET bloqueado = now(), bloqueo_motivo = $2 WHERE id = $1`,
-        [p.cliente_id, `Pedido #${p.id}: ${accion === 'no_vino' ? 'no pasó a recoger' : 'no estaba al llegar el repartidor'}`]);
+        [p.cliente_id, `Pedido #${p.id}: ${accion === 'no_vino' ? 'no pasó a recoger' : 'no estaba al llegar la entrega'}`]);
     }
     if (t.a === 'cancelado') await devolverExistencias(c, [p.id]);
     if (t.a === 'cancelado' && enGrupo) await cambiarPrincipal(c, p);
@@ -469,7 +483,12 @@ export async function cambiarEstado(pedidoId, accion, usuario, extra = {}) {
       const r2 = await c.query('UPDATE pedidos SET listo_estimado = now() + make_interval(mins => $2) WHERE id = $1 RETURNING *', [p.id, min]);
       u.rows[0] = r2.rows[0];
     }
-    if (accion === 'aceptar' && p.modo === 'domicilio' && p.grupo_id == null && await entregaPropia(c, p.puesto_id)) {
+    if (accion === 'en_camino') {
+      // Link de entrega para quien lleva el pedido (sirve solo mientras va en camino)
+      const r2 = await c.query('UPDATE pedidos SET en_camino_at = now(), entrega_token = COALESCE(entrega_token, $2) WHERE id = $1 RETURNING *', [p.id, token()]);
+      u.rows[0] = r2.rows[0];
+    }
+    if (accion === 'aceptar' && p.modo === 'domicilio' && p.grupo_id == null && !p.entrega_puesto && await repartidorPropioActivo(c, p.puesto_id)) {
       // Primero solo para su mandadito; se suelta a todos al vencer (o nunca, si el puesto no puso tiempo)
       const ex = await c.query(
         `UPDATE pedidos pe SET exclusivo_hasta = CASE WHEN pu.soltar_min IS NULL THEN 'infinity'::timestamptz
@@ -620,8 +639,19 @@ export async function tieneMandaditoPropio(c, puestoId) {
  * ¿Este puesto entrega con su propio mandadito? Necesita tener uno y saldo para pagar la cuota.
  * Sin saldo, sus pedidos se van con los repartidores de Mandi (el cliente siempre recibe su pedido).
  */
-export async function entregaPropia(c, puestoId) {
+/** El puesto eligió "Yo los entrego": entrega con su gente y su precio (sin repartidores de Mandi). */
+export async function entregaDelPuesto(c, puestoId) {
+  const r = await c.query('SELECT 1 FROM puestos WHERE id = $1 AND entrega_propia AND lleva_domicilio', [puestoId]);
+  return r.rowCount > 0;
+}
+/** Esquema viejo (apagado en el piloto): su repartidor registrado con el código del puesto. */
+export async function repartidorPropioActivo(c, puestoId) {
+  if (!FUNCIONES.repartidorPropio) return false;
   return (await tieneMandaditoPropio(c, puestoId)) && alcanza({ puesto_id: puestoId }, cuotaPuesto(), c);
+}
+/** El envío lo pone el puesto (por cualquiera de los dos esquemas). */
+export async function entregaPropia(c, puestoId) {
+  return (await entregaDelPuesto(c, puestoId)) || repartidorPropioActivo(c, puestoId);
 }
 
 /**
@@ -632,7 +662,7 @@ export async function entregaPropia(c, puestoId) {
 export const visibleParaRepartidor = (param) =>
   `(CASE WHEN (SELECT puesto_id FROM usuarios WHERE id = ${param}) IS NOT NULL
         THEN pe.puesto_id = (SELECT puesto_id FROM usuarios WHERE id = ${param})
-        ELSE pe.exclusivo_hasta IS NULL OR pe.exclusivo_hasta <= now() END) AND ${casiListo('pe')}`;
+        ELSE pe.exclusivo_hasta IS NULL OR pe.exclusivo_hasta <= now() END) AND NOT pe.entrega_puesto AND ${casiListo('pe')}`;
 
 /**
  * Minutos antes de que esté listo en que el pedido les aparece a los repartidores
@@ -743,4 +773,36 @@ export async function detallePedidos(where, params) {
   // El código de entrega solo lo ve el cliente
   for (const r of rows) { r.pide_codigo = !!r.codigo_entrega; delete r.codigo_entrega; delete r.codigo_intentos; }
   return rows;
+}
+
+/** Pedidos que entrega el puesto y llevan más de 3 h "en camino" sin reporte del cliente: se dan por entregados. */
+export async function cerrarEntregasViejas() {
+  const viejos = (await query(
+    `SELECT id FROM pedidos WHERE entrega_puesto AND estado = 'en_camino' AND no_llego_at IS NULL
+        AND en_camino_at < now() - make_interval(hours => $1)`, [CIERRE_ENTREGA_H])).rows;
+  for (const { id } of viejos) {
+    const p = await tx(async (c) => {
+      const u = (await c.query(
+        `UPDATE pedidos SET estado = 'entregado', actualizado = now() WHERE id = $1 AND estado = 'en_camino' RETURNING *`, [id])).rows[0];
+      if (!u) return null;
+      await cobrarCuota(c, u);
+      await c.query('INSERT INTO pedido_eventos (pedido_id, estado) VALUES ($1, $2)', [id, 'entregado']);
+      return u;
+    }).catch(() => null);
+    if (p) avisarCambio(p);
+  }
+}
+
+/** Link de entrega: datos del pedido que lleva quien entrega (sin cuenta). Solo mientras va en camino. */
+export async function pedidoDeEntrega(tok) {
+  const t = String(tok || '');
+  if (t.length < 10 || t.length > 40) throw new HttpError(404, 'Este link de entrega no existe');
+  const p = (await query(
+    `SELECT pe.id, pe.estado, pe.token, pe.puesto_id, pe.metodo_pago, pe.subtotal, pe.envio, pe.total, pe.pago_confirmado,
+            pe.direccion_entrega, pe.referencia, pe.lat, pe.lng, pe.notas, pe.codigo_intentos,
+            c.nombre AS cliente_nombre, c.telefono AS cliente_tel, pu.nombre AS puesto_nombre, pu.usuario_id AS dueno_id
+       FROM pedidos pe JOIN clientes c ON c.id = pe.cliente_id JOIN puestos pu ON pu.id = pe.puesto_id
+      WHERE pe.entrega_token = $1`, [t])).rows[0];
+  if (!p) throw new HttpError(404, 'Este link de entrega no existe');
+  return p;
 }

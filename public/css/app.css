@@ -457,4 +457,20 @@ input[aria-invalid=true],textarea[aria-invalid=true]{border-color:var(--danger);
 
 /* Funciones apagadas (ver src/funciones.js) */
 html:not(.f-ambulantes) [data-f="ambulantes"],
-html:not(.f-mandaditoLibre) [data-f="mandaditoLibre"]{display:none!important}
+html:not(.f-mandaditoLibre) [data-f="mandaditoLibre"],
+html:not(.f-repartidorPropio) [data-f="repartidorPropio"]{display:none!important}
+
+/* ¿Quién entrega? */
+.opcion-entrega{display:block;width:100%;text-align:left;background:transparent;border:1.5px solid var(--line, #e6e3ea);border-radius:14px;padding:12px;margin-top:8px;color:inherit;min-height:0}
+.opcion-entrega b{display:flex;gap:8px;align-items:center;margin-bottom:2px}
+.opcion-entrega.sel{border:2px solid var(--brand, #e4126b);background:#fff5f9}
+.entrega-caja{width:100%}
+.input-codigo{letter-spacing:.3em;font-size:1.2rem;text-align:center}
+
+/* Datos para transferir con botón Copiar */
+.datos-copiar{margin-top:8px}
+.fila-copiar{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"et bt" "val bt";align-items:center;column-gap:10px;padding:8px 0;border-bottom:1px solid var(--line, #ecebf0)}
+.fila-copiar:last-child{border-bottom:0}
+.fila-copiar .m{grid-area:et;font-size:.8rem}
+.fila-copiar b{grid-area:val;font-variant-numeric:tabular-nums;word-break:break-word}
+.fila-copiar button{grid-area:bt;min-height:40px}

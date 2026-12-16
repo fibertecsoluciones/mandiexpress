@@ -168,7 +168,7 @@ export async function estadoDeCuenta(cuenta) {
   const { minimo, datosRecarga } = reglasSaldo();
   const a = await aplicaMeta(cuenta);
   const meta = a.bono ? { monto: BONO_META, entregas: META_ENTREGAS, llevas: Math.min(META_ENTREGAS, await entregasDe(cuenta)), cobrado: a.cobrado } : null;
-  return { saldo, pendiente, minimo, datosRecarga, concepto: conceptoDe(cuenta), meta, piloto: FUNCIONES.piloto, movimientos: await movimientos(cuenta) };
+  return { saldo, pendiente, minimo, datosRecarga, concepto: conceptoDe(cuenta), meta, piloto: await enBono(cuenta), movimientos: await movimientos(cuenta) };
 }
 
 /** Avisa que ya transfirió. Queda pendiente hasta que el admin la confirme. */
@@ -207,6 +207,18 @@ export async function ajustarSaldo(cuenta, monto, nota, adminId) {
      VALUES ($1,'ajuste',$2,$3,$4,now()) RETURNING *`, [id, monto, nota, adminId])).rows[0];
   emitir(sala(cuenta), 'saldo:cambio', { id: m.id });
   return m;
+}
+
+/**
+ * Etapa del bono (piloto): mientras la cuenta nunca ha recargado, no ve su saldo ni la cuota;
+ * cuando se le acaba le aparece "recarga" (el frontend lo decide con el saldo). Desde su primera
+ * recarga confirmada ve su saldo siempre.
+ */
+export async function enBono(cuenta, c = { query }) {
+  if (!FUNCIONES.piloto) return false;
+  const [k, id] = col(cuenta);
+  const r = await c.query(`SELECT 1 FROM movimientos_saldo WHERE ${k} = $1 AND tipo = 'recarga' AND estado = 'aplicado' LIMIT 1`, [id]);
+  return r.rowCount === 0;
 }
 
 /** Comprobantes de recargas ya revisadas hace más de 30 días: se borran (la recarga queda registrada). */
