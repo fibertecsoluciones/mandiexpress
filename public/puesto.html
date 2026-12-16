@@ -9,6 +9,7 @@
 <link rel="icon" href="/img/icono.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
@@ -36,12 +37,12 @@
         <h2>¿Cómo lo quieres?</h2>
         <div class="seg" id="modos"></div>
         <div id="dirBox">
-          <label for="direccion">Dirección de entrega</label>
-          <input id="direccion" autocomplete="street-address" maxlength="160" placeholder="Calle y número">
-          <label for="referencia">Referencia</label>
-          <input id="referencia" maxlength="160" placeholder="Portón verde, junto a la tienda">
-          <button type="button" class="out blk" id="ubicarme" style="margin-top:12px"></button>
-          <p class="m" id="ubicTxt" style="margin-top:8px"></p>
+          <h3 class="sub-h">¿Dónde te lo llevamos?</h3>
+          <button type="button" class="pri blk" id="ubicarme" style="margin-top:6px"></button>
+          <div id="mapaEntrega" tabindex="-1" style="margin-top:10px"></div>
+          <p class="m" id="ubicTxt" style="margin-top:6px"></p>
+          <label for="referencia">Referencia para encontrarte</label>
+          <input id="referencia" maxlength="160" placeholder="Casa verde de dos pisos, portón negro">
         </div>
       </div>
 
@@ -85,6 +86,7 @@
     </div>
   </section>
 </div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script type="module" src="/js/puesto.js"></script>
 </body>
 </html>

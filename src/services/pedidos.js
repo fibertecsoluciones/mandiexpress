@@ -39,6 +39,17 @@ const TRANSICIONES = {
   entregar:  { rol: 'repartidor', de: ['en_camino'],           a: 'entregado', soloModo: 'domicilio' },
 };
 
+/**
+ * Entrega sin escribir dirección: basta el pin del mapa y una referencia.
+ * Si no mandó dirección, la referencia pasa a ser la dirección que ve el repartidor.
+ */
+function normalizarEntrega(cl) {
+  if (cl.direccion) return;
+  if (cl.lat == null || cl.lng == null) return;
+  cl.direccion = cl.referencia || 'Ubicación marcada en el mapa';
+  cl.referencia = undefined;
+}
+
 const horaCorta = (t) => new Date(t).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit', timeZone: TZ });
 
 /**
@@ -91,6 +102,8 @@ async function puestoLibre(c) {
  * d = { mandado, recoger: { direccion, lat?, lng? }, compra_max (0 si no hay que comprar), cliente }
  */
 export async function crearMandadoLibre(d) {
+  normalizarEntrega(d.cliente);
+  if (!d.cliente.direccion) throw new HttpError(400, 'Marca en el mapa a dónde te lo llevamos');
   const r = await tx(async (c) => {
     const tel = await revisarCliente(c, d.cliente.telefono);
     const recoger = d.recoger.lat != null ? { lat: d.recoger.lat, lng: d.recoger.lng } : null;
@@ -223,7 +236,8 @@ export async function crearPedidoGrupo(d) {
   const slugs = d.partes.map((x) => x.puesto);
   if (new Set(slugs).size !== slugs.length) throw new HttpError(400, 'Un puesto está repetido');
   if (slugs.length < 2 || slugs.length > max) throw new HttpError(400, `Se pueden juntar de 2 a ${max} puestos`);
-  if (!d.cliente.direccion) throw new HttpError(400, 'Falta la dirección de entrega');
+  normalizarEntrega(d.cliente);
+  if (!d.cliente.direccion) throw new HttpError(400, 'Marca en el mapa dónde te lo llevamos');
   const r = await tx(async (c) => {
     const puestos = [];
     for (const slug of slugs) puestos.push(await puestoParaPedido(c, slug, 'domicilio'));
@@ -277,7 +291,8 @@ export async function crearPedidoGrupo(d) {
 export async function crearPedido(d) {
   const pedido = await tx(async (c) => {
     const puesto = await puestoParaPedido(c, d.puesto, d.modo);
-    if (d.modo === 'domicilio' && !d.cliente.direccion) throw new HttpError(400, 'Falta la dirección de entrega');
+    if (d.modo === 'domicilio') normalizarEntrega(d.cliente);
+    if (d.modo === 'domicilio' && !d.cliente.direccion) throw new HttpError(400, 'Marca en el mapa dónde te lo llevamos');
 
     const telCli = await revisarCliente(c, d.cliente.telefono);
     if (d.metodo_pago === 'transferencia' && !aceptaTransferencia(puesto)) throw new HttpError(409, 'Este puesto todavía no recibe transferencias. Elige efectivo.');

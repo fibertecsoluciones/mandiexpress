@@ -421,3 +421,4 @@ input[aria-invalid=true],textarea[aria-invalid=true]{border-color:var(--danger);
 .llamado.voy{border-left-color:var(--ok)}
 .ruta-caja{padding:14px;border-radius:18px;background:var(--card);box-shadow:var(--sh);margin-bottom:14px}
 .amb-banner .vivo{width:10px;height:10px;border-radius:50%;background:#ffd666;animation:latido 1.6s infinite}
+.sub-h{font-size:1rem;margin:16px 0 4px}

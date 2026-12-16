@@ -13,6 +13,7 @@ function guardar(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } cat
 
 $('#icAtras').innerHTML = ic('back');
 $('#ubicarme').innerHTML = `${ic('pin', 20)}Usar mi ubicación actual`;
+let entrega = null;
 $('#verMapaRec').innerHTML = `${ic('pin', 20)}Marcar en el mapa (para el precio exacto)`;
 $('#compraTxt').textContent = `Le pagas al repartidor lo que diga el ticket, más el envío. Máximo ${dinero(COMPRA_MAX)}.`;
 
@@ -30,7 +31,7 @@ $('#ideas').addEventListener('click', (e) => {
 });
 
 $('#telefono').addEventListener('input', (e) => { e.target.value = formatoTelefono(e.target.value); marcarCampo(e.target, ''); });
-for (const id of ['nombre', 'direccion', 'mandado', 'recDir', 'compraMax']) $('#' + id).addEventListener('input', (e) => marcarCampo(e.target, ''));
+for (const id of ['nombre', 'referencia', 'mandado', 'recDir', 'compraMax']) $('#' + id).addEventListener('input', (e) => marcarCampo(e.target, ''));
 
 $('#compra').addEventListener('click', (e) => {
   const b = e.target.closest('[data-compra]'); if (!b) return;
@@ -48,15 +49,23 @@ $('#verMapaRec').addEventListener('click', async () => {
   const txt = $('#recMapa .picker-txt'); if (txt) txt.textContent = 'Mueve el mapa hasta que el pin quede donde se recoge o se compra.';
 });
 
-$('#ubicarme').addEventListener('click', () => {
-  if (!navigator.geolocation) { $('#ubicTxt').textContent = 'Tu celular no permite compartir ubicación. Escribe bien tu dirección.'; return; }
-  $('#ubicTxt').textContent = 'Buscando tu ubicación…';
+/** ¿A dónde te lo llevamos? Mapa con pin al centro (como en los puestos). */
+const abrirEntrega = async () => entrega || (entrega = await elegirUbicacion($('#mapaEntrega'), {
+  inicial: ubic, conGps: false,
+  texto: ubic ? 'Si no es aquí, mueve el mapa hasta que el pin quede sobre tu casa.' : 'Toca "Usar mi ubicación actual" o mueve el mapa hasta tu casa.',
+  alCambiar: (c) => { ubic = { lat: Number(c.lat.toFixed(6)), lng: Number(c.lng.toFixed(6)) }; marcarCampo($('#mapaEntrega'), ''); $('#ubicTxt').textContent = '📍 Listo: el repartidor llega directo a este punto.'; cotizar(); },
+}));
+$('#ubicarme').addEventListener('click', async () => {
+  if (!navigator.geolocation) { $('#ubicTxt').textContent = 'Tu celular no permite compartir ubicación: mueve el mapa hasta tu casa.'; return; }
+  const b = $('#ubicarme'); b.disabled = true; b.textContent = 'Buscando tu ubicación…';
+  const s = await abrirEntrega();
   navigator.geolocation.getCurrentPosition((p) => {
-    ubic = { lat: Number(p.coords.latitude.toFixed(6)), lng: Number(p.coords.longitude.toFixed(6)) };
-    $('#ubicTxt').textContent = '📍 Ubicación lista: el repartidor llegará directo.';
-    cotizar();
-  }, () => { $('#ubicTxt').textContent = 'No pudimos leer tu ubicación. Escribe bien tu dirección y referencia.'; },
-  { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+    s?.irA({ lat: p.coords.latitude, lng: p.coords.longitude });
+    b.disabled = false; b.innerHTML = `${ic('pin', 20)}Usar mi ubicación actual`;
+  }, () => {
+    b.disabled = false; b.innerHTML = `${ic('pin', 20)}Usar mi ubicación actual`;
+    $('#ubicTxt').textContent = 'No pudimos leer tu ubicación (revisa el permiso). Mueve el mapa hasta tu casa.';
+  }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
 });
 
 async function cotizar() {
@@ -69,7 +78,7 @@ async function cotizar() {
 }
 
 function pintarTotal() {
-  if (envio == null) { $('#total').textContent = ''; return; }
+  if (envio == null || !ubic) { $('#total').textContent = !ubic ? 'Marca tu ubicación' : ''; return; }
   $('#total').textContent = fuera ? 'Muy lejos' : `Envío ${dinero(envio)}${compra ? ' + compra' : ''}`;
 }
 
@@ -80,7 +89,8 @@ $('#form').addEventListener('submit', async (e) => {
     [$('#mandado'), $('#mandado').value.trim().length < 5 ? 'Cuéntale al repartidor qué necesitas' : ''],
     [$('#recDir'), $('#recDir').value.trim().length < 3 ? 'Escribe dónde se recoge o se compra' : ''],
     [$('#compraMax'), compra && !(tope > 0) ? 'Escribe hasta cuánto puede gastar' : compra && tope > COMPRA_MAX ? `Lo máximo es ${dinero(COMPRA_MAX)}` : ''],
-    [$('#direccion'), $('#direccion').value.trim().length < 3 ? 'Escribe a dónde te lo llevamos' : ''],
+    [$('#mapaEntrega'), !ubic ? 'Marca en el mapa a dónde te lo llevamos' : ''],
+    [$('#referencia'), $('#referencia').value.trim().length < 3 ? 'Dale una pista al repartidor: color de la casa, portón…' : ''],
     [$('#nombre'), $('#nombre').value.trim().length < 2 ? 'Escribe tu nombre' : ''],
     [$('#telefono'), $('#telefono').value.replace(/\D/g, '').length !== 10 ? 'Tu WhatsApp debe tener 10 dígitos' : ''],
   ];
@@ -90,7 +100,7 @@ $('#form').addEventListener('submit', async (e) => {
   if (fuera) { $('#err').textContent = `Es muy lejos: los mandaditos llegan hasta ${fuera.radio} km.`; return; }
   const cliente = {
     nombre: $('#nombre').value.trim(), telefono: $('#telefono').value.replace(/\D/g, ''),
-    direccion: $('#direccion').value.trim(), referencia: $('#referencia').value.trim() || undefined, ...(ubic || {}),
+    referencia: $('#referencia').value.trim(), ...(ubic || {}),
   };
   $('#enviar').disabled = true; $('#enviar').firstElementChild.textContent = 'Enviando…';
   try {
@@ -98,7 +108,7 @@ $('#form').addEventListener('submit', async (e) => {
       mandado: $('#mandado').value.trim(), recoger: { direccion: $('#recDir').value.trim(), ...(rec || {}) },
       compra_max: compra ? tope : 0, cliente,
     } });
-    guardar('cliente', { nombre: cliente.nombre, telefono: cliente.telefono, direccion: cliente.direccion, referencia: cliente.referencia });
+    guardar('cliente', { nombre: cliente.nombre, telefono: cliente.telefono, referencia: cliente.referencia, lat: cliente.lat, lng: cliente.lng });
     if (r.acceso) guardar('acceso', r.acceso);
     const mios = leer('misPedidos', []).filter((x) => x.token !== r.token).slice(0, 19);
     guardar('misPedidos', [{ id: r.id, token: r.token, puesto: 'Mandadito', color: '#e4126b', total: r.total, fecha: Date.now() }, ...mios]);
@@ -110,5 +120,9 @@ $('#form').addEventListener('submit', async (e) => {
 });
 
 const c = leer('cliente', null);
-if (c) { $('#nombre').value = c.nombre || ''; $('#telefono').value = formatoTelefono(c.telefono || ''); $('#direccion').value = c.direccion || ''; $('#referencia').value = c.referencia || ''; }
+if (c) {
+  $('#nombre').value = c.nombre || ''; $('#telefono').value = formatoTelefono(c.telefono || ''); $('#referencia').value = c.referencia || '';
+  if (c.lat != null && c.lng != null) ubic = { lat: Number(c.lat), lng: Number(c.lng) };
+}
+abrirEntrega();
 cotizar();

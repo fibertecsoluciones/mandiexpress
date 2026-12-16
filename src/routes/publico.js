@@ -154,7 +154,7 @@ const esquemaGrupo = z.object({
   cliente: z.object({
     nombre: z.string().trim().min(2).max(60),
     telefono: z.string().regex(/^[\d\s+()-]{10,16}$/, 'teléfono no válido'),
-    direccion: z.string().trim().min(3).max(160),
+    direccion: z.string().trim().max(160).optional(),
     referencia: z.string().trim().max(160).optional(),
     lat: z.number().min(-90).max(90).optional(),
     lng: z.number().min(-180).max(180).optional(),
@@ -276,7 +276,7 @@ const esquemaLibre = z.object({
   cliente: z.object({
     nombre: z.string().trim().min(2).max(80),
     telefono: z.string().regex(/^[\d\s+()-]{10,16}$/, 'teléfono no válido'),
-    direccion: z.string().trim().min(3, 'Escribe a dónde se entrega').max(200),
+    direccion: z.string().trim().max(200).optional(),
     referencia: z.string().trim().max(200).optional(),
     ...punto,
   }),

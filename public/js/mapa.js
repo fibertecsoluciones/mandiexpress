@@ -203,11 +203,11 @@ export async function crearMapa(el) {
  * Selector de ubicación con el pin fijo al centro: la persona mueve el mapa hasta que el pin
  * quede sobre su puesto (o usa su GPS). Regresa { valor(), movido() } o null si no hay mapa.
  */
-export async function elegirUbicacion(contenedor, { inicial = null, alCambiar = () => {} } = {}) {
+export async function elegirUbicacion(contenedor, { inicial = null, alCambiar = () => {}, texto = 'Mueve el mapa hasta que el pin quede sobre tu puesto.', conGps = true } = {}) {
   contenedor.innerHTML = `<div class="picker"><div class="lienzo"></div>
     <div class="pin-centro" aria-hidden="true"><span></span></div>
-    <button type="button" class="out sm gps">📍 Usar mi ubicación</button></div>
-    <p class="m picker-txt">Mueve el mapa hasta que el pin quede sobre tu puesto.</p>`;
+    ${conGps ? '<button type="button" class="out sm gps">📍 Usar mi ubicación</button>' : ''}</div>
+    <p class="m picker-txt">${texto}</p>`;
   const caja = contenedor.querySelector('.picker');
   const m = await crearMapa(caja.querySelector('.lienzo'));
   if (!m) { contenedor.querySelector('.picker-txt').textContent = 'No se pudo cargar el mapa. Intenta de nuevo más tarde.'; return null; }
@@ -220,7 +220,7 @@ export async function elegirUbicacion(contenedor, { inicial = null, alCambiar = 
     if (fase === 'fin' && movido) alCambiar(m.centro());
   });
   const btn = caja.querySelector('.gps');
-  btn.addEventListener('click', () => {
+  if (btn) btn.addEventListener('click', () => {
     if (!navigator.geolocation) return;
     btn.disabled = true; btn.textContent = 'Buscando…';
     navigator.geolocation.getCurrentPosition((p) => {
@@ -233,5 +233,6 @@ export async function elegirUbicacion(contenedor, { inicial = null, alCambiar = 
       contenedor.querySelector('.picker-txt').textContent = 'No pudimos leer tu ubicación. Mueve el mapa a mano hasta tu puesto.';
     }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
   });
-  return { valor: () => m.centro(), movido: () => movido };
+  // irA: centrar en un punto (por ejemplo, la ubicación actual del celular) y avisar el cambio
+  return { valor: () => m.centro(), movido: () => movido, irA: (c) => { movido = true; m.centrar(c, 18); alCambiar(m.centro()); } };
 }

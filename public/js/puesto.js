@@ -1,4 +1,5 @@
 import { $, esc, api, dinero, toast, ic, iniciales, esqueleto, formatoTelefono, marcarCampo, invitarInstalar, hoja, estrellas, textoOpciones } from './comun.js';
+import { elegirUbicacion } from './mapa.js';
 
 const slug = decodeURIComponent(location.pathname.slice(1));
 const KEY = `carrito:${slug}`;
@@ -22,7 +23,7 @@ $('#wa').innerHTML = `${ic('chat', 20)}Enviar por WhatsApp`;
 $('#productos').innerHTML = esqueleto(4, 'producto');
 // Teléfono con formato mientras se escribe, y los errores se quitan al corregir
 $('#telefono').addEventListener('input', (e) => { e.target.value = formatoTelefono(e.target.value); marcarCampo(e.target, ''); });
-for (const id of ['nombre', 'direccion']) $('#' + id).addEventListener('input', (e) => marcarCampo(e.target, ''));
+for (const id of ['nombre', 'referencia']) $('#' + id).addEventListener('input', (e) => marcarCampo(e.target, ''));
 
 const tieneOp = (p) => Array.isArray(p.opciones) && p.opciones.length > 0;
 // Rescate de cierre: precio especial por un rato. Porciones: cuántas quedan (null = sin límite)
@@ -77,6 +78,9 @@ const aDomicilio = () => modo === 'domicilio' && puesto.lleva_domicilio;
 const grupoActivo = () => enGrupo() && partesConAlgo().length > 1;
 const envioActual = () => (grupoActivo() ? (envioGrupo ?? envio + reglasG.extra * (partesConAlgo().length - 1)) : aDomicilio() ? envio : 0);
 const totalActual = () => subtotalTodo() + envioActual();
+// El envío depende de dónde está el cliente: hasta que marca su ubicación no se inventa un precio
+const envioConocido = () => !aDomicilio() && !grupoActivo() ? true : !!ubic || (!!puesto.envio_fijo && !grupoActivo());
+const totalTxt = () => (envioConocido() ? dinero(totalActual()) : `${dinero(subtotalTodo())} + envío`);
 const piezasDe = (ls) => ls.reduce((s, l) => s + (l.p.unidad === 'pieza' ? l.c : 1), 0);
 const piezas = () => (enGrupo() ? grupo.slugs.reduce((s, sl) => s + piezasDe(lineasDe(sl)), 0) : piezasDe(lineas()));
 
@@ -141,15 +145,15 @@ function pintarPedido() {
   pintarOtros();
   $('#lineas').innerHTML = lineas().map((l) => `<div class="linea"><span>${esc(fmtCant(l.c, l.p.unidad))}${l.p.unidad === 'pieza' ? ' ×' : ''} ${esc(l.p.nombre)}${l.sel.length ? `<span class="opc-linea">${esc(elegidasTxt(l.p, l.sel))}</span>` : ''}${l.i != null ? `<button type="button" class="ghost sm" data-quitar-combo="${l.i}" style="min-height:30px;padding:0 8px;margin-top:2px">Quitar</button>` : ''}</span><b>${dinero(l.imp)}</b></div>`).join('')
     + `<div class="linea m"><span>Subtotal${grupoActivo() ? ` (${partesConAlgo().length} puestos)` : ''}</span><span>${dinero(subtotalTodo())}</span></div>`
-    + (envioActual() ? `<div class="linea m"><span>Envío${grupoActivo() ? ' (un solo viaje)' : puesto.envio_fijo || envioKm != null || ubic ? '' : ' (comparte tu ubicación para el precio exacto)'}</span><span>${dinero(envioActual())}</span></div>` : '')
-    + `<div class="linea total"><span>Total</span><span>${dinero(totalActual())}</span></div>`
+    + (!envioConocido() ? `<div class="linea m"><span>Envío</span><span>Marca tu ubicación</span></div>`
+      : envioActual() ? `<div class="linea m"><span>Envío${grupoActivo() ? ' (un solo viaje)' : ''}</span><span>${dinero(envioActual())}</span></div>` : '')
+    + `<div class="linea total"><span>Total</span><span>${totalTxt()}</span></div>`
     + (pago === 'transferencia' ? `<p class="m" style="margin-top:6px">Transfieres ${dinero(subtotal())} al puesto${aDomicilio() ? ` y pagas ${dinero(envioActual())} de envío en efectivo al recibir` : ''}.</p>` : '');
   const opt = (grupo, k, l, sub, sel) => `<button type="button" data-${grupo}="${k}" aria-pressed="${sel}">${l}<small>${sub}</small></button>`;
   if (grupoActivo()) { modo = 'domicilio'; pago = 'efectivo'; }
   $('#modos').innerHTML = grupoActivo() ? opt('modo', 'domicilio', 'A domicilio', 'Un solo envío', true) : puesto.lleva_domicilio
-    ? (lejos
-      ? `<button type="button" disabled aria-disabled="true">A domicilio<small>Solo hasta ${lejos.radio} km</small></button>`
-      : opt('modo', 'domicilio', puesto.entrega_propia ? 'Entrega del puesto' : 'A domicilio', '+' + dinero(envio), modo === 'domicilio'))
+    ? opt('modo', 'domicilio', puesto.entrega_propia ? 'Entrega del puesto' : 'A domicilio',
+        lejos ? `Solo hasta ${lejos.radio} km` : ubic || puesto.envio_fijo ? '+' + dinero(envio) : 'Según tu ubicación', modo === 'domicilio')
       + opt('modo', 'recoger', 'Paso a recoger', 'Gratis', modo === 'recoger')
     : opt('modo', 'recoger', 'Paso a recoger', 'Este puesto no lleva', true);
   $('#modos').style.gridTemplateColumns = puesto.lleva_domicilio ? '' : '1fr';
@@ -160,8 +164,9 @@ function pintarPedido() {
       : `<button type="button" disabled aria-disabled="true">Transferencia<small>Este puesto aún no la recibe</small></button>`);
   $('#dirBox').classList.toggle('oculto', modo !== 'domicilio');
   $('#lejosTxt')?.remove();
-  if (lejos) $('#modos').insertAdjacentHTML('afterend', `<p class="m" id="lejosTxt" style="margin-top:8px;background:var(--warn-soft);padding:8px 10px;border-radius:10px">Estás a unos ${lejos.km.toLocaleString('es-MX')} km y este puesto entrega hasta ${lejos.radio} km. Puedes pasar a recogerlo.</p>`);
-  $('#total').textContent = dinero(totalActual());
+  if (lejos && modo === 'domicilio') $('#mapaEntrega').insertAdjacentHTML('afterend', `<p class="m" id="lejosTxt" style="margin-top:8px;background:var(--warn-soft);padding:8px 10px;border-radius:10px">Ese punto está a unos ${lejos.km.toLocaleString('es-MX')} km y este puesto entrega hasta ${lejos.radio} km. Mueve el pin o elige "Paso a recoger".</p>`);
+  $('#total').textContent = totalTxt();
+  if (modo === 'domicilio' && !$('#vPedido').classList.contains('oculto')) abrirMapa();
 }
 
 const pausado = () => !!puesto.sin_saldo || !!(puesto.pausado_hasta && new Date(puesto.pausado_hasta) > new Date());
@@ -244,18 +249,33 @@ $('#verPedido').addEventListener('click', async () => {
 });
 $('#regresar').addEventListener('click', () => { pintarTienda(); ver('vTienda'); });
 
-$('#ubicarme').addEventListener('click', () => {
-  if (!navigator.geolocation) { $('#ubicTxt').textContent = 'Tu celular no permite compartir ubicación.'; return; }
-  $('#ubicTxt').textContent = 'Buscando tu ubicación…';
+/* ---------- ¿Dónde te lo llevamos? Mapa con pin al centro + "Usar mi ubicación actual" ---------- */
+let selector = null, abriendo = null;
+$('#ubicarme').innerHTML = `${ic('pin', 20)}Usar mi ubicación actual`;
+function abrirMapa() {
+  if (selector || abriendo) return abriendo;
+  abriendo = elegirUbicacion($('#mapaEntrega'), {
+    inicial: ubic, conGps: false,
+    texto: ubic ? 'Si no es aquí, mueve el mapa hasta que el pin quede sobre tu casa.' : 'Toca "Usar mi ubicación actual" o mueve el mapa hasta que el pin quede sobre tu casa.',
+    alCambiar: (c) => { ubic = { lat: Number(c.lat.toFixed(6)), lng: Number(c.lng.toFixed(6)) }; marcarCampo($('#mapaEntrega'), ''); cotizarEnvio(); },
+  }).then((s) => { selector = s; return s; });
+  return abriendo;
+}
+$('#ubicarme').addEventListener('click', async () => {
+  if (!navigator.geolocation) { $('#ubicTxt').textContent = 'Tu celular no permite compartir ubicación: mueve el mapa hasta tu casa.'; return; }
+  const b = $('#ubicarme');
+  b.disabled = true; b.innerHTML = 'Buscando tu ubicación…';
+  const s = await abrirMapa();
   navigator.geolocation.getCurrentPosition(
     (pos) => {
-      ubic = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-      $('#ubicTxt').textContent = 'Listo: el repartidor verá tu ubicación en el mapa.';
-      $('#ubicarme').innerHTML = `${ic('check', 20)}Ubicación guardada`;
-      cotizarEnvio();
+      s?.irA({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+      b.disabled = false; b.innerHTML = `${ic('pin', 20)}Usar mi ubicación actual`;
     },
-    () => { $('#ubicTxt').textContent = 'No se pudo obtener tu ubicación. Escribe bien la referencia.'; },
-    { enableHighAccuracy: true, timeout: 10000 });
+    () => {
+      b.disabled = false; b.innerHTML = `${ic('pin', 20)}Usar mi ubicación actual`;
+      $('#ubicTxt').textContent = 'No pudimos leer tu ubicación (revisa el permiso). Mueve el mapa hasta tu casa.';
+    },
+    { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
 });
 
 // El envío depende de la distancia: se cotiza en el servidor (el mismo cálculo que se cobra)
@@ -266,10 +286,7 @@ async function cotizarEnvio() {
     const c = await api(`/api/puestos/${encodeURIComponent(slug)}/envio?lat=${ubic.lat}&lng=${ubic.lng}`);
     envio = c.envio; envioKm = c.km;
     lejos = c.fuera ? { km: c.km, radio: c.radio } : null;
-    if (lejos) { modo = 'recoger'; pintarPedido(); toast(`Estás fuera del área de entrega (${c.radio} km). Puedes pasar a recogerlo.`); return; }
-    $('#ubicTxt').textContent = c.exacto
-      ? `Listo. Envío ${dinero(c.envio)}.`
-      : 'Listo: el repartidor verá tu ubicación en el mapa.';
+    $('#ubicTxt').textContent = lejos ? '' : `📍 Listo: envío ${dinero(c.envio)}. El repartidor llega directo a este punto.`;
     pintarPedido();
   } catch { /* se queda la tarifa fija */ }
 }
@@ -280,14 +297,14 @@ $('#form').addEventListener('submit', async (e) => {
   const cliente = {
     nombre: $('#nombre').value.trim(),
     telefono: $('#telefono').value.trim(),
-    direccion: $('#direccion').value.trim() || undefined,
     referencia: $('#referencia').value.trim() || undefined,
     ...(ubic || {}),
   };
   const m = puesto.lleva_domicilio ? modo : 'recoger';
   // Validación junto a cada campo; lleva al primero con error
   const errores = [
-    [$('#direccion'), m === 'domicilio' && !cliente.direccion ? 'Escribe la calle y número para el repartidor' : ''],
+    [$('#mapaEntrega'), m === 'domicilio' && !ubic ? 'Marca en el mapa dónde te lo llevamos' : m === 'domicilio' && lejos ? `Ese punto está fuera del área (${lejos.radio} km)` : ''],
+    [$('#referencia'), m === 'domicilio' && (cliente.referencia || '').length < 3 ? 'Dale una pista al repartidor: color de la casa, portón…' : ''],
     [$('#nombre'), cliente.nombre.length < 2 ? 'Escribe tu nombre' : ''],
     [$('#telefono'), cliente.telefono.replace(/\D/g, '').length !== 10 ? 'Tu WhatsApp debe tener 10 dígitos' : ''],
   ];
@@ -304,7 +321,9 @@ $('#form').addEventListener('submit', async (e) => {
       puesto: slug, modo: m, metodo_pago: pago, notas: $('#notas').value.trim() || undefined,
       items: lineas().map((l) => ({ producto_id: l.p.id, cantidad: l.c, opciones: l.sel })), cliente,
     } });
-    guardar('cliente', { nombre: cliente.nombre, telefono: cliente.telefono, direccion: cliente.direccion, referencia: cliente.referencia });
+    // Se guarda la ubicación para la próxima: así ya no tiene que marcarla otra vez
+    guardar('cliente', { nombre: cliente.nombre, telefono: cliente.telefono, referencia: cliente.referencia,
+      lat: m === 'domicilio' ? cliente.lat : leer('cliente', {}).lat, lng: m === 'domicilio' ? cliente.lng : leer('cliente', {}).lng });
     if (r.acceso) guardar('acceso', r.acceso);       // link personal: la próxima vez entra sin escribir sus datos
     const mios = leer('misPedidos', []).filter((x) => x.token !== r.token).slice(0, 19);
     guardar('misPedidos', [{ id: r.id, token: r.token, puesto: puesto.nombre, color: puesto.color, total: r.total, fecha: Date.now() }, ...mios]);
@@ -352,7 +371,7 @@ async function enviarGrupo(cliente) {
         items: lineasDe(sl).map((l) => ({ producto_id: l.p.id, cantidad: l.c, opciones: l.sel })) })),
       cliente,
     } });
-    guardar('cliente', { nombre: cliente.nombre, telefono: cliente.telefono, direccion: cliente.direccion, referencia: cliente.referencia });
+    guardar('cliente', { nombre: cliente.nombre, telefono: cliente.telefono, referencia: cliente.referencia, lat: cliente.lat, lng: cliente.lng });
     if (r.acceso) guardar('acceso', r.acceso);
     const mios = leer('misPedidos', []).filter((x) => x.token !== r.token).slice(0, 19);
     guardar('misPedidos', [{ id: r.id, token: r.token, puesto: r.partes.map((x) => x.puesto).join(' + '), color: puesto.color, total: r.total, fecha: Date.now() }, ...mios]);
@@ -382,6 +401,7 @@ async function cargar() {
     puesto = d.puesto; productos = d.productos; envio = d.envio;
     if (!puesto.lleva_domicilio) modo = 'recoger';
     await cargarOtros();
+    if (ubic) cotizarEnvio();   // ubicación de la vez pasada: el envío ya sale calculado
     for (const id of Object.keys(carrito)) if (!productos.some((p) => p.id === Number(id) && p.disponible && !tieneOp(p))) delete carrito[id];
     // Si el puesto cambió las opciones, se quita lo que ya no existe
     combos = combos.filter((k) => {
@@ -398,5 +418,9 @@ async function cargar() {
 }
 
 const c = leer('cliente', null);
-if (c) { $('#nombre').value = c.nombre || ''; $('#telefono').value = formatoTelefono(c.telefono || ''); $('#direccion').value = c.direccion || ''; $('#referencia').value = c.referencia || ''; }
+// Lo de la última vez (incluida la ubicación): el envío se calcula solo y el mapa abre en su casa
+if (c) {
+  $('#nombre').value = c.nombre || ''; $('#telefono').value = formatoTelefono(c.telefono || ''); $('#referencia').value = c.referencia || '';
+  if (c.lat != null && c.lng != null) ubic = { lat: Number(c.lat), lng: Number(c.lng) };
+}
 cargar();

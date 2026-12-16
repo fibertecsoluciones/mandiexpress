@@ -46,12 +46,11 @@
 
     <div class="panel">
       <h2>¿A dónde te lo llevamos?</h2>
-      <label for="direccion">Dirección de entrega</label>
-      <input id="direccion" autocomplete="street-address" maxlength="200" placeholder="Calle y número">
-      <label for="referencia">Referencia</label>
-      <input id="referencia" maxlength="200" placeholder="Portón verde, junto a la tienda">
-      <button type="button" class="out blk" id="ubicarme" style="margin-top:12px"></button>
-      <p class="m" id="ubicTxt" style="margin-top:8px"></p>
+      <button type="button" class="pri blk" id="ubicarme" style="margin-top:6px"></button>
+      <div id="mapaEntrega" tabindex="-1" style="margin-top:10px"></div>
+      <p class="m" id="ubicTxt" style="margin-top:6px"></p>
+      <label for="referencia">Referencia para encontrarte</label>
+      <input id="referencia" maxlength="200" placeholder="Casa verde de dos pisos, portón negro">
     </div>
 
     <div class="panel">
