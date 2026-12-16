@@ -1,4 +1,5 @@
-import { $, api, ic, formatoTelefono, marcarCampo } from './comun.js';
+import { $, api, ic, formatoTelefono, marcarCampo, opcionesCategoria } from './comun.js';
+$('#pCat').innerHTML = opcionesCategoria('comida');
 import { elegirUbicacion } from './mapa.js';
 
 let tipo = 'puesto', vehiculo = 'moto';

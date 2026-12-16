@@ -1,4 +1,5 @@
-import { $, esc, api, dinero, toast, requiereRol, salir, ESTADOS, ic, iniciales, confirmar, estrellas } from './comun.js';
+import { $, esc, api, dinero, toast, requiereRol, salir, ESTADOS, ic, iniciales, confirmar, estrellas, opcionesCategoria } from './comun.js';
+if (document.querySelector('#puCat')) document.querySelector('#puCat').innerHTML = opcionesCategoria('comida');
 
 await requiereRol('admin');
 $('#salir').innerHTML = ic('logout', 20);

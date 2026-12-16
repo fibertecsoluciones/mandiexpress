@@ -29,6 +29,15 @@ const ICONOS = {
   cog: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7.4-3a7.4 7.4 0 0 0-.1-1.3l2-1.5-2-3.4-2.3 1a7.4 7.4 0 0 0-2.2-1.3L14.5 3h-5l-.3 2.5A7.4 7.4 0 0 0 7 6.8l-2.3-1-2 3.4 2 1.5a7.4 7.4 0 0 0 0 2.6l-2 1.5 2 3.4 2.3-1a7.4 7.4 0 0 0 2.2 1.3l.3 2.5h5l.3-2.5a7.4 7.4 0 0 0 2.2-1.3l2.3 1 2-3.4-2-1.5c.1-.4.1-.9.1-1.3z',
   logout: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11',
   food: 'M7 3v8M4.5 3v5a2.5 2.5 0 0 0 5 0V3M7 11v10M17 3c-2 0-3.5 3-3.5 6.5S15 14 17 14v7',
+  pescado: 'M3 12c3-4 7-6 11-6 3 0 5 2 7 6-2 4-4 6-7 6-4 0-8-2-11-6zm0 0L2 9m1 3-1 3M16 11v.01',
+  pollo: 'M14.5 4A5.5 5.5 0 0 1 20 9.5c0 4-4.5 6.5-8 6.5l-3 3a2 2 0 1 1-2.8-2.8 2 2 0 1 1 2.8-2.8l3-3c0-3.5 1-6.4 2.5-6.4z',
+  pastel: 'M4 21h16v-8H4zM4 16c2 1.5 4 1.5 6 0s4-1.5 6 0 3 1 4 0M12 13V9M12 6v.01M9 9h6',
+  vaso: 'M5 8h12v6a6 6 0 0 1-12 0zM17 9h1.5a2.5 2.5 0 0 1 0 5H17M8 3v2M12 3v2',
+  carrito: 'M3 4h2l2.5 11h10L20 7H6.5M9 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm8 0a1 1 0 1 0 0-2 1 1 0 0 0 0 2z',
+  carne: 'M15.5 4.5c3 1.5 4.5 5 3 8.5s-6 6-10 5-6-4.5-4-8 8-7 11-5.5zM9 13a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  farmacia: 'M9 3h6v6h6v6h-6v6H9v-6H3V9h6z',
+  lapiz: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4',
+  ropa: 'M8 3 3 6l2 4 3-1v12h8V9l3 1 2-4-5-3a4 4 0 0 1-8 0z',
   leaf: 'M5 19C5 10 11 5 20 5c0 9-5 15-14 15zM5 19l7-7',
   bread: 'M4 11c0-3.3 3.6-6 8-6s8 2.7 8 6v8H4zM9 10v9M15 10v9',
   box: 'M3 7l9-4 9 4-9 4-9-4zm0 0v10l9 4 9-4V7M12 11v10',
@@ -46,10 +55,22 @@ const ICONOS = {
 const ALIAS = { bike: 'moto' };              // nombres viejos que apuntan al ícono nuevo
 export const ic = (n, s = 22) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONOS[ALIAS[n] || n] || ''}"/></svg>`;
 
+/** [clave, nombre, ícono, grupo]. La misma lista de claves que src/categorias.js. */
 export const CATEGORIAS = [
-  ['', 'Todo', 'grid'], ['comida', 'Comida', 'food'], ['casa', 'Cocina de casa', 'home'], ['verdura', 'Frutas y verduras', 'leaf'],
-  ['pan', 'Pan', 'bread'], ['productos', 'Productos', 'box'], ['servicios', 'Servicios', 'tools'],
+  ['', 'Todo', 'grid'],
+  ['comida', 'Comida y antojitos', 'food', 'Comida'], ['casa', 'Cocina de casa', 'home', 'Comida'], ['mariscos', 'Mariscos', 'pescado', 'Comida'],
+  ['pollos', 'Pollos', 'pollo', 'Comida'], ['postres', 'Postres y pasteles', 'pastel', 'Comida'], ['bebidas', 'Bebidas', 'vaso', 'Comida'],
+  ['pan', 'Pan', 'bread', 'Comida'],
+  ['abarrotes', 'Abarrotes', 'carrito', 'Tiendas'], ['verdura', 'Frutas y verduras', 'leaf', 'Tiendas'], ['carnes', 'Carnes', 'carne', 'Tiendas'],
+  ['farmacia', 'Farmacia', 'farmacia', 'Tiendas'], ['papeleria', 'Papelería', 'lapiz', 'Tiendas'], ['ropa', 'Ropa y calzado', 'ropa', 'Tiendas'],
+  ['productos', 'Otros productos', 'box', 'Tiendas'],
+  ['servicios', 'Servicios', 'tools', 'Servicios'],
 ];
+/** Opciones agrupadas para un <select> de categoría. */
+export function opcionesCategoria(sel = 'comida') {
+  const grupos = [...new Set(CATEGORIAS.filter((c) => c[3]).map((c) => c[3]))];
+  return grupos.map((g) => `<optgroup label="${g}">${CATEGORIAS.filter((c) => c[3] === g).map(([k, l]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${l}${k === 'casa' ? ' (vendo desde mi casa)' : k === 'farmacia' ? ' (sin receta)' : ''}</option>`).join('')}</optgroup>`).join('');
+}
 export const icCategoria = (c) => (CATEGORIAS.find((x) => x[0] === c) || CATEGORIAS[0])[2];
 
 /** Barra inferior del cliente. */

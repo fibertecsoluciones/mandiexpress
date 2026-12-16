@@ -1,3 +1,4 @@
+import { CATEGORIAS } from '../categorias.js';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import rateLimit from 'express-rate-limit';
@@ -60,7 +61,7 @@ r.post('/registro', limiteRegistro, ah(async (req, res) => {
       tipo: z.literal('puesto'), ...base,
       puesto: z.object({
         nombre: z.string().trim().min(3, 'escribe el nombre de tu puesto').max(60),
-        categoria: z.enum(['comida', 'casa', 'verdura', 'pan', 'productos', 'servicios']),
+        categoria: z.enum(CATEGORIAS, { errorMap: () => ({ message: 'elige qué vendes' }) }),
         direccion: z.string().trim().min(5, 'escribe dónde está tu puesto').max(160),
         horario: z.string().trim().max(60).optional(),
         lleva_domicilio: z.boolean().default(true),

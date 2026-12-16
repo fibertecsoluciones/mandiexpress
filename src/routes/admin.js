@@ -1,3 +1,4 @@
+import { CATEGORIAS } from '../categorias.js';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
@@ -132,7 +133,7 @@ const esquemaPuesto = z.object({
   usuario_id: z.number().int().positive(),
   nombre: z.string().trim().min(2).max(80),
   slug: z.string().trim().max(60).optional(),
-  categoria: z.enum(['comida', 'casa', 'verdura', 'pan', 'productos', 'servicios']),
+  categoria: z.enum(CATEGORIAS, { errorMap: () => ({ message: 'elige qué vendes' }) }),
   horario: z.string().max(60).optional(),
   lleva_domicilio: z.boolean().default(true),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#b5135f'),
