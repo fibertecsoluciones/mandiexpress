@@ -100,7 +100,7 @@ $('#ubicacion').addEventListener('click', async (e) => {
 });
 
 /** ¿Quién entrega tus pedidos a domicilio? Repartidores de Mandi o el mismo puesto ("Yo los entrego"). */
-let quienEntrega = null;
+let quienEntrega = null, precioCerca = null;
 /** Mapa (el mismo de toda la app: Google si hay llave) con el círculo donde el puesto entrega gratis. */
 async function pintarMapaGratis(km) {
   const el = $('#mapaGratis'); if (!el) return;
@@ -119,18 +119,22 @@ async function pintarMapaGratis(km) {
   new ResizeObserver(encuadrar).observe(el);
 }
 const OPCIONES_ENTREGA = {
-  propia: { icono: 'store', titulo: 'Tengo quien entregue', txt: (km) => `Gratis hasta ${km} km de tu puesto. Más lejos cobras la tarifa de Mandi. Al salir le mandas un link por WhatsApp a quien entrega.` },
+  propia: { icono: 'store', titulo: 'Tengo quien entregue', txt: (km) => `Hasta ${km} km de tu puesto: gratis o un envío bajo. Más lejos cobras la tarifa de Mandi. Al salir le mandas un link por WhatsApp a quien entrega.` },
   mandi: { icono: 'bike', titulo: 'Que entreguen los repartidores de Mandi', txt: () => 'El envío lo marca Mandi según la distancia.' },
   no: { icono: 'bag', titulo: 'No entrego, solo para recoger', txt: () => 'Tus clientes pasan por su pedido.' },
 };
 function pintarQuienEntrega() {
   quienEntrega ??= !puesto.lleva_domicilio ? 'no' : puesto.entrega_propia ? 'propia' : 'mandi';
-  const km = puesto.gratis_km || 1;
+  precioCerca ??= Number(puesto.envio_propio) > 0 ? Number(puesto.envio_propio) : 0;
+  const km = puesto.gratis_km || 1, tope = puesto.tope_cerca || 20;
   $('#propio').innerHTML = `<h2>¿Cómo entregas a domicilio?</h2>
     ${Object.entries(OPCIONES_ENTREGA).map(([k, o]) => `<button type="button" class="opcion-entrega ${quienEntrega === k ? 'sel' : ''}" data-quien="${k}" aria-pressed="${quienEntrega === k}">
       <b>${ic(o.icono, 18)} ${o.titulo}</b><span class="m">${o.txt(km)}</span></button>`).join('')}
-    ${quienEntrega === 'propia' ? `<div id="mapaGratis" class="mapa-gratis" role="img" aria-label="Zona de envío gratis alrededor de tu puesto"></div>
-      <p class="m" style="margin-top:6px">El círculo es donde entregas <b>gratis</b>. Fuera de él, tu cliente paga la tarifa de Mandi y tú te quedas el envío (menos $6 de Mandi). Si algún día no puedes, lo pasas a un repartidor de Mandi.</p>` : ''}
+    ${quienEntrega === 'propia' ? `<label style="margin-top:12px">Envío dentro del círculo (hasta ${km} km)</label>
+      <div class="seg"><button type="button" data-precio="gratis" aria-pressed="${!precioCerca}">Gratis</button><button type="button" data-precio="cobro" aria-pressed="${!!precioCerca}">Cobro un envío</button></div>
+      ${precioCerca ? `<label for="precioCerca">¿Cuánto cobras? (hasta ${dinero(tope)})</label><input id="precioCerca" type="number" inputmode="numeric" min="1" max="${tope}" step="1" value="${precioCerca}">` : ''}
+      <div id="mapaGratis" class="mapa-gratis" role="img" aria-label="Zona de entrega cerca de tu puesto"></div>
+      <p class="m" style="margin-top:6px">Dentro del círculo tu cliente paga <b>${precioCerca ? dinero(precioCerca) : 'envío gratis'}</b>. Fuera de él paga la tarifa de Mandi y tú te quedas el envío (menos $6 de Mandi). Si algún día no puedes, lo pasas a un repartidor de Mandi.</p>` : ''}
     <p class="err" id="qErr"></p>
     <button class="pri blk" id="guardarQuien" type="button" style="margin-top:10px">Guardar</button>`;
   if (quienEntrega === 'propia' && puesto.lat != null) pintarMapaGratis(km).catch(() => {});
@@ -138,10 +142,18 @@ function pintarQuienEntrega() {
 $('#propio').addEventListener('click', async (e) => {
   const q = e.target.closest('[data-quien]');
   if (q) { quienEntrega = q.dataset.quien; pintarQuienEntrega(); return; }
+  const pr = e.target.closest('[data-precio]');
+  if (pr) { precioCerca = pr.dataset.precio === 'gratis' ? 0 : (precioCerca || 10); pintarQuienEntrega(); if (precioCerca) $('#precioCerca')?.focus(); return; }
   if (!e.target.closest('#guardarQuien')) return;
+  const tope = puesto.tope_cerca || 20;
+  if (quienEntrega === 'propia' && precioCerca) {
+    const v = Math.round(Number($('#precioCerca').value));
+    if (!(v >= 1 && v <= tope)) { $('#qErr').textContent = `Escribe de $1 a ${dinero(tope)}, o elige Gratis`; return; }
+    precioCerca = v;
+  }
   try {
-    ({ puesto } = await api('/api/mi-puesto', { method: 'PATCH', body: { lleva_domicilio: quienEntrega !== 'no', entrega_propia: quienEntrega === 'propia' } }));
-    toast({ propia: 'Listo: tú entregas, gratis cerca de tu puesto', mandi: 'Listo: entregan los repartidores de Mandi', no: 'Listo: solo para recoger' }[quienEntrega]);
+    ({ puesto } = await api('/api/mi-puesto', { method: 'PATCH', body: { lleva_domicilio: quienEntrega !== 'no', entrega_propia: quienEntrega === 'propia', ...(quienEntrega === 'propia' ? { envio_propio: precioCerca } : {}) } }));
+    toast({ propia: `Listo: tú entregas, ${precioCerca ? `${dinero(precioCerca)} de envío` : 'gratis'} cerca de tu puesto`, mandi: 'Listo: entregan los repartidores de Mandi', no: 'Listo: solo para recoger' }[quienEntrega]);
     pintarQuienEntrega();
   } catch (err) { $('#qErr').textContent = err.message; }
 });
@@ -534,7 +546,7 @@ function pagadoTxt(p) {
   const ep = Number(p.envio_puesto || 0), n = esc(p.repartidor_nombre);
   if (!ep) return `${n} me pagó ${dinero(p.subtotal)}`;
   const neto = Number(p.subtotal) - ep;
-  return neto >= 0 ? `${n} me pagó ${dinero(neto)} (ya con su envío de ${dinero(ep)})` : `Le di ${dinero(-neto)} a ${n} (su envío menos los productos)`;
+  return neto >= 0 ? `${n} me pagó ${dinero(neto)} (ya le descontó ${dinero(ep)} de su envío)` : `Le di ${dinero(-neto)} a ${n} (lo de su envío menos los productos)`;
 }
 const porPagar = (p) => p.metodo_pago === 'transferencia' && !p.pago_confirmado;
 const botonPago = (p) => `<button class="ok" data-acc="pago" data-id="${p.id}">${ic('check', 18)}Ya me llegó el pago</button>`;
@@ -556,7 +568,7 @@ const ACCIONES = {
 };
 
 /** "Hoy no puedo": el pedido pasa a los repartidores de Mandi; el cliente paga lo mismo. */
-const rescateHtml = (p) => (p.entrega_puesto ? `<button class="ghost sm blk" data-acc="pasar_mandi" data-id="${p.id}" data-gratis="${Number(p.envio) ? '' : '1'}" style="margin-top:4px;flex:1 0 100%">Hoy no puedo, que lo lleve Mandi</button>` : '');
+const rescateHtml = (p) => (p.entrega_puesto ? `<button class="ghost sm blk" data-acc="pasar_mandi" data-id="${p.id}" data-falta="${Math.max(0, 25 - Number(p.envio))}" data-envio="${Number(p.envio)}" style="margin-top:4px;flex:1 0 100%">Hoy no puedo, que lo lleve Mandi</button>` : '');
 
 /** Pedido que entrega el puesto, ya en camino: link para quien lo lleva, o entregar aquí con el código. */
 function entregaPuestoHtml(p) {
@@ -654,7 +666,8 @@ $('#pedidos').addEventListener('click', async (e) => {
   }))) return;
   if (b.dataset.acc === 'pasar_mandi' && !(await confirmar({
     titulo: '¿Que lo lleve un repartidor de Mandi?',
-    texto: b.dataset.gratis ? 'Como el envío era gratis para tu cliente, tú le das $25 de envío al repartidor cuando pase por el pedido. Tu cliente sigue sin pagar envío.'
+    texto: Number(b.dataset.falta) > 0
+      ? `Tu cliente paga ${Number(b.dataset.envio) ? `$${b.dataset.envio}` : 'envío gratis'}, como acordó. Tú completas el envío del repartidor: le das $${b.dataset.falta} cuando pase por el pedido (se descuenta de lo que te paga).`
       : 'El repartidor cobra el envío al cliente, como cualquier pedido de Mandi. Tú solo pagas tus $3.',
     si: 'Sí, que lo lleve Mandi', no: 'Regresar',
   }))) return;

@@ -93,6 +93,7 @@ r.get('/puestos/:slug', ah(async (req, res) => {
   puesto.entrega_propia = p.lleva_domicilio && await entregaPropia({ query }, p.id);
   // Puesto con quien entregue: gratis hasta 1 km; el precio depende de la ubicación del cliente
   puesto.gratis_km = p.lleva_domicilio && entrega_gratis ? RADIO_GRATIS_KM : null;
+  puesto.envio_cerca = puesto.gratis_km ? Number(envio_propio) || 0 : null;   // lo que cobra el puesto cerca (0 = gratis)
   const propio = puesto.entrega_propia && !puesto.gratis_km && envio_propio != null ? Number(envio_propio) : null;
   puesto.envio_fijo = propio != null;
   puesto.sin_saldo = (await puestosSinSaldo([p.id], cuotaPuesto())).has(p.id);
@@ -107,7 +108,7 @@ r.get('/puestos/:slug/envio', ah(async (req, res) => {
   const cliente = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
   if (p.entrega_propia && p.lleva_domicilio) {
     const e = envioDelPuesto(p, cliente);
-    return res.json({ envio: e.envio, km: e.km, exacto: e.exacto, fuera: e.fuera, radio: e.radio, gratis: e.gratis, gratis_km: RADIO_GRATIS_KM });
+    return res.json({ envio: e.envio, km: e.km, exacto: e.exacto, fuera: e.fuera, radio: e.radio, cerca: e.cerca, gratis: e.gratis, gratis_km: RADIO_GRATIS_KM });
   }
   const { envio, km, exacto, fuera, radio } = calcularEnvio(p, cliente);
   const propio = p.envio_propio != null && await entregaPropia({ query }, p.id);

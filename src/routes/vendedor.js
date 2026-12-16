@@ -1,5 +1,5 @@
 import express, { Router } from 'express';
-import { RADIO_GRATIS_KM, tarifa } from '../envio.js';
+import { RADIO_GRATIS_KM, TOPE_ENVIO_CERCA, tarifa } from '../envio.js';
 import { FUNCIONES, siFuncion } from '../funciones.js';
 import { z } from 'zod';
 import { query } from '../db.js';
@@ -40,7 +40,7 @@ r.get('/', ah(async (req, res) => {
   const { saldo } = await saldoDe({ puesto_id: p.id });
   const sinSaldo = saldo - cuotaPuesto() < reglasSaldo().minimo;
   if (!FUNCIONES.ambulantes) p.ambulante = false;   // rutas del elotero apagadas
-  p.gratis_km = RADIO_GRATIS_KM; p.factor_calles = tarifa().factorCalles;
+  p.gratis_km = RADIO_GRATIS_KM; p.factor_calles = tarifa().factorCalles; p.tope_cerca = TOPE_ENVIO_CERCA;
   res.json({ puesto: p, productos: productos.rows, propios: propios.rows, calif, ruta, cuota_llamado: cuotaAmbulante(), saldo, sin_saldo: sinSaldo, cuota_pedido: cuotaPuesto() });
 }));
 
@@ -136,6 +136,7 @@ r.patch('/', ah(async (req, res) => {
     entrega_propia: z.boolean().optional(),
   }), req.body);
   if (d.entrega_propia === true && d.envio_propio == null) d.envio_propio = 0;
+  if (d.envio_propio != null && d.envio_propio > TOPE_ENVIO_CERCA) throw new HttpError(400, `Cerca de tu puesto puedes cobrar hasta ${TOPE_ENVIO_CERCA} pesos de envío`);
   if ((d.lat == null) !== (d.lng == null)) throw new HttpError(400, 'Falta la ubicación completa');
   const vacio = (v) => (v === undefined ? null : v.replace(/\s+/g, ' ').trim());
   const u = (await query(

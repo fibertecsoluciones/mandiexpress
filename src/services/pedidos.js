@@ -339,11 +339,13 @@ export async function crearPedido(d) {
     // Si el puesto entrega con su propio mandadito y fijó su precio, se usa ese
     const delPuesto = d.modo === 'domicilio' && await entregaDelPuesto(c, puesto.id);
     // Puesto con quien entregue: gratis hasta 1 km; más lejos, la tarifa de Mandi (y paga las dos cuotas)
-    const envio = delPuesto ? envioDelPuesto(puesto, d.cliente).envio
+    const envPuesto = delPuesto ? envioDelPuesto(puesto, d.cliente) : null;
+    const envio = delPuesto ? envPuesto.envio
       : d.modo === 'domicilio' && puesto.envio_propio != null && await repartidorPropioActivo(c, puesto.id) ? Number(puesto.envio_propio) : env.envio;
     // La cuota de Mandi va DENTRO del envío: el cliente no la ve aparte ni la paga de más.
     const servicio = d.modo === 'domicilio' && !delPuesto ? Math.min(cuotaServicio(), envio) : 0;
-    const cuotaP = cuotaPuesto() + (delPuesto && envio > 0 ? cuotaServicio() : 0);
+    // Lejos (tarifa de Mandi) el puesto paga también la cuota del repartidor: $3 + $3
+    const cuotaP = cuotaPuesto() + (delPuesto && !envPuesto.cerca ? cuotaServicio() : 0);
 
     const tel = telCli;
     const cli = await guardarCliente(c, d.cliente, tel);
@@ -414,14 +416,15 @@ export async function cambiarEstado(pedidoId, accion, usuario, extra = {}) {
     if (t.delPuesto && !p.entrega_puesto) throw new HttpError(409, 'Este pedido lo entrega un repartidor de Mandi');
     if (accion === 'pagado' && p.entrega_puesto) throw new HttpError(409, 'Este pedido lo entregas tú');
     if (accion === 'pasar_mandi') {
-      // El cliente paga lo mismo. Envío gratis: el puesto le paga al repartidor el mínimo (efectivo, al recoger).
-      const gratis = Number(p.envio) === 0;
-      const envioRep = gratis ? envioRescate() : Number(p.envio);
+      // El cliente paga lo mismo. Si su envío era menor al mínimo de Mandi, el puesto completa lo que falta
+      // (se lo descuenta al repartidor de lo que le paga por los productos).
+      const envioRep = Math.max(Number(p.envio), envioRescate());
+      const falta = envioRep - Number(p.envio);
       const serv = Math.min(cuotaServicio(), envioRep);
       const r2 = await c.query(
         `UPDATE pedidos SET entrega_puesto = false, entrega_token = NULL, envio_puesto = $2, servicio = $3,
                 pago_repartidor = $4, cuota_puesto = $5, actualizado = now() WHERE id = $1 RETURNING *`,
-        [p.id, gratis ? envioRep : 0, serv, envioRep - serv, cuotaPuesto()]);
+        [p.id, falta, serv, envioRep - serv, cuotaPuesto()]);
       await c.query('INSERT INTO pedido_eventos (pedido_id, estado, usuario_id) VALUES ($1,$2,$3)', [p.id, p.estado, usuario.id]);
       return Object.assign(r2.rows[0], { arrastrados: [] });
     }

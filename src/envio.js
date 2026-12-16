@@ -59,11 +59,14 @@ const tieneCoords = (p) => p && p.lat != null && p.lng != null && Number.isFinit
  * más lejos cobran la tarifa de Mandi. Fijo en el código.
  */
 export const RADIO_GRATIS_KM = 1;
-/** Envío de un puesto que entrega con su gente: 0 cerca, tarifa de Mandi lejos (o sin ubicación). */
+/** Lo más que puede cobrar un puesto por entregar cerca (siempre menos que la tarifa mínima de Mandi). */
+export const TOPE_ENVIO_CERCA = 20;
+/** Envío de un puesto que entrega con su gente: su precio cerca (0 = gratis), tarifa de Mandi lejos (o sin ubicación). */
 export function envioDelPuesto(puesto, cliente) {
   const env = calcularEnvio(puesto, cliente);
-  const gratis = env.km != null && env.km <= RADIO_GRATIS_KM;
-  return { ...env, envio: gratis ? 0 : env.envio, gratis };
+  const cerca = env.km != null && env.km <= RADIO_GRATIS_KM;
+  const precio = Math.min(TOPE_ENVIO_CERCA, Math.max(0, Number(puesto.envio_propio) || 0));
+  return { ...env, envio: cerca ? precio : env.envio, cerca, gratis: cerca && precio === 0 };
 }
 
 export function calcularEnvio(puesto, cliente, t = tarifa()) {

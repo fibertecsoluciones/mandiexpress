@@ -98,7 +98,7 @@ function pintarTienda() {
       <span>${ic(puesto.lleva_domicilio ? 'bike' : 'store', 16)}${!puesto.lleva_domicilio ? 'Solo para recoger'
         : puesto.gratis_km ? 'Lo entrega el mismo puesto' : puesto.entrega_propia ? `Entrega propia del puesto${puesto.envio_fijo ? ' · ' + dinero(envio) : ''}` : 'Envío según distancia'}</span>
     </div>
-    ${puesto.gratis_km ? `<span class="chip propia" style="margin-top:10px">🎁 Envío gratis cerca del puesto (hasta ${puesto.gratis_km} km)</span>`
+    ${puesto.gratis_km ? `<span class="chip propia" style="margin-top:10px">${puesto.envio_cerca ? `🛵 Envío ${dinero(puesto.envio_cerca)} cerca del puesto` : '🎁 Envío gratis cerca del puesto'} (hasta ${puesto.gratis_km} km)</span>`
       : puesto.entrega_propia ? '<span class="chip propia" style="margin-top:10px">🛵 Este puesto tiene su propio mandadito</span>' : ''}`;
   $('#productos').innerHTML = productos.map((p) => {
     const c = enCarrito(p), puede = p.disponible && puesto.abierto_hoy && !pausado(), tope = c >= quedan(p);
@@ -154,7 +154,7 @@ function pintarPedido() {
   if (grupoActivo()) { modo = 'domicilio'; pago = 'efectivo'; }
   $('#modos').innerHTML = grupoActivo() ? opt('modo', 'domicilio', 'A domicilio', 'Un solo envío', true) : puesto.lleva_domicilio
     ? opt('modo', 'domicilio', puesto.entrega_propia ? 'Entrega del puesto' : 'A domicilio',
-        lejos ? `Solo hasta ${lejos.radio} km` : ubic || puesto.envio_fijo ? (Number(envio) ? '+' + dinero(envio) : 'Envío gratis') : puesto.gratis_km ? `Gratis cerca` : 'Según tu ubicación', modo === 'domicilio')
+        lejos ? `Solo hasta ${lejos.radio} km` : ubic || puesto.envio_fijo ? (Number(envio) ? '+' + dinero(envio) : 'Envío gratis') : puesto.gratis_km ? (puesto.envio_cerca ? `${dinero(puesto.envio_cerca)} cerca` : 'Gratis cerca') : 'Según tu ubicación', modo === 'domicilio')
       + opt('modo', 'recoger', 'Paso a recoger', 'Gratis', modo === 'recoger')
     : opt('modo', 'recoger', 'Paso a recoger', 'Este puesto no lleva', true);
   $('#modos').style.gridTemplateColumns = puesto.lleva_domicilio ? '' : '1fr';
@@ -296,7 +296,8 @@ async function cotizarEnvio() {
     envio = c.envio; envioKm = c.km;
     lejos = c.fuera ? { km: c.km, radio: c.radio } : null;
     $('#ubicTxt').textContent = lejos ? '' : c.gratis ? '📍 ¡Estás cerca! Envío gratis: el puesto te lo lleva.'
-      : c.gratis_km ? `📍 Listo: envío ${dinero(c.envio)} (gratis solo a menos de ${c.gratis_km} km).` : `📍 Listo: envío ${dinero(c.envio)}. El repartidor llega directo a este punto.`;
+      : c.cerca ? `📍 ¡Estás cerca! Envío del puesto: ${dinero(c.envio)}.`
+      : c.gratis_km ? `📍 Listo: envío ${dinero(c.envio)} (estás a más de ${c.gratis_km} km del puesto).` : `📍 Listo: envío ${dinero(c.envio)}. El repartidor llega directo a este punto.`;
     pintarPedido();
   } catch { /* se queda la tarifa fija */ }
 }

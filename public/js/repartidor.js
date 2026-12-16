@@ -152,7 +152,7 @@ function pagoPuestoTxt(p) {
   if (!ep) return `Paga ${dinero(p.subtotal)} al puesto`;
   if (p.metodo_pago !== 'efectivo') return `El puesto te da ${dinero(ep)} de tu envío`;
   const neto = Number(p.subtotal) - ep;
-  return neto >= 0 ? `Paga ${dinero(neto)} al puesto (ya te descuenta tu envío de ${dinero(ep)})` : `El puesto te da ${dinero(-neto)} (tu envío de ${dinero(ep)} menos los productos)`;
+  return neto >= 0 ? `Paga ${dinero(neto)} al puesto (ya descontados ${dinero(ep)} de tu envío)` : `El puesto te da ${dinero(-neto)} (${dinero(ep)} de tu envío menos los productos)`;
 }
 const cobro = (p) => esLibre(p) ? cobroLibre(p) : enGrupo(p) ? `Paga a cada puesto lo suyo · cobra ${dinero(p.total_grupo)} en efectivo` : (p.metodo_pago === 'transferencia'
   ? `Productos pagados por transferencia · ${envioPuesto(p) ? `${pagoPuestoTxt(p).toLowerCase()} · ` : ''}cobra ${dinero(aCobrar(p))} en efectivo`
