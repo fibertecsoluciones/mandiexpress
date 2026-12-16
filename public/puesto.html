@@ -27,11 +27,14 @@
 
   <!-- Checkout -->
   <section id="vPedido" class="oculto">
-    <header class="appbar"><button class="redondo" id="regresar" aria-label="Seguir agregando"></button><h1>Tu pedido</h1></header>
+    <header class="appbar"><button class="redondo" id="regresar" aria-label="Seguir agregando"></button><h1>Tu pedido</h1><span class="chip brand" id="resumenArriba" aria-live="polite"></span></header>
     <form id="form" novalidate>
-      <div class="panel"><h2 id="nomTienda"></h2><div id="lineas"></div></div>
+      <div class="panel"><h2 id="nomTienda"></h2><div id="lineas"></div>
+        <button type="button" class="ghost sm" id="notaBtn" style="margin-top:8px">＋ Agregar una nota para el puesto</button>
+        <div id="notaBox" class="oculto"><label for="notas">Nota para el puesto</label>
+        <textarea id="notas" maxlength="300" placeholder="Sin cebolla, cambio de $200…"></textarea></div>
+      </div>
       <div id="otrosPuestos"></div>
-      <div id="cercaCaja"></div>
 
       <div class="panel">
         <h2>¿Cómo lo quieres?</h2>
@@ -48,18 +51,21 @@
 
       <div class="panel">
         <h2>Tus datos</h2>
-        <label for="nombre">Nombre</label>
-        <input id="nombre" autocomplete="name" required maxlength="60" placeholder="¿A nombre de quién?">
-        <label for="telefono">WhatsApp</label>
-        <input id="telefono" type="tel" inputmode="tel" autocomplete="tel" required maxlength="16" placeholder="10 dígitos">
+        <div id="datosYa" class="oculto"></div>
+        <div id="datosCampos">
+          <label for="nombre">Nombre</label>
+          <input id="nombre" autocomplete="name" required maxlength="60" placeholder="¿A nombre de quién?">
+          <label for="telefono">WhatsApp</label>
+          <input id="telefono" type="tel" inputmode="tel" autocomplete="tel" required maxlength="16" placeholder="10 dígitos">
+        </div>
       </div>
 
       <div class="panel">
         <h2>Pago</h2>
-        <div class="seg" id="pagos"></div>
-        <label for="notas">Notas para el vendedor</label>
-        <textarea id="notas" maxlength="300" placeholder="Sin cebolla, cambio de $200…"></textarea>
+        <div id="pagos"></div>
       </div>
+
+      <div id="cercaCaja"></div>
 
       <div class="pie">
         <p class="err" id="err" style="margin:0 0 12px"></p>
@@ -68,23 +74,6 @@
     </form>
   </section>
 
-  <!-- Confirmación -->
-  <section id="vListo" class="oculto">
-    <div class="exito">
-      <div class="circulo" id="icOk"></div>
-      <h1>¡Pedido #<span id="folio"></span> enviado!</h1>
-      <ol class="pasos-num">
-        <li><i>1</i><span><b>Avísale al vendedor</b><br><span class="m">Toca el botón verde: el mensaje ya va escrito.</span></span></li>
-        <li><i>2</i><span><b>Espera su confirmación</b><br><span class="m">Te avisamos en el seguimiento cuando lo acepte.</span></span></li>
-        <li><i>3</i><span><b id="paso3t">Recíbelo en tu puerta</b><br><span class="m" id="paso3m">Verás al repartidor en el mapa.</span></span></li>
-      </ol>
-      <div class="panel oculto" id="pagoListo" style="margin:20px 0 0;text-align:left"></div>
-      <a class="btn ok blk" id="wa" target="_blank" rel="noopener" style="margin-top:20px"></a>
-      <a class="btn out blk" id="seg" style="margin-top:10px">Seguir mi pedido</a>
-      <div class="panel" id="resumenListo" style="margin:20px 0 0;text-align:left"></div>
-      <div id="instalar"></div>
-    </div>
-  </section>
 </div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script type="module" src="/js/puesto.js"></script>

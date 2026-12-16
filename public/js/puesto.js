@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, toast, ic, iniciales, esqueleto, formatoTelefono, marcarCampo, invitarInstalar, hoja, estrellas, textoOpciones } from './comun.js';
+import { $, esc, api, dinero, toast, ic, iniciales, esqueleto, formatoTelefono, marcarCampo, hoja, estrellas, textoOpciones } from './comun.js';
 import { elegirUbicacion } from './mapa.js';
 
 const slug = decodeURIComponent(location.pathname.slice(1));
@@ -7,7 +7,8 @@ let puesto, productos = [], envio = 45, envioKm = null;
 let carrito = leer(KEY, {});              // { productoId: cantidad } (productos sin opciones)
 let combos = leer(KEY + ':op', []);       // [{ id, c, sel: [{ grupo, opcion }] }] (productos con opciones)
 let modo = 'domicilio', pago = 'efectivo', ubic = null;
-let lejos = null;   // { km, radio } si el cliente está fuera del área de entrega
+let lejos = null;
+let verPagos = false;   // la transferencia se muestra solo si la pide   // { km, radio } si el cliente está fuera del área de entrega
 
 function leer(k, def) { try { return JSON.parse(localStorage.getItem(k)) ?? def; } catch { return def; } }
 function guardar(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* sin almacenamiento */ } }
@@ -17,9 +18,6 @@ const fmtCant = (c, u) => (u === 'pieza' ? String(c) : `${c} ${u}`);
 
 $('#icAtras').innerHTML = ic('back');
 $('#regresar').innerHTML = ic('back');
-$('#ubicarme').innerHTML = `${ic('pin', 20)}Usar mi ubicación actual`;
-$('#icOk').innerHTML = ic('check', 48);
-$('#wa').innerHTML = `${ic('chat', 20)}Enviar por WhatsApp`;
 $('#productos').innerHTML = esqueleto(4, 'producto');
 // Teléfono con formato mientras se escribe, y los errores se quitan al corregir
 $('#telefono').addEventListener('input', (e) => { e.target.value = formatoTelefono(e.target.value); marcarCampo(e.target, ''); });
@@ -159,13 +157,18 @@ function pintarPedido() {
   $('#modos').style.gridTemplateColumns = puesto.lleva_domicilio ? '' : '1fr';
   if (!puesto.acepta_transferencia) pago = 'efectivo';
   $('#modos').style.gridTemplateColumns = grupoActivo() || !puesto.lleva_domicilio ? '1fr' : '';
-  $('#pagos').innerHTML = grupoActivo() ? opt('pago', 'efectivo', 'Efectivo', 'Al recibir todo junto', true) : opt('pago', 'efectivo', 'Efectivo', 'Al recibir', pago === 'efectivo')
-    + (puesto.acepta_transferencia ? opt('pago', 'transferencia', 'Transferencia', 'Al puesto', pago === 'transferencia')
-      : `<button type="button" disabled aria-disabled="true">Transferencia<small>Este puesto aún no la recibe</small></button>`);
+  // Casi todos pagan en efectivo: la transferencia queda a un toque, sin estorbar
+  const efectivoTxt = `<p class="pago-linea">💵 <b>Pagas en efectivo</b> ${grupoActivo() ? 'al recibir todo junto' : modo === 'domicilio' ? 'al recibir' : 'al recoger'}</p>`;
+  $('#pagos').innerHTML = grupoActivo() || !puesto.acepta_transferencia ? efectivoTxt
+    : !verPagos && pago === 'efectivo' ? `${efectivoTxt}<button type="button" class="ghost sm" data-ver-pagos>¿Prefieres pagar por transferencia?</button>`
+      : `<div class="seg">${opt('pago', 'efectivo', 'Efectivo', 'Al recibir', pago === 'efectivo')}${opt('pago', 'transferencia', 'Transferencia', 'Al puesto', pago === 'transferencia')}</div>`;
   $('#dirBox').classList.toggle('oculto', modo !== 'domicilio');
   $('#lejosTxt')?.remove();
   if (lejos && modo === 'domicilio') $('#mapaEntrega').insertAdjacentHTML('afterend', `<p class="m" id="lejosTxt" style="margin-top:8px;background:var(--warn-soft);padding:8px 10px;border-radius:10px">Ese punto está a unos ${lejos.km.toLocaleString('es-MX')} km y este puesto entrega hasta ${lejos.radio} km. Mueve el pin o elige "Paso a recoger".</p>`);
   $('#total').textContent = totalTxt();
+  // Arriba, siempre a la vista: cuántos productos y cuánto va
+  const n = piezas();
+  $('#resumenArriba').textContent = `${n} producto${n === 1 ? '' : 's'} · ${totalTxt()}`;
   if (modo === 'domicilio' && !$('#vPedido').classList.contains('oculto')) abrirMapa();
 }
 
@@ -204,7 +207,7 @@ function elegirOpciones(p) {
 }
 
 function ver(v) {
-  for (const id of ['vTienda', 'vPedido', 'vListo']) $('#' + id).classList.toggle('oculto', id !== v);
+  for (const id of ['vTienda', 'vPedido']) $('#' + id).classList.toggle('oculto', id !== v);
   scrollTo(0, 0);
 }
 
@@ -226,6 +229,9 @@ document.addEventListener('click', (e) => {
     if (!lineas().length) { pintarTienda(); ver('vTienda'); } else { pintarTienda(); pintarPedido(); }
     return;
   }
+  if (e.target.closest('[data-ver-pagos]')) { verPagos = true; pintarPedido(); return; }
+  if (e.target.closest('#cambiarDatos')) { mostrarCamposDatos(); $('#nombre').focus(); return; }
+  if (e.target.closest('#notaBtn')) { $('#notaBox').classList.remove('oculto'); $('#notaBtn').classList.add('oculto'); $('#notas').focus(); return; }
   const j = e.target.closest('[data-juntar]');
   if (j) {
     // Juntar otro puesto cercano al mismo envío: se va a su menú y el carrito de aquí se queda guardado
@@ -308,6 +314,7 @@ $('#form').addEventListener('submit', async (e) => {
     [$('#nombre'), cliente.nombre.length < 2 ? 'Escribe tu nombre' : ''],
     [$('#telefono'), cliente.telefono.replace(/\D/g, '').length !== 10 ? 'Tu WhatsApp debe tener 10 dígitos' : ''],
   ];
+  if (errores.some(([el, msg]) => msg && (el.id === 'nombre' || el.id === 'telefono'))) mostrarCamposDatos();
   errores.forEach(([el, msg]) => marcarCampo(el, msg));
   const primero = errores.find(([, msg]) => msg);
   if (primero) { primero[0].scrollIntoView({ behavior: 'smooth', block: 'center' }); primero[0].focus({ preventScroll: true }); return; }
@@ -328,19 +335,11 @@ $('#form').addEventListener('submit', async (e) => {
     const mios = leer('misPedidos', []).filter((x) => x.token !== r.token).slice(0, 19);
     guardar('misPedidos', [{ id: r.id, token: r.token, puesto: puesto.nombre, color: puesto.color, total: r.total, fecha: Date.now() }, ...mios]);
     carrito = {}; guardar(KEY, carrito); combos = []; guardar(KEY + ':op', combos);
-    $('#folio').textContent = r.id;
-    $('#paso3t').textContent = m === 'domicilio' ? 'Recíbelo en tu puerta' : 'Pasa a recogerlo';
-    $('#paso3m').textContent = m === 'domicilio' ? 'Verás al repartidor en el mapa.' : `Te avisamos cuando ${puesto.nombre} lo tenga listo.`;
-    $('#resumenListo').innerHTML = `<h2 style="margin-bottom:8px">${esc(puesto.nombre)}</h2>${resumen.map((l) => `<div class="linea"><span>${esc(fmtCant(l.c, l.p.unidad))}${l.p.unidad === 'pieza' ? ' ×' : ''} ${esc(l.p.nombre)}${l.sel.length ? `<span class="opc-linea">${esc(elegidasTxt(l.p, l.sel))}</span>` : ''}</span><span>${dinero(l.imp)}</span></div>`).join('')}
-      ${r.envio ? `<div class="linea m"><span>Envío</span><span>${dinero(r.envio)}</span></div>` : ''}
-      <div class="linea total"><span>Total</span><span>${dinero(r.total)}</span></div><p class="m">${m === 'domicilio' ? 'A domicilio' : 'Recoges en el puesto'} · ${pago === 'transferencia' ? 'transferencia' : 'efectivo'}</p>
-      ${r.codigo ? cajaCodigo(r.codigo) : ''}`;
-    $('#pagoListo').innerHTML = r.transferencia ? cajaTransferencia(r) : '';
-    $('#pagoListo').classList.toggle('oculto', !r.transferencia);
-    invitarInstalar($('#instalar'));
-    $('#wa').href = r.whatsapp;
-    $('#seg').href = `/p/${r.token}`;
-    ver('vListo');
+    // Directo al seguimiento (ahí está el código, el pago y el mapa). El WhatsApp al puesto queda
+    // como respaldo ahí mismo por si el puesto no contesta.
+    try { sessionStorage.setItem(`wa:${r.token}`, r.whatsapp); sessionStorage.setItem('recienPedido', r.token); } catch { /* */ }
+    location.href = `/p/${encodeURIComponent(r.token)}`;
+    return;
   } catch (err) {
     $('#err').textContent = err.message;
     if (err.status === 409) { await cargar(); }
@@ -350,16 +349,6 @@ $('#form').addEventListener('submit', async (e) => {
   }
 });
 
-/** Datos para transferir al puesto, con botón para copiar la cuenta. */
-function cajaTransferencia(r) {
-  const t = r.transferencia;
-  return `<h2>Transfiere ${dinero(r.subtotal)} al puesto</h2>
-    <div class="linea"><span>Titular</span><b>${esc(t.titular)}</b></div>
-    ${t.banco ? `<div class="linea"><span>Banco</span><b>${esc(t.banco)}</b></div>` : ''}
-    <div class="linea"><span>Cuenta</span><b>${esc(t.cuenta)}</b></div>
-    <button type="button" class="out blk" data-copiar="${esc(t.cuenta.replace(/\s/g, ''))}" style="margin-top:10px">${ic('copy', 18)}Copiar cuenta</button>
-    <p class="m" style="margin-top:10px">${r.envio ? `El envío (${dinero(r.envio)}) lo pagas en efectivo al repartidor. ` : ''}El puesto prepara tu pedido en cuanto confirme tu pago.</p>`;
-}
 /** Pedido de varios puestos con un solo envío: se manda junto y se va directo al seguimiento. */
 async function enviarGrupo(cliente) {
   if (lejos) { $('#err').textContent = `Estás a unos ${lejos.km} km y estos puestos entregan hasta ${lejos.radio} km.`; return; }
@@ -385,15 +374,6 @@ async function enviarGrupo(cliente) {
   }
 }
 
-/** Código que el cliente le dice al repartidor al recibir. Sin él no se puede marcar entregado. */
-function cajaCodigo(codigo) {
-  return `<div class="codigo-entrega"><span>Tu código de entrega</span><b>${esc(codigo)}</b>
-    <small>Dáselo al repartidor solo cuando tengas tu pedido en la mano.</small></div>`;
-}
-document.addEventListener('click', async (e) => {
-  const b = e.target.closest('[data-copiar]'); if (!b) return;
-  try { await navigator.clipboard.writeText(b.dataset.copiar); toast('Cuenta copiada'); } catch { toast(b.dataset.copiar); }
-});
 
 async function cargar() {
   try {
@@ -422,5 +402,12 @@ const c = leer('cliente', null);
 if (c) {
   $('#nombre').value = c.nombre || ''; $('#telefono').value = formatoTelefono(c.telefono || ''); $('#referencia').value = c.referencia || '';
   if (c.lat != null && c.lng != null) ubic = { lat: Number(c.lat), lng: Number(c.lng) };
+  // Si ya pidió antes: sus datos en una sola línea, con "Cambiar"
+  if (c.nombre && String(c.telefono || '').replace(/\D/g, '').length === 10) {
+    $('#datosYa').innerHTML = `<div class="datos-ya"><span>A nombre de <b>${esc(c.nombre)}</b><br><span class="m">${esc(formatoTelefono(c.telefono))}</span></span>
+      <button type="button" class="ghost sm" id="cambiarDatos">Cambiar</button></div>`;
+    $('#datosYa').classList.remove('oculto'); $('#datosCampos').classList.add('oculto');
+  }
 }
+function mostrarCamposDatos() { $('#datosYa').classList.add('oculto'); $('#datosCampos').classList.remove('oculto'); }
 cargar();

@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, cant, conectar, distancia, minutos, toast, ic, iniciales, fmtDistancia, Seguidor, confirmar, abrirChat, textoOpciones } from './comun.js';
+import { $, esc, api, dinero, cant, conectar, distancia, minutos, toast, ic, iniciales, fmtDistancia, Seguidor, confirmar, abrirChat, textoOpciones, invitarInstalar } from './comun.js';
 import { crearMapa } from './mapa.js';
 
 const token = location.pathname.split('/').pop();
@@ -178,7 +178,13 @@ const MOTIVOS = {
   rechazado: 'El puesto no pudo tomar tu pedido. No se te cobró nada.',
   no_se_presento: 'No se pudo entregar: el repartidor no te encontró. Si fue un error, escríbenos por WhatsApp.',
 };
+// Respaldo: si el puesto no ve su panel, el cliente le puede avisar por WhatsApp (solo en el celular que pidió)
+const waRespaldo = () => { try { return sessionStorage.getItem(`wa:${token}`); } catch { return null; } };
 function cancelarTxt() {
+  const wa = ped.estado === 'enviado' && !libre() && waRespaldo();
+  return (wa ? `<a class="btn out blk" href="${esc(wa)}" target="_blank" rel="noopener" style="margin-top:14px">${ic('chat', 18)}¿El puesto no contesta? Avísale por WhatsApp</a>` : '') + cancelarTxtBase();
+}
+function cancelarTxtBase() {
   if (libre()) {
     if (ped.estado === 'listo' && !ped.repartidor) return `<button class="out blk" id="btnCancelar" style="margin-top:14px">Cancelar mandadito</button>`;
     if (ped.estado === 'cancelado' && MOTIVOS[ped.motivo]) return `<p class="m" style="margin-top:10px;font-weight:700">${MOTIVOS[ped.motivo]}</p>`;
@@ -282,3 +288,12 @@ conectar({ tipo: 'pedido', token }, {
 });
 cargar();
 setInterval(() => { if (ped && !['entregado', 'cancelado'].includes(ped.estado)) cargar(); }, 30000);
+
+// Recién pedido (viene directo del puesto): se le confirma y se le invita a agregar Mandi a su inicio
+try {
+  if (sessionStorage.getItem('recienPedido') === token) {
+    sessionStorage.removeItem('recienPedido');
+    toast('¡Pedido enviado! Aquí lo sigues en vivo');
+    invitarInstalar($('#instalar'));
+  }
+} catch { /* */ }

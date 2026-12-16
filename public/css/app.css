@@ -422,3 +422,10 @@ input[aria-invalid=true],textarea[aria-invalid=true]{border-color:var(--danger);
 .ruta-caja{padding:14px;border-radius:18px;background:var(--card);box-shadow:var(--sh);margin-bottom:14px}
 .amb-banner .vivo{width:10px;height:10px;border-radius:50%;background:#ffd666;animation:latido 1.6s infinite}
 .sub-h{font-size:1rem;margin:16px 0 4px}
+
+/* Checkout más corto */
+#vPedido .appbar #resumenArriba{margin-left:auto;font-size:.82rem;white-space:nowrap}
+.datos-ya{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 0}
+.pago-linea{margin:2px 0 6px;font-size:1rem}
+/* El mapa no se monta sobre el botón fijo de abajo */
+.picker{isolation:isolate}
