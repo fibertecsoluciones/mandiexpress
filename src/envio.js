@@ -8,7 +8,7 @@
  *   - CUOTA_PUESTO ($3): se descuenta del saldo del puesto por cada pedido entregado (también los de recoger).
  * Con el mandadito propio del puesto solo se cobra la del puesto. El mandadito libre (sin puesto) lleva CUOTA_MANDADO_LIBRE ($6) en el envío.
  *
- * Con los valores de fábrica ($12 por km + $3): 1 km → $30, 3 km → $40, 5 km → $65, 8 km → $100.
+ * Con los valores de fábrica ($9 por km + $3): 1–3 km → $30, 4 km → $40, 5 km → $50, 8 km → $75.
  * Los km por calle se estiman con la línea recta × ENVIO_FACTOR_CALLES (1.3), así no se gasta Google.
  */
 const num = (v, def) => (v === undefined || v === '' || Number.isNaN(Number(v)) ? def : Number(v));
@@ -25,7 +25,7 @@ export function tarifa() {
   const e = process.env;
   return {
     base: num(e.ENVIO_BASE, 0),
-    porKm: num(e.ENVIO_POR_KM, 12),
+    porKm: num(e.ENVIO_POR_KM, 9),
     min: num(e.ENVIO_MIN, 30),
     max: num(e.ENVIO_MAX, 150),
     redondeo: num(e.ENVIO_REDONDEO, 5),
