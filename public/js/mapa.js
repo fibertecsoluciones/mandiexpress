@@ -131,6 +131,12 @@ function mapaGoogle(el) {
       return pos;
     },
     quitar(k) { if (capas[k]) { capas[k].setMap(null); delete capas[k]; delete anim[k]; } },
+    /** Círculo de `radio` metros (ej. la zona de envío gratis de un puesto). */
+    circulo(k, ll, radio, color = '#e4126b') {
+      capas[`c:${k}`]?.setMap(null);
+      capas[`c:${k}`] = new g.Circle({ map: mapa, center: { lat: Number(ll.lat), lng: Number(ll.lng) }, radius: radio,
+        strokeColor: color, strokeWeight: 2, fillColor: color, fillOpacity: 0.12, clickable: false });
+    },
     centro() { const c = mapa.getCenter(); return { lat: c.lat(), lng: c.lng() }; },
     centrar(ll, zoom) { mapa.setCenter({ lat: Number(ll.lat), lng: Number(ll.lng) }); if (zoom) mapa.setZoom(zoom); },
     alMover(cb) { mapa.addListener('dragstart', () => cb('inicio')); mapa.addListener('idle', () => cb('fin')); },
@@ -177,6 +183,10 @@ function mapaLeaflet(el) {
       return pos;
     },
     quitar(k) { if (capas[k]) { capas[k].remove(); delete capas[k]; delete anim[k]; } },
+    circulo(k, ll, radio, color = '#e4126b') {
+      capas[`c:${k}`]?.remove();
+      capas[`c:${k}`] = L.circle([Number(ll.lat), Number(ll.lng)], { radius: radio, color, weight: 2, fillColor: color, fillOpacity: 0.12, interactive: false }).addTo(mapa);
+    },
     centro() { const c = mapa.getCenter(); return { lat: c.lat, lng: c.lng }; },
     centrar(ll, zoom) { mapa.setView([Number(ll.lat), Number(ll.lng)], zoom || mapa.getZoom() || 16); },
     alMover(cb) { mapa.on('movestart', () => cb('inicio')); mapa.on('moveend', () => cb('fin')); },

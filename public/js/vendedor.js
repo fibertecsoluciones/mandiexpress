@@ -1,6 +1,6 @@
-import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, ESTADOS, ic, confirmar, haceCuanto, timbre, activarSonido, sonidoActivo, hoja, estrellas, textoOpciones, reducirFoto as fotoDataUrl, metaTxt, comprobanteHtml, funciones, datosCopiables } from './comun.js';
+import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, ESTADOS, ic, confirmar, haceCuanto, timbre, activarSonido, sonidoActivo, hoja, estrellas, textoOpciones, reducirFoto as fotoDataUrl, metaTxt, comprobanteHtml, funciones, datosCopiables, iniciales } from './comun.js';
 let F = {}; funciones.then((f) => { F = f; if (puesto) pintarPropio(); });
-import { elegirUbicacion } from './mapa.js';
+import { elegirUbicacion, crearMapa } from './mapa.js';
 
 let puesto, productos = [], pedidos = [], propios = [], editando = null, domicilio = true, calif = null;
 let llamados = [], enRuta = false, cuotaLlamado = 2;
@@ -100,7 +100,24 @@ $('#ubicacion').addEventListener('click', async (e) => {
 });
 
 /** ¿Quién entrega tus pedidos a domicilio? Repartidores de Mandi o el mismo puesto ("Yo los entrego"). */
-let quienEntrega = null, mapaGratis = null;
+let quienEntrega = null;
+/** Mapa (el mismo de toda la app: Google si hay llave) con el círculo donde el puesto entrega gratis. */
+async function pintarMapaGratis(km) {
+  const el = $('#mapaGratis'); if (!el) return;
+  const m = await crearMapa(el);
+  if (!m || !el.isConnected) return;
+  const c = { lat: Number(puesto.lat), lng: Number(puesto.lng) };
+  // El kilómetro es por calle: en línea recta el círculo es un poco más chico
+  const radio = (km * 1000) / (puesto.factor_calles || 1.3);
+  m.circulo('gratis', c, radio);
+  m.punto('puesto', c, '#e4126b', esc(iniciales(puesto.nombre)), 30);
+  const dLat = radio / 111320, dLng = radio / (111320 * Math.cos((c.lat * Math.PI) / 180));
+  const bordes = [{ lat: c.lat + dLat, lng: c.lng }, { lat: c.lat - dLat, lng: c.lng }, { lat: c.lat, lng: c.lng + dLng }, { lat: c.lat, lng: c.lng - dLng }];
+  // La pestaña puede estar oculta al crearlo: se encuadra cuando el mapa ya tiene tamaño
+  const encuadrar = () => { if (el.offsetWidth) m.encuadrar(bordes, { top: 12, left: 12, right: 12, bottom: 12 }); };
+  encuadrar();
+  new ResizeObserver(encuadrar).observe(el);
+}
 const OPCIONES_ENTREGA = {
   propia: { icono: 'store', titulo: 'Tengo quien entregue', txt: (km) => `Gratis hasta ${km} km de tu puesto. Más lejos cobras la tarifa de Mandi. Al salir le mandas un link por WhatsApp a quien entrega.` },
   mandi: { icono: 'bike', titulo: 'Que entreguen los repartidores de Mandi', txt: () => 'El envío lo marca Mandi según la distancia.' },
@@ -116,22 +133,7 @@ function pintarQuienEntrega() {
       <p class="m" style="margin-top:6px">El círculo es donde entregas <b>gratis</b>. Fuera de él, tu cliente paga la tarifa de Mandi y tú te quedas el envío (menos $6 de Mandi). Si algún día no puedes, lo pasas a un repartidor de Mandi.</p>` : ''}
     <p class="err" id="qErr"></p>
     <button class="pri blk" id="guardarQuien" type="button" style="margin-top:10px">Guardar</button>`;
-  mapaGratis?.remove(); mapaGratis = null;
-  if (quienEntrega === 'propia' && window.L && puesto.lat != null) {
-    const c = [Number(puesto.lat), Number(puesto.lng)];
-    try {
-      const el = $('#mapaGratis');
-      // Se crea con vista fija (la pestaña puede estar oculta); al verse, se ajusta al círculo
-      mapaGratis = L.map(el, { zoomControl: false, attributionControl: true, scrollWheelZoom: false }).setView(c, 14);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapaGratis);
-      // El kilómetro es por calle: en línea recta el círculo es un poco más chico
-      const radio = (km * 1000) / (puesto.factor_calles || 1.3);
-      const circulo = L.circle(c, { radius: radio, color: '#e4126b', weight: 2, fillColor: '#e4126b', fillOpacity: 0.12 }).addTo(mapaGratis);
-      L.circleMarker(c, { radius: 7, color: '#fff', weight: 3, fillColor: '#e4126b', fillOpacity: 1 }).addTo(mapaGratis);
-      const m = mapaGratis;
-      new ResizeObserver(() => { if (el.offsetWidth && m === mapaGratis) { m.invalidateSize(); m.fitBounds(circulo.getBounds(), { padding: [12, 12] }); } }).observe(el);
-    } catch { mapaGratis = null; }
-  }
+  if (quienEntrega === 'propia' && puesto.lat != null) pintarMapaGratis(km).catch(() => {});
 }
 $('#propio').addEventListener('click', async (e) => {
   const q = e.target.closest('[data-quien]');
