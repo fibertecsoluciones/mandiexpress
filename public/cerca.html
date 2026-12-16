@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f1b3a">
+<title>¿Dónde anda el elotero? · Mandi Express</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/img/icono.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div class="app">
+  <header class="appbar"><a class="btn redondo" href="/" id="icAtras" aria-label="Regresar"></a><h1>¿Dónde anda el elotero?</h1></header>
+  <div class="mapa-cerca" id="mapa"></div>
+  <div style="padding:16px 0 90px">
+    <div class="sec"><h2>Vendiendo ahora</h2><span class="m" id="nAmb"></span></div>
+    <div id="lista"></div>
+    <p class="m" style="margin-top:8px">¿Vendes en ruta? <a href="/registro">Regístrate</a> y que tus clientes te vean en el mapa.</p>
+  </div>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/socket.io/socket.io.js"></script>
+<script type="module" src="/js/cerca.js"></script>
+</body>
+</html>

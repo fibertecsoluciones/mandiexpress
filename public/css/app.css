@@ -355,3 +355,69 @@ input[aria-invalid=true],textarea[aria-invalid=true]{border-color:var(--danger);
 .muestra-capa .cli{font-size:2.4rem;font-weight:800;text-transform:uppercase;line-height:1.1}
 .muestra-capa .det{font-size:1.1rem;opacity:.95}
 .muestra-capa .cerrar{margin-top:18px;background:#fff;color:var(--ink);border:0}
+
+/* Hojas (opciones, chat, editor) */
+.dialogo.hoja{max-height:88vh;overflow:auto}
+.hoja h2{margin-bottom:4px}
+.hoja .grupo-op{margin-top:16px}
+.hoja .grupo-op h3{font-size:1rem;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.hoja .grupo-op h3 small{font-weight:600;color:var(--mute);font-size:.78rem}
+.op-fila{display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--line);cursor:pointer;min-height:48px}
+.op-fila input{width:22px;height:22px;accent-color:var(--brand);flex:none;margin:0}
+.op-fila span{flex:1}
+.op-fila b{font-weight:600;color:var(--ink-2)}
+.opc-linea{display:block;font-size:.8rem;color:var(--ink-2);margin-top:2px}
+/* Editor de opciones del puesto */
+.grupo-ed{border:1px solid var(--line);border-radius:14px;padding:12px;margin-top:12px}
+.grupo-ed textarea{min-height:90px}
+/* Pausa del puesto */
+.pausa-caja{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.pausa-caja .sm{min-height:36px}
+.pausa-on{background:var(--warn-soft);color:var(--ink);padding:10px 12px;border-radius:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%}
+.aviso-sonido{width:100%;margin:0 0 12px;background:var(--yellow);color:var(--ink);border:0;font-weight:800}
+/* Calificar */
+.calif-caja{margin-top:16px;padding:16px;border-radius:18px;background:var(--brand-soft)}
+.calif-caja h3{font-size:1rem;margin:10px 0 4px}
+.estrellas-sel{display:flex;gap:4px}
+.estrellas-sel button{background:none;border:0;font-size:2rem;line-height:1;padding:4px;min-height:44px;min-width:44px;color:#d6d3dc}
+.estrellas-sel button.on{color:#f5a623}
+.chip.estrella{background:#fff6e0;color:#8a5a00}
+/* Chat */
+.chat-lista{display:flex;flex-direction:column;gap:6px;max-height:46vh;overflow:auto;padding:6px 2px}
+.burbuja{max-width:80%;padding:8px 12px;border-radius:16px;background:var(--bg);align-self:flex-start;font-size:.95rem;line-height:1.35}
+.burbuja.mia{align-self:flex-end;background:var(--brand);color:#fff}
+.burbuja small{display:block;opacity:.7;font-size:.7rem;margin-top:2px}
+.chat-rapidos{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.chat-rapidos button{min-height:34px;padding:0 12px;font-size:.85rem}
+.chat-form{display:flex;gap:8px}
+.chat-form input{flex:1;min-width:0}
+.punto-nuevo{display:inline-block;min-width:18px;height:18px;border-radius:9px;background:var(--danger);color:#fff;font-size:.7rem;font-weight:800;line-height:18px;text-align:center;padding:0 5px;margin-left:4px}
+/* Mandadito libre */
+.libre-banner{display:flex;gap:14px;align-items:center;padding:16px;border-radius:20px;background:linear-gradient(135deg,var(--brand),var(--brand-2));color:#fff;text-decoration:none;margin:0 0 16px}
+.libre-banner b{font-size:1.1rem}
+.libre-banner span.m{color:rgba(255,255,255,.9)}
+.mandado-txt{background:var(--bg);border-radius:14px;padding:10px 12px;white-space:pre-wrap;font-size:.95rem}
+.estrella-txt{color:#8a5a00;font-weight:700}
+.op-fila{margin:0;font-weight:600}
+
+/* Rescate de cierre y porciones */
+.chip.rescate{background:#1f1b3a;color:#ffd666;font-size:.72rem;margin-left:4px;vertical-align:2px}
+.quedan{color:#b54708}
+.rescate-lista{display:flex;gap:10px;overflow-x:auto;padding:2px 0 10px;scroll-snap-type:x mandatory}
+.rescate-card{flex:none;width:170px;scroll-snap-align:start;background:var(--card);border-radius:18px;box-shadow:var(--sh);text-decoration:none;color:inherit;overflow:hidden}
+.rescate-card .foto{height:86px;background:#1f1b3a center/cover;display:grid;place-items:center;font-size:2rem}
+.rescate-card .t{padding:8px 10px}
+.rescate-card b{display:block;font-size:.92rem;line-height:1.2}
+/* Varios puestos en un envío */
+.grupo-aviso{display:flex;gap:8px;align-items:center;margin:0 0 12px;padding:10px 12px;border-radius:14px;background:var(--brand-soft);font-size:.9rem}
+/* Ambulantes */
+.amb-banner{display:flex;gap:12px;align-items:center;padding:14px 16px;border-radius:20px;background:#1f1b3a;color:#fff;text-decoration:none;margin:0 0 16px}
+.amb-banner b{font-size:1.05rem}
+.amb-banner .m{color:rgba(255,255,255,.85)}
+.amb-banner .vivo{flex:none}
+.mapa-cerca{height:52vh;min-height:300px;border-radius:0 0 24px 24px;overflow:hidden}
+.amb-item{display:flex;gap:12px;align-items:center;padding:12px;border-radius:16px;background:var(--card);box-shadow:var(--sh);margin-bottom:10px;width:100%;text-align:left;border:0;min-height:0}
+.llamado{border-left:4px solid var(--brand)}
+.llamado.voy{border-left-color:var(--ok)}
+.ruta-caja{padding:14px;border-radius:18px;background:var(--card);box-shadow:var(--sh);margin-bottom:14px}
+.amb-banner .vivo{width:10px;height:10px;border-radius:50%;background:#ffd666;animation:latido 1.6s infinite}

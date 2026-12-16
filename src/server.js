@@ -78,6 +78,7 @@ app.use(express.static(pub, { extensions: ['html'], maxAge: 0 }));
 const pagina = (archivo) => (req, res) => res.sendFile(path.join(pub, archivo));
 app.get('/p/:token', pagina('seguimiento.html'));
 app.get('/a/:token', pagina('acceso.html'));
+app.get('/l/:token', pagina('llamado.html'));
 app.get('/:slug([a-z0-9-]+)', pagina('puesto.html'));
 
 /* ---------- Errores ---------- */

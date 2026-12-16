@@ -130,6 +130,7 @@ function mapaGoogle(el) {
       else { capas[k] = new Marcador(pos, pinHTML(color, html, tam, CON_PULSO.has(k))); capas[k].setMap(mapa); }
       return pos;
     },
+    quitar(k) { if (capas[k]) { capas[k].setMap(null); delete capas[k]; delete anim[k]; } },
     centro() { const c = mapa.getCenter(); return { lat: c.lat(), lng: c.lng() }; },
     centrar(ll, zoom) { mapa.setCenter({ lat: Number(ll.lat), lng: Number(ll.lng) }); if (zoom) mapa.setZoom(zoom); },
     alMover(cb) { mapa.addListener('dragstart', () => cb('inicio')); mapa.addListener('idle', () => cb('fin')); },
@@ -175,6 +176,7 @@ function mapaLeaflet(el) {
       else capas[k] = L.marker(pos, { icon: L.divIcon({ className: '', html: pinHTML(color, html, tam, CON_PULSO.has(k)), iconSize: [tam, tam], iconAnchor: [tam / 2, tam / 2] }) }).addTo(mapa);
       return pos;
     },
+    quitar(k) { if (capas[k]) { capas[k].remove(); delete capas[k]; delete anim[k]; } },
     centro() { const c = mapa.getCenter(); return { lat: c.lat, lng: c.lng }; },
     centrar(ll, zoom) { mapa.setView([Number(ll.lat), Number(ll.lng)], zoom || mapa.getZoom() || 16); },
     alMover(cb) { mapa.on('movestart', () => cb('inicio')); mapa.on('moveend', () => cb('fin')); },

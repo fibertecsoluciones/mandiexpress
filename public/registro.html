@@ -34,12 +34,13 @@
         <h2 style="margin:18px 0 0;font-size:1rem">Tu puesto</h2>
         <label for="pNombre">Nombre del puesto</label><input id="pNombre" maxlength="60" placeholder="Tamales Doña Lupe">
         <label for="pCat">¿Qué vendes?</label>
-        <select id="pCat"><option value="comida">Comida</option><option value="verdura">Frutas y verduras</option><option value="pan">Pan</option><option value="productos">Productos</option><option value="servicios">Servicios</option></select>
+        <select id="pCat"><option value="comida">Comida</option><option value="casa">Cocina de casa (vendo desde mi casa)</option><option value="verdura">Frutas y verduras</option><option value="pan">Pan</option><option value="productos">Productos</option><option value="servicios">Servicios</option></select>
         <label for="pDir">¿Dónde está?</label><input id="pDir" maxlength="160" placeholder="Calle, número y colonia">
         <label>Marca tu puesto en el mapa</label>
         <div id="ubicPuesto"></div>
         <label for="pHor">Horario (opcional)</label><input id="pHor" maxlength="60" placeholder="7:00 a 11:00">
         <label class="fila" style="justify-content:space-between;align-items:center;margin-top:14px"><span>Llevo a domicilio</span><input id="pDom" type="checkbox" checked style="width:24px;height:24px;min-height:0;padding:0;accent-color:var(--brand)"></label>
+        <label class="fila" style="justify-content:space-between;align-items:center;margin-top:10px"><span>Vendo en ruta (elotero, pan en bici, triciclo…)<br><span class="m">Tus clientes te ven en el mapa y te llaman a su calle</span></span><input id="pAmb" type="checkbox" style="width:24px;height:24px;min-height:0;padding:0;accent-color:var(--brand);flex:none"></label>
       </div>
 
       <div id="cRep" class="oculto">

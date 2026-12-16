@@ -17,6 +17,7 @@ const ICONOS = {
   receipt: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3',
   phone: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z',
   chat: 'M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z',
+  send: 'M4 12l16-8-6 16-2.5-6.5zM11.5 13.5L20 4',
   check: 'M5 12l5 5L20 7',
   menu: 'M4 6h16M4 12h16M4 18h10',
   cog: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7.4-3a7.4 7.4 0 0 0-.1-1.3l2-1.5-2-3.4-2.3 1a7.4 7.4 0 0 0-2.2-1.3L14.5 3h-5l-.3 2.5A7.4 7.4 0 0 0 7 6.8l-2.3-1-2 3.4 2 1.5a7.4 7.4 0 0 0 0 2.6l-2 1.5 2 3.4 2.3-1a7.4 7.4 0 0 0 2.2 1.3l.3 2.5h5l.3-2.5a7.4 7.4 0 0 0 2.2-1.3l2.3 1 2-3.4-2-1.5c.1-.4.1-.9.1-1.3z',
@@ -40,7 +41,7 @@ const ALIAS = { bike: 'moto' };              // nombres viejos que apuntan al í
 export const ic = (n, s = 22) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONOS[ALIAS[n] || n] || ''}"/></svg>`;
 
 export const CATEGORIAS = [
-  ['', 'Todo', 'grid'], ['comida', 'Comida', 'food'], ['verdura', 'Frutas y verduras', 'leaf'],
+  ['', 'Todo', 'grid'], ['comida', 'Comida', 'food'], ['casa', 'Cocina de casa', 'home'], ['verdura', 'Frutas y verduras', 'leaf'],
   ['pan', 'Pan', 'bread'], ['productos', 'Productos', 'box'], ['servicios', 'Servicios', 'tools'],
 ];
 export const icCategoria = (c) => (CATEGORIAS.find((x) => x[0] === c) || CATEGORIAS[0])[2];
@@ -97,7 +98,7 @@ export function toast(msg) {
 export function conectar(sala, eventos = {}) {
   if (!window.io) return null;
   const s = window.io();
-  s.on('connect', () => s.emit('unirse', sala));
+  s.on('connect', () => [].concat(sala).forEach((x) => s.emit('unirse', x)));
   for (const [ev, fn] of Object.entries(eventos)) s.on(ev, fn);
   return s;
 }
@@ -127,6 +128,91 @@ export function beep() {
     o.connect(g); g.connect(audio.destination);
     o.start(); o.stop(audio.currentTime + 0.25);
   } catch { /* sin audio */ }
+}
+
+/**
+ * Timbre de pedido nuevo (ding-dong dos veces), más fuerte que beep().
+ * El navegador solo deja sonar después de un toque: por eso activarSonido() se llama en el primer toque.
+ */
+export function timbre() {
+  try {
+    audio ||= new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') audio.resume();
+    const t0 = audio.currentTime;
+    for (const [f, t] of [[988, 0], [784, 0.22], [988, 0.62], [784, 0.84]]) {
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.type = 'triangle'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t0 + t);
+      g.gain.exponentialRampToValueAtTime(0.4, t0 + t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + t + 0.2);
+      o.connect(g); g.connect(audio.destination);
+      o.start(t0 + t); o.stop(t0 + t + 0.22);
+    }
+  } catch { /* sin audio */ }
+}
+export async function activarSonido() {
+  try { audio ||= new (window.AudioContext || window.webkitAudioContext)(); await audio.resume(); return audio.state === 'running'; } catch { return false; }
+}
+export const sonidoActivo = () => !!audio && audio.state === 'running';
+
+/** Hoja que sube desde abajo (para elegir opciones, chat, editar). Regresa { el, cerrar }. */
+export function hoja(html, { alCerrar } = {}) {
+  const capa = document.createElement('div');
+  capa.className = 'dialogo-capa';
+  capa.innerHTML = `<div class="dialogo hoja" role="dialog" aria-modal="true">${html}</div>`;
+  document.body.append(capa);
+  requestAnimationFrame(() => capa.classList.add('on'));
+  const cerrar = () => { capa.classList.remove('on'); setTimeout(() => capa.remove(), 200); alCerrar?.(); };
+  capa.addEventListener('click', (e) => { if (e.target === capa || e.target.closest('[data-cerrar-hoja]')) cerrar(); });
+  return { el: capa.querySelector('.dialogo'), cerrar };
+}
+
+/**
+ * Chat del pedido (cliente ↔ repartidor). `url` = GET/POST de mensajes; `yo` = 'cliente' | 'repartidor'.
+ * Los mensajes nuevos llegan por socket: la página llama a chat.agregar(m). Regresa { agregar, cerrar, abierto() }.
+ */
+export async function abrirChat({ titulo, url, yo, rapidos = [], alCerrar }) {
+  let abierta = true;
+  const vistos = new Set();
+  const h = hoja(`<h2>${esc(titulo)}</h2><p class="m">Se cierra al entregar el pedido. No se comparten teléfonos.</p>
+    <div class="chat-lista" id="chatLista" aria-live="polite"></div>
+    <div class="chat-rapidos">${rapidos.map((t) => `<button type="button" class="out" data-rapido="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+    <form class="chat-form" id="chatForm"><input id="chatTxt" maxlength="300" placeholder="Escribe un mensaje…" autocomplete="off" aria-label="Mensaje">
+    <button class="pri" aria-label="Enviar">${ic('send', 20)}</button></form>`, { alCerrar: () => { abierta = false; alCerrar?.(); } });
+  const lista = h.el.querySelector('#chatLista');
+  const agregar = (m) => {
+    if (!m || vistos.has(m.id)) return;
+    vistos.add(m.id);
+    const hora = new Date(m.creado).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' });
+    lista.insertAdjacentHTML('beforeend', `<div class="burbuja ${m.de === yo ? 'mia' : ''}">${esc(m.texto)}<small>${hora}</small></div>`);
+    lista.scrollTop = lista.scrollHeight;
+  };
+  const enviar = async (texto) => {
+    if (!texto.trim()) return;
+    try { const { mensaje } = await api(url, { method: 'POST', body: { texto } }); agregar(mensaje); h.el.querySelector('#chatTxt').value = ''; }
+    catch (err) { toast(err.message); }
+  };
+  h.el.querySelector('#chatForm').addEventListener('submit', (e) => { e.preventDefault(); enviar(h.el.querySelector('#chatTxt').value); });
+  h.el.addEventListener('click', (e) => { const r = e.target.closest('[data-rapido]'); if (r) enviar(r.dataset.rapido); });
+  try {
+    const d = await api(url);
+    d.mensajes.forEach(agregar);
+    if (!d.mensajes.length) lista.innerHTML = '<p class="m" style="text-align:center;padding:12px 0" id="chatVacio">Aún no hay mensajes.</p>';
+    if (!d.abierto) h.el.querySelector('#chatForm').outerHTML = '<p class="m">Este chat ya se cerró.</p>';
+  } catch (err) { toast(err.message); }
+  const quitarVacio = new MutationObserver(() => lista.querySelector('#chatVacio') && lista.children.length > 1 && lista.querySelector('#chatVacio').remove());
+  quitarVacio.observe(lista, { childList: true });
+  return { agregar, cerrar: h.cerrar, abierto: () => abierta };
+}
+
+/** "★ 4.8 (12)" si ya tiene calificaciones. */
+export const estrellas = (c) => (c && Number(c.n) > 0 ? `★ ${Number(c.promedio).toFixed(1)} (${c.n})` : '');
+
+/** Opciones elegidas de un producto: "Salsa: verde · Extras: queso, nopal" */
+export function textoOpciones(ops = []) {
+  const por = new Map();
+  for (const o of ops) por.set(o.grupo, [...(por.get(o.grupo) || []), o.nombre]);
+  return [...por].map(([g, n]) => `${g}: ${n.join(', ')}`).join(' · ');
 }
 
 export const iniciales = (n) => String(n).split(/\s+/).filter((w) => w.length > 2).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || 'M';

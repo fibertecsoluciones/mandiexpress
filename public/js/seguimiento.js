@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, cant, conectar, distancia, minutos, toast, ic, iniciales, fmtDistancia, Seguidor, confirmar } from './comun.js';
+import { $, esc, api, dinero, cant, conectar, distancia, minutos, toast, ic, iniciales, fmtDistancia, Seguidor, confirmar, abrirChat, textoOpciones } from './comun.js';
 import { crearMapa } from './mapa.js';
 
 const token = location.pathname.split('/').pop();
@@ -14,7 +14,15 @@ const TITULOS = {
 };
 const ICONO_ESTADO = { enviado: 'clock', aceptado: 'food', listo: 'bag', en_camino: 'bike', entregado: 'check', cancelado: 'x' };
 
+const libre = () => ped?.tipo === 'libre';
+// Mandadito libre: no hay puesto que confirme; sale directo a los repartidores
+const TITULOS_LIBRE = {
+  listo: () => (ped.repartidor ? `${ped.repartidor.nombre} va por tu mandadito` : 'Buscando repartidor…'),
+  en_camino: () => 'Tu mandadito va en camino', entregado: () => '¡Mandadito entregado!', cancelado: () => 'Mandadito cancelado',
+};
+
 function pasosLista() {
+  if (libre()) return ['listo', 'en_camino', 'entregado'];
   return ped.modo === 'domicilio' ? ['enviado', 'aceptado', 'listo', 'en_camino', 'entregado'] : ['enviado', 'aceptado', 'listo', 'entregado'];
 }
 
@@ -66,10 +74,17 @@ function eta() {
   return `${nombre} va por tu pedido${viejo}`;
 }
 
+/** Botón de chat con el repartidor (con globito de mensajes nuevos). */
+let sinLeer = 0, chat = null;
+const botonChat = () => (ped.chat ? `<button class="btn redondo" id="btnChat" aria-label="Mensaje al repartidor" style="position:relative">${ic('chat', 20)}${sinLeer ? `<span class="punto-nuevo" style="position:absolute;top:-4px;right:-4px">${sinLeer}</span>` : ''}</button>` : '');
 function persona() {
+  if (libre() && !ped.repartidor) {
+    return `<div class="persona"><span class="avatar" style="background:var(--brand)">M</span>
+      <div class="txt"><b>Mandadito</b><p class="m">Buscando un repartidor cerca</p></div>${ic('bike', 26)}</div>`;
+  }
   if (ped.repartidor && ['aceptado', 'listo', 'en_camino', 'entregado'].includes(ped.estado) && ped.modo === 'domicilio') {
     return `<div class="persona"><span class="avatar" style="background:#1f6f8a">${esc((ped.repartidor.nombre.trim()[0] || 'R').toUpperCase())}</span>
-      <div class="txt"><b>${esc(ped.repartidor.nombre)}</b><p class="m">Tu repartidor de Mandi Express</p></div>${ic('bike', 26)}</div>`;
+      <div class="txt"><b>${esc(ped.repartidor.nombre)}</b><p class="m">Tu repartidor de Mandi Express</p></div>${botonChat() || ic('bike', 26)}</div>`;
   }
   return `<div class="persona"><span class="avatar" style="background:var(--brand)">${esc(iniciales(ped.puesto.nombre))}</span>
     <div class="txt"><b>${esc(ped.puesto.nombre)}</b><p class="m">${ped.modo === 'recoger' ? 'Recoges en el puesto' : 'Prepara tu pedido'}</p></div>
@@ -137,21 +152,23 @@ document.addEventListener('click', async (e) => {
 });
 
 function pintar() {
-  $('#sub').textContent = `Pedido #${ped.id} · ${ped.puesto.nombre}`;
-  $('#titulo').textContent = TITULOS[ped.estado] || '';
+  $('#sub').textContent = `Pedido #${ped.id} · ${libre() ? 'Mandadito' : ped.partes ? ped.partes.filter((x) => x.estado !== 'cancelado').map((x) => x.puesto.nombre).join(' + ') : ped.puesto.nombre}`;
+  $('#titulo').textContent = libre() ? (TITULOS_LIBRE[ped.estado]?.() || '') : TITULOS[ped.estado] || '';
   $('#eta').innerHTML = eta();
   barra();
   $('#persona').innerHTML = ped.estado === 'cancelado' ? '' : persona();
   // Código de entrega: el cliente se lo dice al repartidor cuando ya tiene su pedido
   $('#codigo').innerHTML = ped.codigo ? `<div class="codigo-entrega"><span>Tu código de entrega</span><b>${esc(ped.codigo)}</b>
     <small>Dáselo al repartidor solo cuando tengas tu pedido en la mano.</small></div>` : '';
-  $('#detalle').innerHTML = `${ped.items.map((i) => `<div class="linea"><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}</span><span>${dinero(i.importe)}</span></div>`).join('')}
-    ${envioTotal() ? `<div class="linea m"><span>Envío</span><span>${dinero(envioTotal())}</span></div>` : ''}
-    <div class="linea total"><span>Total</span><span>${dinero(ped.total)}</span></div>
+  $('#detalle').innerHTML = `${libre() ? detalleLibre() : ped.partes ? detalleGrupo() : ped.items.map((i) => `<div class="linea"><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}${i.opciones?.length ? `<span class="opc-linea">${esc(textoOpciones(i.opciones))}</span>` : ''}</span><span>${dinero(i.importe)}</span></div>`).join('')
+    + (envioTotal() ? `<div class="linea m"><span>Envío</span><span>${dinero(envioTotal())}</span></div>` : '')
+    + `<div class="linea total"><span>Total</span><span>${dinero(ped.total)}</span></div>`}
     ${cobroTxt()}
     ${ped.modo === 'domicilio' ? `<p class="m" style="margin-top:4px">${esc(ped.direccion_entrega || '')}</p>` : ''}
     ${cancelarTxt()}
-    ${['entregado', 'cancelado'].includes(ped.estado) ? `<a class="btn pri blk" href="/${esc(ped.puesto.slug)}" style="margin-top:16px">Volver a pedir</a>` : ''}`;
+    ${calificarTxt()}
+    ${['entregado', 'cancelado'].includes(ped.estado) ? `<a class="btn pri blk" href="${libre() ? '/mandadito' : `/${esc(ped.puesto.slug)}`}" style="margin-top:16px">${libre() ? 'Pedir otro mandadito' : 'Volver a pedir'}</a>` : ''}`;
+  if (chat && !ped.chat) { chat.cerrar(); chat = null; }
   pintarMapa();
 }
 
@@ -162,14 +179,74 @@ const MOTIVOS = {
   no_se_presento: 'No se pudo entregar: el repartidor no te encontró. Si fue un error, escríbenos por WhatsApp.',
 };
 function cancelarTxt() {
+  if (libre()) {
+    if (ped.estado === 'listo' && !ped.repartidor) return `<button class="out blk" id="btnCancelar" style="margin-top:14px">Cancelar mandadito</button>`;
+    if (ped.estado === 'cancelado' && MOTIVOS[ped.motivo]) return `<p class="m" style="margin-top:10px;font-weight:700">${MOTIVOS[ped.motivo]}</p>`;
+    return '';
+  }
   if (ped.estado === 'enviado') return `<button class="out blk" id="btnCancelar" style="margin-top:14px">Cancelar pedido</button>`;
   if (['aceptado', 'listo'].includes(ped.estado)) return `<p class="m" style="margin-top:10px">El puesto ya lo está preparando, por eso ya no se puede cancelar.</p>`;
   if (ped.estado === 'cancelado' && MOTIVOS[ped.motivo]) return `<p class="m" style="margin-top:10px;font-weight:700">${MOTIVOS[ped.motivo]}</p>`;
   return '';
 }
+/** Varios puestos en un solo envío: lo de cada puesto, y un solo envío. */
+const EST_PARTE = { enviado: ['info', 'Por confirmar'], aceptado: ['info', 'Preparando'], listo: ['ok', 'Listo'], en_camino: ['brand', 'Recogido'], entregado: ['ok', 'Entregado'], cancelado: ['no', 'No pudo'] };
+function detalleGrupo() {
+  return ped.partes.map((x) => `<div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0 4px"><b>${esc(x.puesto.nombre)}</b><span class="chip ${EST_PARTE[x.estado][0]}">${EST_PARTE[x.estado][1]}</span></div>
+    ${x.items.map((i) => `<div class="linea ${x.estado === 'cancelado' ? 'm' : ''}"><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}${i.opciones?.length ? `<span class="opc-linea">${esc(textoOpciones(i.opciones))}</span>` : ''}</span><span>${x.estado === 'cancelado' ? '<s>' : ''}${dinero(i.importe)}${x.estado === 'cancelado' ? '</s>' : ''}</span></div>`).join('')}`).join('')
+    + `<div class="linea m"><span>Envío (un solo viaje)</span><span>${dinero(ped.envio)}</span></div>
+    <div class="linea total"><span>Total</span><span>${dinero(ped.total)}</span></div>`;
+}
+
+/** Mandadito libre: qué se pidió, dónde, cuánto puede gastar y cuánto gastó. */
+function detalleLibre() {
+  const compra = Number(ped.compra_max) > 0;
+  return `<p class="mandado-txt">${esc(ped.mandado || '')}</p>
+    <p class="m" style="margin-top:8px">${ic('pin', 16)} Se recoge en: <b>${esc(ped.puesto.direccion || '')}</b></p>
+    ${compra ? (ped.compra_real != null
+      ? `<div class="linea" style="margin-top:8px"><span>Compra (con ticket)</span><span>${dinero(ped.compra_real)}</span></div>`
+      : `<p class="m" style="margin-top:8px">El repartidor puede gastar hasta <b>${dinero(ped.compra_max)}</b>. Le pagas lo que diga el ticket.</p>`) : ''}
+    <div class="linea m"><span>Envío</span><span>${dinero(ped.envio)}</span></div>
+    <div class="linea total"><span>Total</span><span>${compra && ped.compra_real == null ? `${dinero(ped.envio)} + compra` : dinero(ped.total)}</span></div>`;
+}
+
+/* ---------- calificar al recibir ---------- */
+const calif = { puesto: 0, repartidor: 0 };
+const filaEstrellas = (k) => `<div class="estrellas-sel" role="radiogroup">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-estrella="${k}" data-n="${n}" class="${calif[k] >= n ? 'on' : ''}" aria-label="${n} estrella${n > 1 ? 's' : ''}" aria-pressed="${calif[k] === n}">★</button>`).join('')}</div>`;
+function calificarTxt() {
+  if (ped.estado !== 'entregado' || ped.calificado == null) return '';
+  if (ped.calificado) return `<p class="m" style="margin-top:14px;text-align:center">¡Gracias por calificar! ★</p>`;
+  return `<div class="calif-caja" id="califCaja"><b>¿Cómo te fue?</b>
+    ${libre() ? '' : `<h3>${esc(ped.puesto.nombre)}</h3>${filaEstrellas('puesto')}`}
+    ${ped.repartidor ? `<h3>${esc(ped.repartidor.nombre)}, tu repartidor</h3>${filaEstrellas('repartidor')}` : ''}
+    <textarea id="califTxt" maxlength="300" placeholder="¿Algo que nos quieras contar? (opcional)" style="margin-top:10px"></textarea>
+    <button class="pri blk" id="califEnviar" style="margin-top:10px">Enviar calificación</button></div>`;
+}
+
 document.addEventListener('click', async (e) => {
+  const st = e.target.closest('[data-estrella]');
+  if (st) {
+    calif[st.dataset.estrella] = Number(st.dataset.n);
+    st.parentElement.outerHTML = filaEstrellas(st.dataset.estrella);
+    return;
+  }
+  if (e.target.closest('#califEnviar')) {
+    if (!calif.puesto && !calif.repartidor) { toast('Toca las estrellas para calificar'); return; }
+    try {
+      await api(`/api/seguimiento/${encodeURIComponent(token)}/calificar`, { method: 'POST', body: {
+        puesto: calif.puesto || undefined, repartidor: calif.repartidor || undefined, comentario: $('#califTxt').value.trim() || undefined } });
+      toast('¡Gracias! Tu opinión ayuda a tu colonia'); await cargar();
+    } catch (err) { toast(err.message); }
+    return;
+  }
+  if (e.target.closest('#btnChat')) {
+    sinLeer = 0; $('#persona').innerHTML = persona();
+    chat = await abrirChat({ titulo: `Mensaje a ${ped.repartidor.nombre}`, url: `/api/seguimiento/${encodeURIComponent(token)}/chat`, yo: 'cliente',
+      rapidos: ['Ya salgo', 'Toca el timbre', 'Déjalo con el vigilante'], alCerrar: () => { chat = null; } });
+    return;
+  }
   const b = e.target.closest('#btnCancelar'); if (!b) return;
-  if (!(await confirmar({ titulo: '¿Cancelar tu pedido?', texto: 'El puesto todavía no lo acepta, así que no pierde nada.', si: 'Sí, cancelar', no: 'No, seguir', peligro: true }))) return;
+  if (!(await confirmar({ titulo: libre() ? '¿Cancelar tu mandadito?' : '¿Cancelar tu pedido?', texto: libre() ? 'Ningún repartidor lo ha tomado todavía.' : 'El puesto todavía no lo acepta, así que no pierde nada.', si: 'Sí, cancelar', no: 'No, seguir', peligro: true }))) return;
   b.disabled = true;
   try { await api(`/api/seguimiento/${encodeURIComponent(token)}/cancelar`, { method: 'POST' }); toast('Pedido cancelado'); await cargar(); }
   catch (err) { toast(err.message); await cargar(); }
@@ -192,6 +269,13 @@ async function cargar() {
 
 conectar({ tipo: 'pedido', token }, {
   'pedido:estado': cargar,
+  'chat:nuevo': ({ mensaje }) => {
+    if (mensaje.de === 'cliente') return;
+    if (chat?.abierto()) { chat.agregar(mensaje); return; }
+    sinLeer++; if (ped) $('#persona').innerHTML = persona();
+    toast(`${ped?.repartidor?.nombre || 'Tu repartidor'}: ${mensaje.texto}`);
+    if (navigator.vibrate) navigator.vibrate(60);
+  },
   'pedido:pago': () => { cargar(); toast('El puesto confirmó tu pago'); },
   'repartidor:ubicacion': (u) => { if (!ped) return; ubic = u; $('#eta').innerHTML = eta(); pintarMapa(); },
   'repartidor:ruta': (r) => { if (!ped) return; ruta = r; $('#eta').innerHTML = eta(); pintarMapa(); },

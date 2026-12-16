@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, toast, requiereRol, salir, ESTADOS, ic, iniciales, confirmar } from './comun.js';
+import { $, esc, api, dinero, toast, requiereRol, salir, ESTADOS, ic, iniciales, confirmar, estrellas } from './comun.js';
 
 await requiereRol('admin');
 $('#salir').innerHTML = ic('logout', 20);
@@ -19,6 +19,20 @@ document.querySelector('.nav').addEventListener('click', (e) => {
 $('#puDom').addEventListener('click', () => { dom = !dom; $('#puDom').setAttribute('aria-pressed', dom); });
 
 /* ---------- hoy ---------- */
+/** Calificaciones de 3 estrellas o menos: para hablar con el puesto o el repartidor a tiempo. */
+async function cargarCalifBajas() {
+  const { calificaciones } = await api('/api/admin/calificaciones/bajas');
+  const st = (n) => (n ? '★'.repeat(n) + '☆'.repeat(5 - n) : '—');
+  $('#califBajas').innerHTML = calificaciones.length ? `<div class="panel"><h2>Calificaciones bajas</h2>
+    <p class="m" style="margin-bottom:8px">3 estrellas o menos. Habla con el puesto o el repartidor antes de que se vayan los clientes.</p>
+    <div class="lista-card">${calificaciones.map((k) => `<div class="item" style="display:block">
+      <b>#${k.pedido_id} · ${esc(k.cliente)}</b> <span class="m">${new Date(k.creado).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' })}</span><br>
+      ${k.puesto ? `<span class="m">${esc(k.puesto)}: <span class="estrella-txt">${st(k.estrellas_puesto)}</span></span><br>` : ''}
+      ${k.repartidor ? `<span class="m">${esc(k.repartidor)}: <span class="estrella-txt">${st(k.estrellas_repartidor)}</span></span><br>` : ''}
+      ${k.comentario ? `<p style="margin-top:4px">“${esc(k.comentario)}”</p>` : ''}
+      <a class="btn out sm" style="margin-top:6px;display:inline-flex" href="https://wa.me/52${esc(k.cliente_tel)}" target="_blank" rel="noopener">${ic('chat', 16)}Escribirle al cliente</a></div>`).join('')}</div></div>` : '';
+}
+
 async function cargarResumen() {
   const { texto } = await api('/api/admin/resumen');
   $('#resumen').textContent = texto;
@@ -44,7 +58,7 @@ async function cargarPedidos() {
   // "Ver" abre la misma pantalla de seguimiento que ve el cliente (mapa, moto en vivo y ruta)
   const enCurso = (p) => ['aceptado', 'listo', 'en_camino'].includes(p.estado);
   $('#pedidos').innerHTML = `<thead><tr><th>#</th><th>Puesto</th><th>Cliente</th><th>Total</th><th>Entrega</th><th>Estado</th><th>Seguimiento</th></tr></thead><tbody>${
-    pedidos.map((p) => `<tr><td>${p.id}</td><td>${esc(p.puesto_nombre)}</td><td>${esc(p.cliente_nombre)}<br><span class="m">${esc(p.cliente_tel)}</span></td>
+    pedidos.map((p) => `<tr><td>${p.id}</td><td>${p.tipo === 'libre' ? '<span class="chip brand">Mandadito</span>' : esc(p.puesto_nombre)}</td><td>${esc(p.cliente_nombre)}<br><span class="m">${esc(p.cliente_tel)}</span></td>
       <td>${dinero(p.total)}</td><td>${p.modo === 'domicilio' ? 'Domicilio' + (p.repartidor_nombre ? ' · ' + esc(p.repartidor_nombre) : '') : 'Recoge'}</td><td>${ESTADOS[p.estado]}</td>
       <td><a class="chip ${enCurso(p) ? 'brand' : 'dark'}" href="/p/${encodeURIComponent(p.token)}" target="_blank" rel="noopener">${enCurso(p) && p.modo === 'domicilio' ? 'Ver en vivo' : 'Ver'}</a>
         ${p.estado === 'en_camino' && p.modo === 'domicilio' ? `<button type="button" class="out sm" data-cerrar="${p.id}" style="margin-top:6px" title="Cuando el cliente no tiene su código a la mano">Cerrar sin código</button>` : ''}</td></tr>`).join('')
@@ -121,6 +135,7 @@ async function cargarUsuarios() {
     ${u.foto_id ? `<a href="/img/r/${u.foto_id}" target="_blank" rel="noopener" class="cara sm" style="background-image:url(/img/r/${u.foto_id})" aria-label="Ver foto de ${esc(u.nombre)}"></a>`
       : `<span class="avatar" style="background:${u.rol === 'vendedor' ? 'var(--brand)' : u.rol === 'repartidor' ? '#1f6f8a' : 'var(--ink)'};width:42px;height:42px">${esc((u.nombre.trim()[0] || '?').toUpperCase())}</span>`}
     <span class="txt"><b>${esc(u.nombre)}</b>${u.estado === 'rechazado' ? ' <span class="chip no">rechazado</span>' : ''}<br><span class="m">${ROL[u.rol]}${u.puesto_nombre ? ` de ${esc(u.puesto_nombre)}` : ''}${u.mi_puesto ? ` · ${esc(u.mi_puesto)}` : ''} · ${esc(u.telefono)}</span>
+      ${u.rol === 'repartidor' && estrellas(u.calif) ? `<span class="estrella-txt" style="margin-top:6px;display:inline-block">${estrellas(u.calif)}</span> ` : ''}
       ${u.rol === 'repartidor' ? (u.foto_id ? `<button type="button" class="ghost sm" data-quitar-foto="${u.id}" style="margin-top:6px">Quitar foto</button>` : '<span class="chip warn" style="margin-top:6px">sin foto</span>') : ''}
       ${u.rol === 'repartidor' ? `<select class="sm" data-liga="${u.id}" aria-label="Puesto de ${esc(u.nombre)}" style="margin-top:6px;width:auto;min-height:34px;padding:4px 8px">${opcionesPuesto(u.puesto_id)}</select>` : ''}</span>
     <button class="toggle-hay ${u.activo ? 'on' : 'off'}" data-u="${u.id}">${u.activo ? 'Activo' : 'Bloqueado'}</button></div>`).join('');
@@ -156,7 +171,7 @@ async function cargarPuestos() {
   $('#puestos').innerHTML = puestos.map((p) => `<article class="orden">
     <div class="top"><span style="display:flex;gap:10px;align-items:center"><span class="avatar" style="background:${esc(p.color)};border-radius:12px;width:40px;height:40px;font-size:.9rem">${esc(iniciales(p.nombre))}</span><b>${esc(p.nombre)}</b></span>
       <a class="chip dark" href="/${esc(p.slug)}" target="_blank" rel="noopener">/${esc(p.slug)}</a></div>
-    <div class="cuerpo"><p class="m">${esc(p.vendedor_nombre)} · ${esc(p.categoria)} · ${esc(p.horario || 'sin horario')}${p.lat == null ? ' · sin coordenadas' : ''}</p>
+    <div class="cuerpo"><p class="m">${estrellas(p.calif) ? `<span class="estrella-txt">${estrellas(p.calif)}</span> · ` : ''}${esc(p.vendedor_nombre)} · ${esc(p.categoria)} · ${esc(p.horario || 'sin horario')}${p.lat == null ? ' · sin coordenadas' : ''}</p>
       <details><summary>Productos (${p.productos.length})</summary>
         ${p.productos.map((x) => `<div class="linea"><span>${esc(x.nombre)}${x.disponible ? '' : ' <span class="chip no">se acabó</span>'}</span><span>${dinero(x.precio)}${x.unidad !== 'pieza' ? ' / ' + esc(x.unidad) : ''}</span></div>`).join('')}
         <form data-prod="${p.id}" style="display:grid;grid-template-columns:2fr 1fr;gap:8px;margin:10px 0 4px" novalidate>
@@ -252,13 +267,15 @@ $('#tSaldos').addEventListener('submit', async (e) => {
 });
 
 try {
-  await Promise.all([cargarResumen(), cargarPedidos(), cargarPuestos(), cargarSaldos()]);
+  await Promise.all([cargarResumen(), cargarPedidos(), cargarPuestos(), cargarSaldos(), cargarCalifBajas()]);
   await cargarUsuarios(); pintarSelPuesto();     // después de los puestos, para poder ligar repartidores
 } catch (e) { toast(e.message); }
 if (window.io) {
   const s = window.io();
   s.on('connect', () => { s.emit('unirse', { tipo: 'hoy' }); s.emit('unirse', { tipo: 'admin' }); });
   s.on('saldo:recarga', () => { toast('Nueva recarga por confirmar'); cargarSaldos().catch(() => {}); });
+  s.on('calificacion:baja', () => { toast('Llegó una calificación baja'); cargarCalifBajas().catch(() => {}); });
+  s.on('pedido:nuevo', () => cargarPedidos().catch(() => {}));
   s.on('registro:nuevo', () => { toast('Nuevo registro por validar'); cargarUsuarios().catch(() => {}); });
   s.on('puesto:cambio', () => { cargarPuestos().catch(() => {}); cargarResumen().catch(() => {}); });
 }

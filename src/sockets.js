@@ -23,6 +23,9 @@ export function iniciarSockets(server, sessionMiddleware) {
         } else if (msg?.tipo === 'pedido' && typeof msg.token === 'string') {
           const r = await query('SELECT 1 FROM pedidos WHERE token = $1', [msg.token]);
           if (r.rowCount) socket.join(`pedido:${msg.token}`);
+        } else if (msg?.tipo === 'llamado' && typeof msg.token === 'string') {
+          const r = await query('SELECT 1 FROM llamados WHERE token = $1', [msg.token]);
+          if (r.rowCount) socket.join(`llamado:${msg.token}`);
         } else if (msg?.tipo === 'puesto' && usuario?.rol === 'vendedor') {
           const r = await query('SELECT id FROM puestos WHERE usuario_id = $1', [usuario.id]);
           r.rows.forEach((p) => socket.join(`puesto:${p.id}`));

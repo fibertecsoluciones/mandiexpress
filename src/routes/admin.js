@@ -40,6 +40,8 @@ r.get('/usuarios', ah(async (req, res) => {
   const { rows } = await query(
     `SELECT u.id, u.rol, u.nombre, u.telefono, u.activo, u.creado, u.puesto_id, p.nombre AS puesto_nombre,
             u.estado, u.vehiculo, u.registrado, u.foto_id, ps.nombre AS puesto_solicitado_nombre,
+            (SELECT json_build_object('promedio', ROUND(AVG(k.estrellas_repartidor)::numeric, 1), 'n', COUNT(k.estrellas_repartidor))
+               FROM calificaciones k WHERE k.repartidor_id = u.id) AS calif,
             mp.nombre AS mi_puesto, mp.slug AS mi_puesto_slug, mp.categoria AS mi_puesto_categoria, mp.direccion AS mi_puesto_direccion, mp.horario AS mi_puesto_horario, mp.lat AS mi_puesto_lat, mp.lng AS mi_puesto_lng
        FROM usuarios u
        LEFT JOIN puestos p  ON p.id = u.puesto_id
@@ -116,8 +118,10 @@ r.patch('/usuarios/:id', ah(async (req, res) => {
 r.get('/puestos', ah(async (req, res) => {
   const { rows } = await query(
     `SELECT p.*, u.nombre AS vendedor_nombre, u.telefono AS vendedor_tel,
-            COALESCE((SELECT json_agg(x ORDER BY x.orden, x.id) FROM productos x WHERE x.puesto_id = p.id AND x.activo), '[]') AS productos
-       FROM puestos p JOIN usuarios u ON u.id = p.usuario_id ORDER BY p.nombre`);
+            COALESCE((SELECT json_agg(x ORDER BY x.orden, x.id) FROM productos x WHERE x.puesto_id = p.id AND x.activo), '[]') AS productos,
+            (SELECT json_build_object('promedio', ROUND(AVG(k.estrellas_puesto)::numeric, 1), 'n', COUNT(k.estrellas_puesto))
+               FROM calificaciones k WHERE k.puesto_id = p.id) AS calif
+       FROM puestos p JOIN usuarios u ON u.id = p.usuario_id WHERE NOT p.es_libre ORDER BY p.nombre`);
   res.json({ puestos: rows });
 }));
 
@@ -125,7 +129,7 @@ const esquemaPuesto = z.object({
   usuario_id: z.number().int().positive(),
   nombre: z.string().trim().min(2).max(80),
   slug: z.string().trim().max(60).optional(),
-  categoria: z.enum(['comida', 'verdura', 'pan', 'productos', 'servicios']),
+  categoria: z.enum(['comida', 'casa', 'verdura', 'pan', 'productos', 'servicios']),
   horario: z.string().max(60).optional(),
   lleva_domicilio: z.boolean().default(true),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#b5135f'),
@@ -233,6 +237,18 @@ r.get('/pedidos', ah(async (req, res) => {
 r.post('/pedidos/:id/entregar', ah(async (req, res) => {
   const p = await entregarSinCodigo(Number(req.params.id), req.usuario);
   res.json({ pedido: { id: p.id, estado: p.estado } });
+}));
+
+/** Calificaciones de 3 estrellas o menos (las que hay que atender), las más recientes primero. */
+r.get('/calificaciones/bajas', ah(async (req, res) => {
+  const { rows } = await query(
+    `SELECT k.pedido_id, k.estrellas_puesto, k.estrellas_repartidor, k.comentario, k.creado,
+            pu.nombre AS puesto, r.nombre AS repartidor, c.nombre AS cliente, c.telefono AS cliente_tel, pe.token
+       FROM calificaciones k JOIN pedidos pe ON pe.id = k.pedido_id JOIN clientes c ON c.id = pe.cliente_id
+       LEFT JOIN puestos pu ON pu.id = k.puesto_id LEFT JOIN usuarios r ON r.id = k.repartidor_id
+      WHERE LEAST(COALESCE(k.estrellas_puesto, 5), COALESCE(k.estrellas_repartidor, 5)) <= 3
+      ORDER BY k.creado DESC LIMIT 30`);
+  res.json({ calificaciones: rows });
 }));
 
 r.get('/resumen', ah(async (req, res) => {

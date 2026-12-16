@@ -59,7 +59,7 @@ $('#form').addEventListener('submit', async (e) => {
   if (!ok) return;
   const body = { tipo, nombre: $('#nombre').value.trim(), telefono: tel, pin: $('#pin').value };
   if (tipo === 'puesto') {
-    body.puesto = { nombre: $('#pNombre').value.trim(), categoria: $('#pCat').value, direccion: $('#pDir').value.trim(), horario: $('#pHor').value.trim() || undefined, lleva_domicilio: $('#pDom').checked };
+    body.puesto = { nombre: $('#pNombre').value.trim(), categoria: $('#pCat').value, direccion: $('#pDir').value.trim(), horario: $('#pHor').value.trim() || undefined, lleva_domicilio: $('#pDom').checked, ambulante: $('#pAmb').checked };
     if (selector?.movido()) Object.assign(body.puesto, selector.valor());
   } else {
     body.vehiculo = vehiculo;

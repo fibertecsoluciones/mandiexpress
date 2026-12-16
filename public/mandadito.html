@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#e4126b">
+<title>Pide un mandadito · Mandi Express</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/img/icono.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div class="app">
+  <header class="appbar"><a class="btn redondo" href="/" id="icAtras" aria-label="Regresar"></a><h1>Pide un mandadito</h1></header>
+  <form id="form" novalidate>
+    <div class="panel">
+      <h2>¿Qué necesitas?</h2>
+      <div class="chat-rapidos" id="ideas"></div>
+      <label for="mandado">Cuéntale al repartidor</label>
+      <textarea id="mandado" maxlength="500" placeholder="Ej. Tráeme 2 cajas de paracetamol de 500 mg de la farmacia del centro"></textarea>
+    </div>
+
+    <div class="panel">
+      <h2>¿Dónde se recoge o se compra?</h2>
+      <label for="recDir">Lugar o dirección</label>
+      <input id="recDir" maxlength="200" placeholder="Farmacia Guadalajara de Av. Juárez, o la casa de mi mamá…">
+      <button type="button" class="out blk" id="verMapaRec" style="margin-top:12px"></button>
+      <div id="recMapa" class="oculto" style="margin-top:10px"></div>
+    </div>
+
+    <div class="panel">
+      <h2>¿Hay que comprar algo?</h2>
+      <div class="seg" id="compra">
+        <button type="button" data-compra="no" aria-pressed="true">No<small>Solo recoger o llevar</small></button>
+        <button type="button" data-compra="si" aria-pressed="false">Sí<small>El repartidor lo paga</small></button>
+      </div>
+      <div id="compraBox" class="oculto">
+        <label for="compraMax">¿Hasta cuánto puede gastar?</label>
+        <input id="compraMax" type="number" inputmode="numeric" min="1" step="1" placeholder="$">
+        <p class="m" style="margin-top:6px" id="compraTxt"></p>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>¿A dónde te lo llevamos?</h2>
+      <label for="direccion">Dirección de entrega</label>
+      <input id="direccion" autocomplete="street-address" maxlength="200" placeholder="Calle y número">
+      <label for="referencia">Referencia</label>
+      <input id="referencia" maxlength="200" placeholder="Portón verde, junto a la tienda">
+      <button type="button" class="out blk" id="ubicarme" style="margin-top:12px"></button>
+      <p class="m" id="ubicTxt" style="margin-top:8px"></p>
+    </div>
+
+    <div class="panel">
+      <h2>Tus datos</h2>
+      <label for="nombre">Nombre</label>
+      <input id="nombre" autocomplete="name" maxlength="60" placeholder="¿A nombre de quién?">
+      <label for="telefono">WhatsApp</label>
+      <input id="telefono" type="tel" inputmode="tel" autocomplete="tel" maxlength="16" placeholder="10 dígitos">
+      <p class="m" style="margin-top:10px">Pagas en efectivo al recibir. Te damos un código para que el repartidor te lo entregue solo a ti.</p>
+    </div>
+
+    <div class="pie">
+      <p class="err" id="err" style="margin:0 0 12px"></p>
+      <button class="pri blk" id="enviar" type="submit" style="justify-content:space-between;min-height:60px;border-radius:18px"><span>Pedir mandadito</span><span id="total"></span></button>
+    </div>
+  </form>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script type="module" src="/js/mandadito.js"></script>
+</body>
+</html>

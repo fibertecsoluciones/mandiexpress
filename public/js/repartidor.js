@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, distancia, minutos, ic, iniciales, submuestra, fmtDistancia, avanzarEnRuta, Seguidor, confirmar, mantenerPresionado } from './comun.js';
+import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, distancia, minutos, ic, iniciales, submuestra, fmtDistancia, avanzarEnRuta, Seguidor, confirmar, mantenerPresionado, abrirChat, estrellas, textoOpciones } from './comun.js';
 import { crearMapa } from './mapa.js';
 
 const usuario = await requiereRol('repartidor');
@@ -110,18 +110,28 @@ const mapsUrl = (ll, txt) => (ll ? `https://www.google.com/maps/dir/?api=1&desti
 
 function ruta(p) {
   return `<div class="ruta">
-    <div><i></i><span><b>${esc(p.puesto_nombre)}</b><br><span class="m">${esc(p.puesto_direccion || 'Recoger en el puesto')}</span></span></div>
+    <div><i></i><span><b>${p.tipo === 'libre' ? 'Recoger / comprar en' : esc(p.puesto_nombre)}</b><br><span class="m">${esc(p.puesto_direccion || 'Recoger en el puesto')}</span></span></div>
     <div><i></i><span><b>${esc(p.cliente_nombre)}</b><br><span class="m">${esc(p.direccion_entrega || '')}${p.referencia ? ` · ${esc(p.referencia)}` : ''}</span></span></div></div>`;
 }
 // Lo que gana el repartidor y los km estimados del puesto a la casa.
 // Mandadito de un puesto: todo el envío (la cuota la paga el puesto). Repartidor de Mandi: envío − cuota.
-const ganancia = (p) => (!p.repartidor_id && miPuesto ? Number(p.envio) : Number(p.pago_repartidor ?? p.envio));
+const ganancia = (p) => (p.ganancia_grupo != null ? p.ganancia_grupo : !p.repartidor_id && miPuesto ? Number(p.envio) : Number(p.pago_repartidor ?? p.envio));
+// Varios puestos en un solo envío: paradas = el principal + los demás
+const enGrupo = (p) => Array.isArray(p.grupo) && p.grupo.length > 0;
+const paradas = (p) => [{ id: p.id, estado: p.estado_principal || p.estado, puesto_nombre: p.puesto_nombre, puesto_direccion: p.puesto_direccion,
+  subtotal: p.subtotal, pagado_al_puesto: p.pagado_al_puesto, items: p.items }, ...(p.grupo || [])];
 const kmTxt = (p) => (p.envio_km != null ? `${Number(p.envio_km).toLocaleString('es-MX')} km` : 'distancia sin calcular');
 // Qué cobra al cliente: con transferencia los productos ya se pagaron al puesto y solo cobra el envío
 // Efectivo con repartidor de Mandi: paga los productos al puesto al recoger
-const pagaAlPuesto = (p) => p.metodo_pago === 'efectivo' && !p.repartidor_propio && !p.pagado_al_puesto;
+const pagaAlPuesto = (p) => !esLibre(p) && p.metodo_pago === 'efectivo' && !p.repartidor_propio && !p.pagado_al_puesto;
 const aCobrar = (p) => (p.metodo_pago === 'transferencia' ? Number(p.total) - Number(p.subtotal) : Number(p.total));
-const cobro = (p) => (p.metodo_pago === 'transferencia'
+const esLibre = (p) => p.tipo === 'libre';
+const conCompra = (p) => esLibre(p) && Number(p.compra_max) > 0;
+// Mandadito libre: el repartidor paga la compra y el cliente le paga ticket + envío
+const cobroLibre = (p) => (!conCompra(p) ? `Cobra ${dinero(p.envio)} en efectivo`
+  : p.compra_real != null ? `Cobra ${dinero(p.total)} (compra ${dinero(p.compra_real)} + envío)`
+    : `Compra hasta ${dinero(p.compra_max)} · cobra el ticket + ${dinero(p.envio)} de envío`);
+const cobro = (p) => esLibre(p) ? cobroLibre(p) : enGrupo(p) ? `Paga a cada puesto lo suyo · cobra ${dinero(p.total_grupo)} en efectivo` : (p.metodo_pago === 'transferencia'
   ? `Productos pagados por transferencia · cobra ${dinero(aCobrar(p))} en efectivo`
   : `Paga ${dinero(p.subtotal)} al puesto · cobra ${dinero(p.total)} en efectivo`);
 let saldo = { saldo: 0, pendiente: 0, minimo: -20, cuota: 5 };
@@ -147,30 +157,45 @@ function pintarActivo() {
        <span class="ayuda-mantener">Pídele al cliente su código de 4 números</span>`
     : enCamino
     ? `<button class="ok blk" id="btnEntregar" style="min-height:60px;border-radius:18px">${ic('check', 20)}<span>Mantén presionado: entregado</span></button><span class="ayuda-mantener">Así evitas cerrarlo por un toque accidental</span>`
+    : enGrupo(p) && !enCamino
+    // Varios puestos: cada uno confirma que le pagaste; cuando todos confirman, te sale el camino
+    ? `<div class="aviso-pago">${ic('money', 22)}<span><b>Paga a cada puesto lo suyo</b><br>Cuando todos confirmen en su app, te sale el camino.</span></div>`
     : p.estado === 'listo' && pagaAlPuesto(p)
     // En efectivo el puesto confirma que le pagaste; entonces te sale el camino solo
     ? `<div class="aviso-pago">${ic('money', 22)}<span><b>Paga ${dinero(p.subtotal)} al puesto</b><br>Cuando el puesto lo confirme en su app, te sale el camino.</span></div>`
-    : p.estado === 'listo' ? `<button class="pri blk" data-acc="recogido" style="min-height:60px;border-radius:18px">${ic('bag', 20)}Ya lo recogí</button>`
+    : p.estado === 'listo' && conCompra(p)
+    // Mandadito con compra: escribe lo que dice el ticket (no puede pasar de lo autorizado)
+    ? `<form class="pide-codigo" id="formGasto" novalidate><input id="gastoEnt" inputmode="decimal" placeholder="$ ticket" style="letter-spacing:0;font-size:1.3rem" aria-label="Cuánto gastaste">
+        <button class="pri" style="min-height:60px;border-radius:18px;padding:0 16px">${ic('bag', 20)}Ya lo tengo</button></form>
+       <span class="ayuda-mantener">Escribe lo que gastaste (máximo ${dinero(p.compra_max)}). Guarda el ticket para el cliente.</span>`
+    : p.estado === 'listo' ? `<button class="pri blk" data-acc="recogido" style="min-height:60px;border-radius:18px">${ic('bag', 20)}${esLibre(p) ? 'Ya lo tengo' : 'Ya lo recogí'}</button>`
       : '<p class="m">Esperando a que el vendedor lo marque listo…</p>';
 
   if (mapaPedidoId !== p.id || !$('#mapa')) {      // mandadito nuevo: se arma todo, incluido el mapa
     $('#activo').innerHTML = '<div id="activoTitulo"></div><div class="mapa-mini" id="mapa"></div><div id="activoTarjeta"></div>';
     mapaP = null; encuadrado = false; mapaPedidoId = p.id; tramoPintado = null;
   }
-  $('#activoTitulo').innerHTML = `<div class="sec"><h2>${enCamino ? 'Llévalo con el cliente' : 'Ve al puesto'}</h2><span class="chip ${enCamino ? 'brand' : 'info'}">${enCamino ? 'En camino' : p.estado === 'listo' ? 'Listo para recoger' : 'Preparando'}</span></div>`;
+  $('#activoTitulo').innerHTML = `<div class="sec"><h2>${enCamino ? 'Llévalo con el cliente' : esLibre(p) ? 'Ve por el mandadito' : 'Ve al puesto'}</h2><span class="chip ${enCamino ? 'brand' : 'info'}">${enCamino ? 'En camino' : p.estado === 'listo' ? 'Listo para recoger' : 'Preparando'}</span></div>`;
   $('#activoTarjeta').innerHTML = `
     <article class="orden">
       <div class="top"><b>Mandadito #${p.id}</b><span class="eta" id="eta" style="margin:0"></span></div>
       <div class="cuerpo">${ruta(p)}
-        <ul>${p.items.map((i) => `<li><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}</span></li>`).join('')}</ul>
+        ${enGrupo(p) ? `<div style="margin:8px 0">${paradas(p).map((x, i) => `<div class="parada" style="padding:8px 0;border-bottom:1px solid var(--line)">
+            <div style="display:flex;justify-content:space-between;gap:8px"><b>${i + 1}. ${esc(x.puesto_nombre)} <span class="m">#${x.id}</span></b>
+            <span class="chip ${x.estado === 'en_camino' ? 'ok' : x.estado === 'listo' ? 'info' : 'warn'}">${x.estado === 'en_camino' ? '✓ Recogido' : x.estado === 'listo' ? 'Listo' : 'Preparando'}</span></div>
+            <span class="m">${esc(x.puesto_direccion || '')} · le pagas <b>${dinero(x.subtotal)}</b></span>
+            <ul style="margin-top:4px">${x.items.map((it) => `<li><span>${cant(it.cantidad, it.unidad)} ${esc(it.nombre)}${it.opciones?.length ? `<span class="opc-linea">${esc(textoOpciones(it.opciones))}</span>` : ''}</span></li>`).join('')}</ul></div>`).join('')}</div>`
+          : esLibre(p) ? `<p class="mandado-txt" style="margin:8px 0">${esc(p.mandado || '')}</p>`
+          : `<ul>${p.items.map((i) => `<li><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}${i.opciones?.length ? `<span class="opc-linea">${esc(textoOpciones(i.opciones))}</span>` : ''}</span></li>`).join('')}</ul>`}
         <p style="font-weight:700">${ic('money', 18).replace('class="ic"', 'class="ic" style="display:inline;vertical-align:-3px;margin-right:6px"')}${cobro(p)}</p>
-        ${!enCamino && pagaAlPuesto(p) ? `<p class="m" style="margin-top:4px">Al recoger le pagas <b>${dinero(p.subtotal)}</b> al puesto</p>` : ''}
+        ${!enCamino && !enGrupo(p) && pagaAlPuesto(p) ? `<p class="m" style="margin-top:4px">Al recoger le pagas <b>${dinero(p.subtotal)}</b> al puesto</p>` : ''}
         <p class="m" style="margin-top:4px">Ganas <b style="color:var(--ok)">${dinero(ganancia(p))}</b> · ${kmTxt(p)}</p>
         <p class="m" id="gps" style="margin-top:6px">${esc(gpsTxt)}</p>
         <p class="m" id="rutaEstado" style="margin-top:4px;font-weight:700">${rutaMsg ? `Ruta: ${esc(rutaMsg)}` : ''}</p>
       </div>
       <div class="acciones">
-        ${!enCamino ? `<button class="btn pri" type="button" data-muestra>${ic('receipt', 18)}Mostrar en el puesto</button>` : ''}
+        ${!enCamino && !esLibre(p) ? `<button class="btn pri" type="button" data-muestra>${ic('receipt', 18)}Mostrar en el puesto</button>` : ''}
+        <button class="btn out" type="button" data-chat style="position:relative">${ic('chat', 18)}Chat${sinLeer ? `<span class="punto-nuevo">${sinLeer}</span>` : ''}</button>
         <a class="btn out" target="_blank" rel="noopener" href="${mapsUrl(enCamino ? destino(p) : origen(p), enCamino ? p.direccion_entrega : p.puesto_nombre)}">${ic('nav', 18)}Navegar con voz</a>
         ${p.cliente_tel ? `<a class="btn out" href="tel:+52${esc(p.cliente_tel)}">${ic('phone', 18)}Llamar</a>` : ''}
       </div>
@@ -182,6 +207,15 @@ function pintarActivo() {
   $('.app').classList.add('con-accion');
   const be = $('#btnEntregar');
   if (be) mantenerPresionado(be, () => accion(be, 'entregado'), { titulo: '¿Ya entregaste y cobraste?' });
+  const fg = $('#formGasto');
+  if (fg) {
+    fg.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const g = Number($('#gastoEnt').value.replace(/[^\d.]/g, ''));
+      if (!$('#gastoEnt').value.trim() || !Number.isFinite(g)) { toast('Escribe cuánto gastaste'); return; }
+      accion(fg.querySelector('button'), 'recogido', { gastado: g });
+    });
+  }
   const fc = $('#formCodigo');
   if (fc) {
     const inp = $('#codigoEnt');
@@ -204,8 +238,9 @@ function pintarActivo() {
 function pintarDisponibles() {
   $('#nDisp').textContent = disponibles.length ? `${disponibles.length}` : '';
   $('#disponibles').innerHTML = disponibles.map((p) => `<article class="orden">
-    <div class="top"><span><span class="gana">Ganas ${dinero(ganancia(p))}</span><span class="m km"> · ${kmTxt(p)}</span></span>${p.exclusivo ? '<span class="chip dark">De tu puesto</span>' : `<span class="chip ${p.estado === 'listo' ? 'ok' : 'info'}">${p.estado === 'listo' ? 'Listo' : 'Preparando'}</span>`}</div>
-    <div class="cuerpo">${ruta(p)}<p class="m">${p.items.reduce((s, i) => s + (i.unidad === 'pieza' ? Number(i.cantidad) : 1), 0)} artículos · ${cobro(p)}</p></div>
+    <div class="top"><span><span class="gana">Ganas ${dinero(ganancia(p))}</span><span class="m km"> · ${kmTxt(p)}</span></span>${esLibre(p) ? '<span class="chip brand">Mandadito</span>' : p.exclusivo ? '<span class="chip dark">De tu puesto</span>' : `<span class="chip ${p.estado === 'listo' ? 'ok' : 'info'}">${p.estado === 'listo' ? 'Listo' : 'Preparando'}</span>`}</div>
+    <div class="cuerpo">${ruta(p)}${enGrupo(p) ? `<p class="m" style="margin:4px 0">🛵 <b>${paradas(p).length} puestos, un solo viaje:</b> también ${esc(p.grupo.map((x) => x.puesto_nombre).join(' y '))} (aquí cerca)</p>` : ''}${esLibre(p) ? `<p class="mandado-txt" style="margin:6px 0">${esc((p.mandado || '').slice(0, 140))}${(p.mandado || '').length > 140 ? '…' : ''}</p><p class="m">${cobro(p)}</p>`
+      : `<p class="m">${paradas(p).flatMap((x) => x.items).reduce((s, i) => s + (i.unidad === 'pieza' ? Number(i.cantidad) : 1), 0)} artículos · ${cobro(p)}</p>`}</div>
     <div class="acciones">${activo ? '<button class="dark" disabled>Termina tu mandadito actual</button>'
       : alcanza(p) ? `<button class="dark" data-tomar="${p.id}">Tomar mandadito</button>`
         : '<button class="out" data-ver-saldo>Recarga tu saldo para tomarlo</button>'}</div>
@@ -307,7 +342,7 @@ async function actualizarMapa() {
 async function accion(t, acc, body) {
   t.disabled = true;
   try {
-    if (acc === 'tomar') { await api(`/api/mandaditos/${t.dataset.tomar}/tomar`, { method: 'POST' }); toast('Mandadito tomado. Ve al puesto.'); }
+    if (acc === 'tomar') { await api(`/api/mandaditos/${t.dataset.tomar}/tomar`, { method: 'POST' }); toast(disponibles.find((x) => x.id === Number(t.dataset.tomar))?.tipo === 'libre' ? 'Mandadito tomado. Ve por él.' : 'Mandadito tomado. Ve al puesto.'); }
     else {
       await api(`/api/mandaditos/${activo.id}/${acc}`, { method: 'POST', body });
       toast(acc === 'entregado' ? '¡Entregado! Buen trabajo' : acc === 'no-esta' ? 'Pedido cancelado. Regresa la comida al puesto.' : 'Vas en camino');
@@ -326,7 +361,12 @@ function mostrarEnPuesto() {
   const piezas = p.items.length;
   const capa = document.createElement('div');
   capa.className = 'muestra-capa'; capa.setAttribute('role', 'dialog'); capa.setAttribute('aria-label', 'Pedido para enseñar en el puesto');
-  capa.innerHTML = `<span class="det">Vengo por el pedido</span>
+  capa.innerHTML = enGrupo(p) ? `<span class="det">Vengo por el pedido</span>
+    ${paradas(p).map((x) => `<span class="det" style="font-size:1.5rem;font-weight:800">#${x.id} · ${esc(x.puesto_nombre)}</span>`).join('')}
+    <span class="cli">${esc(String(p.cliente_nombre || '').trim().split(/\s+/)[0])}</span>
+    ${miFoto ? `<span class="cara lg" style="background-image:url(/img/r/${miFoto});margin-top:10px"></span>` : ''}
+    <span class="det"><b>${esc(usuario.nombre)}</b> · Mandi</span>
+    <button class="btn cerrar" type="button">Cerrar</button>` : `<span class="det">Vengo por el pedido</span>
     <span class="num">#${p.id}</span>
     <span class="cli">${esc(String(p.cliente_nombre || '').trim().split(/\s+/)[0])}</span>
     <span class="det">${piezas} producto${piezas === 1 ? '' : 's'} · ${esc(p.puesto_nombre)}</span>
@@ -363,6 +403,20 @@ $('#fotoMia').addEventListener('change', async (e) => {
   e.target.value = '';
 });
 
+/* ---------- chat con el cliente ---------- */
+let chat = null, sinLeer = 0;
+// Solo el botón (sin redibujar la tarjeta, para no borrar el código o el gasto que esté escribiendo)
+function pintarBotonChat() {
+  const b = document.querySelector('[data-chat]');
+  if (b) b.innerHTML = `${ic('chat', 18)}Chat${sinLeer ? `<span class="punto-nuevo">${sinLeer}</span>` : ''}`;
+}
+document.addEventListener('click', async (e) => {
+  if (!e.target.closest('[data-chat]') || !activo) return;
+  sinLeer = 0; pintarBotonChat();
+  chat = await abrirChat({ titulo: `Chat con ${activo.cliente_nombre}`, url: `/api/mandaditos/${activo.id}/chat`, yo: 'repartidor',
+    rapidos: ['Voy en camino', 'Ya llegué', '¿Me das una referencia?', 'Ya tengo tu pedido'], alCerrar: () => { chat = null; } });
+});
+
 document.addEventListener('click', async (e) => {
   if (e.target.closest('[data-muestra]')) { mostrarEnPuesto(); return; }
   const t = e.target.closest('[data-tomar],[data-acc]'); if (!t) return;
@@ -385,6 +439,7 @@ async function cargar() {
   saldo = d.saldo || saldo;
   pintarSaldo();
   $('#kViajes').textContent = d.hoy.viajes;
+  $('#nombre').textContent = `Hola, ${usuario.nombre}${estrellas(d.calif) ? ` · ${estrellas(d.calif)}` : ''}`;
   if (conectado && antes.size && !activo && disponibles.some((p) => !antes.has(p.id))) { beep(); toast('¡Hay un mandadito nuevo!'); }
   if (cambio) pintarActivo();
   pintarDisponibles();
@@ -459,6 +514,11 @@ pintarConexion();
 await cargar();
 conectar({ tipo: 'repartidores' }, {
   'mandaditos:cambio': () => cargar().catch(() => {}),
+  'chat:nuevo': ({ pedido_id, mensaje }) => {
+    if (mensaje.de === 'repartidor' || pedido_id !== activo?.id) return;
+    if (chat?.abierto()) { chat.agregar(mensaje); return; }
+    sinLeer++; beep(); toast(`Cliente: ${mensaje.texto}`); pintarBotonChat();
+  },
   'saldo:cambio': (x) => {
     if (x?.estado === 'aplicado') { beep(); toast('¡Tu recarga ya está en tu saldo!'); }
     else if (x?.estado === 'rechazado') toast('Tu recarga no se pudo confirmar. Revisa con el administrador.');

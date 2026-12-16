@@ -6,6 +6,7 @@ import { ah, validar, HttpError } from '../util.js';
 import { requiere } from '../middleware/auth.js';
 import { cambiarEstado, detallePedidos, tomarMandadito, hoySQL, TZ, cuotaServicio, visibleParaRepartidor } from '../services/pedidos.js';
 import { emitir } from '../sockets.js';
+import { mensajes, enviarMensaje, chatAbierto } from '../services/chat.js';
 import { saldoDe, reglasSaldo, estadoDeCuenta, solicitarRecarga } from '../services/saldo.js';
 
 const r = Router();
@@ -14,8 +15,10 @@ r.use(requiere('repartidor'));
 r.get('/', ah(async (req, res) => {
   const [disponibles, mios, ganado] = await Promise.all([
     // Libres para todos, más los exclusivos de su puesto si es mandadito de un puesto
-    detallePedidos(`pe.modo = 'domicilio' AND pe.repartidor_id IS NULL AND pe.estado IN ('aceptado','listo') AND (${visibleParaRepartidor('$1')})`, [req.usuario.id]),
-    detallePedidos(`pe.repartidor_id = $1 AND pe.estado IN ('aceptado','listo','en_camino')`, [req.usuario.id]),
+    // De un grupo (varios puestos, un envío) solo se ofrece el principal, y cuando todos los puestos ya aceptaron
+    detallePedidos(`pe.modo = 'domicilio' AND pe.repartidor_id IS NULL AND pe.estado IN ('aceptado','listo') AND (${visibleParaRepartidor('$1')})
+      AND (pe.grupo_id IS NULL OR (pe.grupo_id = pe.id AND NOT EXISTS (SELECT 1 FROM pedidos g WHERE g.grupo_id = pe.id AND g.estado = 'enviado')))`, [req.usuario.id]),
+    detallePedidos(`pe.repartidor_id = $1 AND pe.estado IN ('aceptado','listo','en_camino') AND (pe.grupo_id IS NULL OR pe.grupo_id = pe.id)`, [req.usuario.id]),
     query(`SELECT COALESCE(SUM(COALESCE(pago_repartidor, envio)),0) AS total, COUNT(*)::int AS viajes FROM pedidos
             WHERE repartidor_id = $1 AND estado = 'entregado' AND ${hoySQL('actualizado', 2)}`, [req.usuario.id, TZ]),
   ]);
@@ -24,10 +27,30 @@ r.get('/', ah(async (req, res) => {
   const saldo = yo?.puesto_id ? null : { ...(await saldoDe({ repartidor_id: req.usuario.id })), minimo: reglasSaldo().minimo, cuota: cuotaServicio() };
   // El teléfono del cliente solo se ve mientras lleva el pedido (para llamarle al llegar)
   for (const p of disponibles) delete p.cliente_tel;
-  const activo = mios[0] || null;
+  disponibles.forEach(sumarGrupo);
+  const activo = mios[0] ? sumarGrupo(mios[0]) : null;
   if (activo && activo.estado !== 'en_camino') delete activo.cliente_tel;
-  res.json({ disponibles, activo, hoy: ganado.rows[0], saldo, puesto: yo?.puesto || null, foto_id: yo?.foto_id || null });
+  const calif = (await query(
+    `SELECT ROUND(AVG(estrellas_repartidor)::numeric, 1) AS promedio, COUNT(estrellas_repartidor)::int AS n FROM calificaciones WHERE repartidor_id = $1`,
+    [req.usuario.id])).rows[0];
+  res.json({ disponibles, activo, hoy: ganado.rows[0], saldo, puesto: yo?.puesto || null, foto_id: yo?.foto_id || null, calif });
 }));
+
+const ORDEN = ['aceptado', 'listo', 'en_camino'];
+/**
+ * Pedido de varios puestos: el repartidor ve un solo mandadito con lo que gana y cobra en total.
+ * Su estado es el del puesto más atrasado (sale "en camino" cuando ya recogió en todos).
+ */
+function sumarGrupo(p) {
+  if (!p.grupo?.length) return p;
+  const todos = [p, ...p.grupo];
+  p.estado_principal = p.estado;
+  p.estado = ORDEN[Math.min(...todos.map((x) => Math.max(0, ORDEN.indexOf(x.estado))))];
+  p.envio_total = todos.reduce((s, x) => s + Number(x.envio), 0);
+  p.total_grupo = todos.reduce((s, x) => s + Number(x.total), 0);
+  p.ganancia_grupo = todos.reduce((s, x) => s + Number(x.pago_repartidor ?? x.envio), 0);
+  return p;
+}
 
 /** Saldo Mandi: movimientos y datos para recargar. */
 r.get('/saldo', ah(async (req, res) => {
@@ -78,10 +101,26 @@ r.post('/:id/ruta', ah(async (req, res) => {
   res.json({ ok: true });
 }));
 
+/* ---------- chat con el cliente (solo su pedido en curso) ---------- */
+async function miPedido(req) {
+  const p = (await query('SELECT id, token, estado, repartidor_id, grupo_id FROM pedidos WHERE id = $1 AND repartidor_id = $2',
+    [Number(req.params.id), req.usuario.id])).rows[0];
+  if (!p) throw new HttpError(404, 'Ese pedido no es tuyo');
+  return p;
+}
+r.get('/:id/chat', ah(async (req, res) => {
+  const p = await miPedido(req);
+  res.json({ abierto: chatAbierto(p), mensajes: await mensajes(p.id) });
+}));
+r.post('/:id/chat', ah(async (req, res) => {
+  const p = await miPedido(req);
+  res.status(201).json({ mensaje: await enviarMensaje(p, 'repartidor', req.body?.texto) });
+}));
+
 r.post('/:id/:accion', ah(async (req, res) => {
   const accion = { recogido: 'recogido', entregado: 'entregar', 'no-esta': 'no_esta' }[req.params.accion];
   if (!accion) throw new HttpError(400, 'Acción no válida');
-  const p = await cambiarEstado(Number(req.params.id), accion, req.usuario, { codigo: req.body?.codigo });
+  const p = await cambiarEstado(Number(req.params.id), accion, req.usuario, { codigo: req.body?.codigo, gastado: req.body?.gastado });
   res.json({ pedido: { id: p.id, estado: p.estado } });
 }));
 

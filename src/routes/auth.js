@@ -31,7 +31,7 @@ r.post('/login', limite, ah(async (req, res) => {
 /* ---------- registro propio (el admin lo valida) ---------- */
 const limiteRegistro = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false,
   message: { error: 'Demasiados registros desde esta conexión. Intenta más tarde.' } });
-export const SLUGS_RESERVADOS = ['api', 'p', 'a', 'login', 'registro', 'integracion', 'vendedor', 'repartidor', 'admin', 'pedidos', 'salud', 'css', 'js', 'img', 'socket.io', 'manifest', 'sw'];
+export const SLUGS_RESERVADOS = ['api', 'p', 'a', 'login', 'registro', 'integracion', 'vendedor', 'repartidor', 'admin', 'pedidos', 'salud', 'css', 'js', 'img', 'socket.io', 'manifest', 'sw', 'mandadito', 'mandadito-libre', 'cerca', 'l'];
 
 /** Busca un link libre para el puesto: tamales-lupe, tamales-lupe-2, … */
 async function slugLibre(c, nombre) {
@@ -57,10 +57,11 @@ r.post('/registro', limiteRegistro, ah(async (req, res) => {
       tipo: z.literal('puesto'), ...base,
       puesto: z.object({
         nombre: z.string().trim().min(3, 'escribe el nombre de tu puesto').max(60),
-        categoria: z.enum(['comida', 'verdura', 'pan', 'productos', 'servicios']),
+        categoria: z.enum(['comida', 'casa', 'verdura', 'pan', 'productos', 'servicios']),
         direccion: z.string().trim().min(5, 'escribe dónde está tu puesto').max(160),
         horario: z.string().trim().max(60).optional(),
         lleva_domicilio: z.boolean().default(true),
+        ambulante: z.boolean().default(false),
         lat: z.number().min(-90).max(90).optional(),
         lng: z.number().min(-180).max(180).optional(),
       }),
@@ -93,10 +94,10 @@ r.post('/registro', limiteRegistro, ah(async (req, res) => {
     if (d.tipo === 'puesto') {
       const slug = await slugLibre(c, d.puesto.nombre);
       await c.query(
-        `INSERT INTO puestos (usuario_id, nombre, slug, categoria, horario, lleva_domicilio, color, direccion, lat, lng, activo)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,false)`,
+        `INSERT INTO puestos (usuario_id, nombre, slug, categoria, horario, lleva_domicilio, color, direccion, lat, lng, activo, ambulante)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,false,$11)`,
         [u.id, d.puesto.nombre, slug, d.puesto.categoria, d.puesto.horario || null, d.puesto.lleva_domicilio,
-          COLORES[Math.floor(Math.random() * COLORES.length)], d.puesto.direccion, d.puesto.lat ?? null, d.puesto.lng ?? null]);
+          COLORES[Math.floor(Math.random() * COLORES.length)], d.puesto.direccion, d.puesto.lat ?? null, d.puesto.lng ?? null, d.puesto.ambulante]);
     }
     return u;
   }).catch(async (e) => { if (fotoId) await borrarImagen(fotoId); throw e; });
