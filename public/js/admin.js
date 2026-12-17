@@ -1,4 +1,5 @@
-import { $, esc, api, dinero, toast, requiereRol, salir, ESTADOS, ic, iniciales, confirmar, estrellas, opcionesCategoria } from './comun.js';
+import { $, esc, api, dinero, toast, requiereRol, salir, ESTADOS, ic, iniciales, confirmar, estrellas, opcionesCategoria, CATEGORIAS } from './comun.js';
+import { iniciarNumeros, cargarNumeros } from './admin-numeros.js';
 if (document.querySelector('#puCat')) document.querySelector('#puCat').innerHTML = opcionesCategoria('comida');
 
 await requiereRol('admin');
@@ -8,13 +9,17 @@ $('#icHoy').innerHTML = ic('receipt', 24);
 $('#icPu').innerHTML = ic('store', 24);
 $('#icUs').innerHTML = ic('users', 24);
 $('#icSa').innerHTML = ic('money', 24);
+$('#icSt').innerHTML = '<svg class="ic" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 20V11M10 20V5M16 20v-6M21 20H3"/></svg>';
 
 let usuarios = [], puestos = [], dom = true;
 
 document.querySelector('.nav').addEventListener('click', (e) => {
   const b = e.target.closest('[data-tab]'); if (!b) return;
   for (const t of document.querySelectorAll('[data-tab]')) t.setAttribute('aria-selected', t === b);
-  for (const k of ['hoy', 'puestos', 'saldos', 'usuarios']) $('#t' + k[0].toUpperCase() + k.slice(1)).classList.toggle('oculto', b.dataset.tab !== k);
+  for (const k of ['hoy', 'stats', 'puestos', 'saldos', 'usuarios']) $('#t' + k[0].toUpperCase() + k.slice(1)).classList.toggle('oculto', b.dataset.tab !== k);
+  $('#tituloSec').textContent = b.querySelector('span:nth-child(2)').textContent;
+  if (b.dataset.tab === 'stats') cargarNumeros();
+  try { localStorage.setItem('admTab', b.dataset.tab); } catch { /* */ }
   scrollTo(0, 0);
 });
 $('#puDom').addEventListener('click', () => { dom = !dom; $('#puDom').setAttribute('aria-pressed', dom); });
@@ -64,7 +69,28 @@ async function cargarPedidos() {
       <td><a class="chip ${enCurso(p) ? 'brand' : 'dark'}" href="/p/${encodeURIComponent(p.token)}" target="_blank" rel="noopener">${enCurso(p) && p.modo === 'domicilio' ? 'Ver en vivo' : 'Ver'}</a>
         ${p.estado === 'en_camino' && p.modo === 'domicilio' ? `<button type="button" class="out sm" data-cerrar="${p.id}" style="margin-top:6px" title="Cuando el cliente no tiene su código a la mano">Cerrar sin código</button>` : ''}</td></tr>`).join('')
     || '<tr><td colspan="7" class="vacio">Aún no hay pedidos hoy</td></tr>'}</tbody>`;
+  filtrarPedidos();
 }
+
+const filtrarPedidos = () => {
+  const q = $('#buscaPedidos').value.trim().toLowerCase();
+  for (const tr of document.querySelectorAll('#pedidos tbody tr')) tr.hidden = !!q && !tr.textContent.toLowerCase().includes(q);
+};
+$('#buscaPedidos').addEventListener('input', filtrarPedidos);
+
+/* ---------- visor de fotos: INE, selfie y foto de perfil juntas; comprobantes en grande ---------- */
+document.querySelector('.app').addEventListener('click', (e) => {
+  const a = e.target.closest('a[href^="/img/a/"],a[href^="/img/r/"]'); if (!a) return;
+  e.preventDefault();
+  const caja = a.closest('.orden') || a.parentElement;
+  const fotos = [...caja.querySelectorAll('a[href^="/img/a/"],a[href^="/img/r/"]')];
+  const nombre = (lbl) => (lbl || '').replace(/^Ver /, '').replace(/ de .*$/, '');
+  $('#visorTit').textContent = caja.querySelector('.top b')?.textContent || 'Foto';
+  $('#visorFotos').innerHTML = fotos.map((f) => `<figure><img src="${esc(f.getAttribute('href'))}" alt="${esc(f.getAttribute('aria-label') || 'Foto')}"><figcaption>${esc(f.querySelector('span')?.textContent || (f.getAttribute('href').startsWith('/img/r/') ? 'Foto de perfil' : nombre(f.getAttribute('aria-label'))))}</figcaption></figure>`).join('');
+  $('#visor').showModal();
+});
+$('#visorCerrar').addEventListener('click', () => $('#visor').close());
+$('#visor').addEventListener('click', (e) => { if (e.target === $('#visor')) $('#visor').close(); });
 
 /* ---------- usuarios ---------- */
 const ROL = { admin: 'Admin', vendedor: 'Vendedor', repartidor: 'Repartidor' };
@@ -84,7 +110,7 @@ $('#usuarios').addEventListener('change', async (e) => {
 });
 
 const VEH = { moto: 'Moto', bici: 'Bici', auto: 'Auto', pie: 'A pie' };
-const CAT = { comida: 'Comida', verdura: 'Frutas y verduras', pan: 'Pan', productos: 'Productos', servicios: 'Servicios' };
+const CAT = Object.fromEntries(CATEGORIAS.filter((c) => c[0]).map((c) => [c[0], c[1]]));
 function pintarSolicitudes() {
   const pend = usuarios.filter((u) => u.estado === 'pendiente');
   $('#nSolNav').innerHTML = pend.length ? `<span class="num">${pend.length}</span>` : '';
@@ -269,6 +295,11 @@ $('#tSaldos').addEventListener('submit', async (e) => {
   } catch (err) { toast(err.message); }
 });
 
+iniciarNumeros();
+try {
+  const t = localStorage.getItem('admTab');
+  if (t && t !== 'hoy') document.querySelector(`.nav [data-tab="${t}"]`)?.click();
+} catch { /* */ }
 try {
   await Promise.all([cargarResumen(), cargarPedidos(), cargarPuestos(), cargarSaldos(), cargarCalifBajas()]);
   await cargarUsuarios(); pintarSelPuesto();     // después de los puestos, para poder ligar repartidores

@@ -1,0 +1,133 @@
+/* Panel de administración: estadísticas y versión para computadora. Solo lo carga admin.html. */
+.nav-marca,.titulo-sec{display:none}
+.tabla-cab{display:flex;align-items:center;gap:10px;padding:18px 18px 8px;flex-wrap:wrap}
+.tabla-cab h2{margin:0;flex:1 1 auto}
+.tabla-cab input{flex:1 1 200px;max-width:320px;min-height:40px;padding:8px 12px;border-radius:12px;font-size:.92rem}
+.tabla-panel{padding:0!important;overflow:hidden}
+.tabla th button{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:4px;font:inherit;color:inherit}
+.tabla th button:focus-visible{outline:3px solid var(--yellow);outline-offset:2px;border-radius:4px}
+.tabla th[aria-sort] button::after{content:'↕';opacity:.35;font-size:.8em}
+.tabla th[aria-sort=ascending] button::after{content:'↑';opacity:1}
+.tabla th[aria-sort=descending] button::after{content:'↓';opacity:1}
+.tabla td.n,.tabla th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tabla th.n button{justify-content:flex-end}
+.tabla tbody tr:hover{background:#faf9fb}
+
+/* filtros de periodo */
+.filtros{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:16px 16px 0}
+.rangos{display:flex;gap:6px;flex-wrap:wrap}
+.rangos button{background:var(--card);border:1.5px solid var(--line);min-height:40px}
+.rangos button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.fechas{display:flex;align-items:center;gap:6px}
+.fechas input{min-height:40px;padding:6px 10px;border-radius:12px;font-size:.9rem;width:auto;background:var(--card)}
+.periodo{padding:14px 20px 0}
+
+/* en vivo */
+.vivo-cab{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:12px}
+.vivo-cab h2{margin:0;display:flex;align-items:center;gap:8px}
+.punto-vivo{width:10px;height:10px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 rgba(18,183,106,.5);animation:latido 2s infinite}
+@keyframes latido{70%{box-shadow:0 0 0 10px rgba(18,183,106,0)}100%{box-shadow:0 0 0 0 rgba(18,183,106,0)}}
+.vivo-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.vivo-grid div{background:var(--bg);border-radius:14px;padding:12px 14px}
+.vivo-grid b{display:block;font-size:1.5rem;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.vivo-grid span{color:var(--ink-2);font-size:.82rem;font-weight:600}
+.vivo-grid small{display:block;color:var(--mute);font-size:.75rem;margin-top:2px}
+
+/* tarjetas de números */
+.kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;padding:12px 16px 0}
+.kpi{background:var(--card);border-radius:var(--r);padding:14px 16px;box-shadow:var(--sh)}
+.kpi span{display:block;color:var(--ink-2);font-size:.82rem;font-weight:700}
+.kpi b{display:block;font-size:1.55rem;font-weight:800;letter-spacing:-.02em;margin:2px 0;font-variant-numeric:tabular-nums}
+.kpi small{display:block;color:var(--mute);font-size:.76rem;line-height:1.35}
+.kpi .delta{font-weight:700;color:var(--ink-2)}
+
+/* gráficas */
+.graf-grid,.tres{display:block}
+.panel .nota{margin:-6px 0 10px}
+.graf{position:relative}
+.graf svg{display:block;width:100%;height:auto;overflow:visible}
+.graf .eje{font-size:12px;fill:var(--mute);font-family:inherit}
+.graf .rejilla{stroke:var(--line);stroke-width:1}
+.graf .barra{fill:var(--brand)}
+.graf .hit{fill:transparent;cursor:default}
+.graf .hit:hover+.barra,.graf g.on .barra{fill:var(--brand-2)}
+.graf .vacia{fill:var(--line)}
+.tip-graf{position:fixed;z-index:60;background:var(--ink);color:#fff;font-size:.8rem;font-weight:600;padding:7px 10px;border-radius:10px;pointer-events:none;white-space:nowrap;box-shadow:var(--sh-lg);transform:translate(-50%,calc(-100% - 10px))}
+.tip-graf b{font-weight:800}
+
+/* listas cortas con barra de proporción */
+.prop{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:.9rem}
+.prop:last-child{border-bottom:0}
+.prop b{font-variant-numeric:tabular-nums;text-align:right}
+.prop i{grid-column:1/-1;height:6px;border-radius:3px;background:var(--bg);overflow:hidden}
+.prop i::before{content:'';display:block;height:100%;width:var(--w);background:var(--brand);border-radius:3px}
+
+/* visor de fotos (INE, selfie, comprobante) */
+.visor{border:0;padding:0;border-radius:20px;max-width:min(1100px,94vw);width:100%;max-height:92vh;background:#14111a;color:#fff}
+.visor::backdrop{background:rgba(20,17,26,.7)}
+.visor-cab{display:flex;justify-content:space-between;align-items:center;padding:12px 12px 12px 20px}
+.visor-cab .redondo{background:rgba(255,255,255,.12);color:#fff;font-size:1.1rem}
+.visor-fotos{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px;padding:0 12px 12px}
+.visor-fotos figure{margin:0;display:flex;flex-direction:column;gap:6px;min-height:0}
+.visor-fotos img{width:100%;max-height:calc(92vh - 110px);object-fit:contain;background:#000;border-radius:12px}
+.visor-fotos figcaption{font-size:.82rem;font-weight:700;color:#d8d4de}
+@media (max-width:700px){.visor-fotos{grid-auto-flow:row}.visor-fotos img{max-height:60vh}}
+
+/* ---------- computadora ---------- */
+@media (min-width:1024px){
+  body.adm{background:var(--bg)}
+  body.adm .app{max-width:none;margin:0;padding:0 32px 48px 272px;box-shadow:none}
+  body.adm .con-nav{padding-bottom:48px}
+  body.adm .nav{left:0;top:0;bottom:0;transform:none;width:240px;max-width:none;height:100vh;padding:20px 12px;flex-direction:column;justify-content:flex-start;gap:4px;border-top:0;border-right:1px solid var(--line);background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none}
+  body.adm .nav-marca{display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:center;font-weight:800;font-size:1.02rem;padding:4px 10px 22px}
+  body.adm .nav-marca .logo{grid-row:span 2;width:38px;height:38px;border-radius:11px;background:var(--brand);color:#fff;display:grid;place-items:center;font-weight:800}
+  body.adm .nav-marca small{color:var(--mute);font-size:.78rem;font-weight:600}
+  body.adm .nav button{flex:none;width:100%;flex-direction:row;justify-content:flex-start;gap:12px;font-size:.95rem;padding:0 14px;min-height:46px;border-radius:12px;color:var(--ink-2)}
+  body.adm .nav button:hover{background:var(--bg)}
+  body.adm .nav [aria-selected=true]{background:var(--brand-soft);color:var(--brand-2)}
+  body.adm .nav .num{position:static;margin-left:auto}
+  body.adm .ops-head{background:transparent;color:var(--ink);padding:28px 0 4px;border-radius:0}
+  body.adm .ops-head .marca{display:none}
+  body.adm .titulo-sec{display:block;font-size:1.75rem}
+  body.adm .ops-head .redondo{background:var(--card);color:var(--ink);box-shadow:var(--sh)}
+
+  body.adm .panel,body.adm .orden,body.adm .lista-card{margin:16px 0 0}
+  body.adm .stats,body.adm .kpis,body.adm .filtros{padding-left:0;padding-right:0}
+  body.adm .sec{padding-left:4px;padding-right:4px}
+  body.adm .periodo{padding-left:4px}
+
+  /* Hoy: resumen y calificaciones lado a lado, la tabla a lo ancho */
+  body.adm #tHoy{display:grid;grid-template-columns:minmax(320px,1fr) minmax(0,2fr);column-gap:16px;align-items:start}
+  body.adm #tHoy>.stats{grid-column:1/-1;grid-template-columns:repeat(4,1fr)}
+  body.adm #tHoy>.panel:not(.tabla-panel),body.adm #califBajas{grid-column:1}
+  body.adm #tHoy>.tabla-panel{grid-column:2;grid-row:2/span 3}
+  body.adm #califBajas:empty{display:none}
+
+  /* Puestos: tarjetas en cuadrícula */
+  body.adm #puestos{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px;align-items:start}
+  body.adm #puestos .orden{margin:16px 0 0}
+  body.adm #fPuesto{max-width:720px}
+
+  /* Usuarios: solicitudes y lista en dos columnas */
+  body.adm #solicitudesCaja{display:grid;grid-template-columns:repeat(auto-fill,minmax(440px,1fr));column-gap:16px;align-items:start}
+  body.adm #solicitudesCaja>.sec{grid-column:1/-1}
+  body.adm .doc-fotos a{aspect-ratio:3/2}
+  body.adm #usuarios{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  body.adm #usuarios .item:nth-last-child(2):nth-child(odd){border-bottom:0}
+  body.adm #usuarios .item:nth-child(odd){border-right:1px solid var(--line)}
+  body.adm #fUsuario{max-width:720px}
+
+  /* Saldos: recargas a la izquierda, saldos a la derecha */
+  body.adm #tSaldos{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);column-gap:24px;grid-auto-flow:dense;align-items:start}
+  body.adm #tSaldos>.sec:nth-of-type(1),body.adm #pendientes{grid-column:1}
+  body.adm #tSaldos>*:not(#pendientes):not(.sec:nth-of-type(1)){grid-column:2}
+  body.adm #pendientes{grid-row:2/span 8}
+
+  /* Números */
+  body.adm .vivo-grid{grid-template-columns:repeat(5,1fr)}
+  body.adm .kpis{grid-template-columns:repeat(5,1fr)}
+  body.adm .graf-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px}
+  body.adm .tres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:16px;align-items:start}
+}
+@media (min-width:1024px) and (max-width:1279px){body.adm .kpis{grid-template-columns:repeat(3,1fr)}}
+@media (prefers-reduced-motion:reduce){.punto-vivo{animation:none}}

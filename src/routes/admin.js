@@ -10,9 +10,101 @@ import { emitir } from '../sockets.js';
 import { darBono, resolverRecarga, ajustarSaldo } from '../services/saldo.js';
 import { SLUGS_RESERVADOS } from './auth.js';
 import { borrarImagen } from '../services/imagenes.js';
+import { guardarVisitas, visitantesRecientes } from '../services/visitas.js';
+import { repartidoresEnLinea } from '../sockets.js';
 
 const r = Router();
 r.use(requiere('admin'));
+
+/* ---------- estadísticas ---------- */
+const fechaISO = (d) => d.toISOString().slice(0, 10);
+const masDias = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return fechaISO(d); };
+const EN = `(creado AT TIME ZONE $3)::date BETWEEN $1 AND $2`;
+
+/** Los números del periodo (se usa dos veces: el periodo pedido y el anterior, para comparar). */
+async function numeros(desde, hasta) {
+  const a = [desde, hasta, TZ];
+  const [ped, nuevos, volvieron, mov, vis, reg] = await Promise.all([
+    query(`SELECT COUNT(*)::int AS pedidos,
+              COUNT(*) FILTER (WHERE estado = 'entregado')::int AS entregados,
+              COUNT(*) FILTER (WHERE estado = 'cancelado')::int AS cancelados,
+              COALESCE(SUM(subtotal) FILTER (WHERE estado = 'entregado'), 0)::float AS ventas,
+              COALESCE(SUM(envio) FILTER (WHERE estado = 'entregado'), 0)::float AS envios,
+              COALESCE(AVG(total) FILTER (WHERE estado = 'entregado'), 0)::float AS ticket,
+              COUNT(DISTINCT cliente_id)::int AS clientes
+         FROM pedidos WHERE ${EN}`, a),
+    query(`SELECT COUNT(*)::int AS n FROM (SELECT MIN(creado) AS creado FROM pedidos GROUP BY cliente_id) x WHERE ${EN}`, a),
+    query(`SELECT COUNT(DISTINCT p.cliente_id)::int AS n FROM pedidos p WHERE (p.creado AT TIME ZONE $3)::date BETWEEN $1 AND $2
+              AND EXISTS (SELECT 1 FROM pedidos q WHERE q.cliente_id = p.cliente_id AND q.estado = 'entregado' AND q.creado < p.creado)`, a),
+    query(`SELECT COALESCE(-SUM(monto) FILTER (WHERE tipo = 'cuota'), 0)::float AS cuotas,
+              COALESCE(SUM(monto) FILTER (WHERE tipo = 'recarga'), 0)::float AS recargas,
+              COALESCE(SUM(monto) FILTER (WHERE tipo IN ('bono', 'meta')), 0)::float AS bonos
+         FROM movimientos_saldo WHERE estado = 'aplicado' AND (COALESCE(resuelto, creado) AT TIME ZONE $3)::date BETWEEN $1 AND $2`, a),
+    query(`SELECT COALESCE(SUM(vistas), 0)::int AS vistas, COALESCE(SUM(unicos), 0)::int AS visitantes FROM visitas WHERE pagina = '_total' AND dia BETWEEN $1 AND $2`, [desde, hasta]),
+    query(`SELECT COUNT(*) FILTER (WHERE rol = 'vendedor')::int AS puestos, COUNT(*) FILTER (WHERE rol = 'repartidor')::int AS repartidores
+         FROM usuarios WHERE ${EN}`, a),
+  ]);
+  return { ...ped.rows[0], clientes_nuevos: nuevos.rows[0].n, clientes_volvieron: volvieron.rows[0].n, ...mov.rows[0], ...vis.rows[0],
+    registros_puestos: reg.rows[0].puestos, registros_repartidores: reg.rows[0].repartidores };
+}
+
+r.get('/stats', ah(async (req, res) => {
+  const d = validar(z.object({ desde: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), hasta: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }), req.query);
+  if (d.desde > d.hasta) throw new HttpError(400, 'La fecha inicial va antes que la final');
+  const dias = Math.round((Date.parse(d.hasta) - Date.parse(d.desde)) / 864e5) + 1;
+  if (dias > 366) throw new HttpError(400, 'Elige un rango de máximo un año');
+  await guardarVisitas();                                          // que cuenten las visitas del último minuto
+  const a = [d.desde, d.hasta, TZ];
+  const [ahora, antes, serie, horas, puestos, repartidores, cancel, cats, paginas] = await Promise.all([
+    numeros(d.desde, d.hasta),
+    numeros(masDias(d.desde, -dias), masDias(d.desde, -1)),
+    query(`WITH dias AS (SELECT g::date AS dia FROM generate_series($1::date, $2::date, interval '1 day') g),
+                pe AS (SELECT (creado AT TIME ZONE $3)::date AS dia, COUNT(*) AS n, COUNT(*) FILTER (WHERE estado = 'entregado') AS e,
+                              SUM(subtotal) FILTER (WHERE estado = 'entregado') AS v FROM pedidos WHERE ${EN} GROUP BY 1),
+                vi AS (SELECT dia, unicos FROM visitas WHERE pagina = '_total' AND dia BETWEEN $1 AND $2)
+           SELECT to_char(dias.dia, 'YYYY-MM-DD') AS dia, COALESCE(pe.n, 0)::int AS pedidos, COALESCE(pe.e, 0)::int AS entregados,
+                  COALESCE(pe.v, 0)::float AS ventas, COALESCE(vi.unicos, 0)::int AS visitantes
+             FROM dias LEFT JOIN pe USING (dia) LEFT JOIN vi USING (dia) ORDER BY 1`, a),
+    query(`SELECT EXTRACT(hour FROM creado AT TIME ZONE $3)::int AS hora, COUNT(*)::int AS n FROM pedidos WHERE ${EN} GROUP BY 1`, a),
+    query(`SELECT pu.id, pu.nombre, pu.slug, pu.categoria, pu.activo,
+                  COUNT(p.id)::int AS pedidos, COUNT(p.id) FILTER (WHERE p.estado = 'entregado')::int AS entregados,
+                  COALESCE(SUM(p.subtotal) FILTER (WHERE p.estado = 'entregado'), 0)::float AS ventas,
+                  (SELECT COALESCE(SUM(v.unicos), 0)::int FROM visitas v WHERE v.pagina = 'puesto' AND v.puesto_id = pu.id AND v.dia BETWEEN $1 AND $2) AS visitas,
+                  (SELECT ROUND(AVG(k.estrellas_puesto)::numeric, 1)::float FROM calificaciones k WHERE k.puesto_id = pu.id AND (k.creado AT TIME ZONE $3)::date BETWEEN $1 AND $2) AS calif
+             FROM puestos pu LEFT JOIN pedidos p ON p.puesto_id = pu.id AND (p.creado AT TIME ZONE $3)::date BETWEEN $1 AND $2
+            GROUP BY pu.id ORDER BY ventas DESC, visitas DESC, pu.nombre`, a),
+    query(`SELECT u.id, u.nombre, u.activo, u.puesto_id IS NOT NULL AS de_puesto,
+                  COUNT(p.id) FILTER (WHERE p.estado = 'entregado')::int AS viajes,
+                  COALESCE(SUM(COALESCE(p.pago_repartidor, p.envio)) FILTER (WHERE p.estado = 'entregado'), 0)::float AS ganado,
+                  (SELECT ROUND(AVG(k.estrellas_repartidor)::numeric, 1)::float FROM calificaciones k WHERE k.repartidor_id = u.id AND (k.creado AT TIME ZONE $3)::date BETWEEN $1 AND $2) AS calif,
+                  (SELECT actualizado FROM ubicaciones ub WHERE ub.repartidor_id = u.id) AS visto
+             FROM usuarios u LEFT JOIN pedidos p ON p.repartidor_id = u.id AND (p.creado AT TIME ZONE $3)::date BETWEEN $1 AND $2
+            WHERE u.rol = 'repartidor' AND u.estado = 'aprobado'
+            GROUP BY u.id ORDER BY viajes DESC, ganado DESC, u.nombre`, a),
+    query(`SELECT COALESCE(motivo_cancelacion, 'otro') AS motivo, COUNT(*)::int AS n FROM pedidos WHERE estado = 'cancelado' AND ${EN} GROUP BY 1 ORDER BY 2 DESC`, a),
+    query(`SELECT pu.categoria, COUNT(*)::int AS pedidos, COALESCE(SUM(p.subtotal), 0)::float AS ventas
+             FROM pedidos p JOIN puestos pu ON pu.id = p.puesto_id
+            WHERE p.estado = 'entregado' AND (p.creado AT TIME ZONE $3)::date BETWEEN $1 AND $2 GROUP BY 1 ORDER BY ventas DESC`, a),
+    query(`SELECT pagina, SUM(vistas)::int AS vistas, SUM(unicos)::int AS visitantes FROM visitas WHERE pagina <> '_total' AND dia BETWEEN $1 AND $2 GROUP BY 1 ORDER BY 3 DESC`, [d.desde, d.hasta]),
+  ]);
+  const porHora = Array.from({ length: 24 }, (_, h) => horas.rows.find((x) => x.hora === h)?.n || 0);
+  res.json({ desde: d.desde, hasta: d.hasta, dias, ahora, antes, serie: serie.rows, porHora, puestos: puestos.rows,
+    repartidores: repartidores.rows, cancelaciones: cancel.rows, categorias: cats.rows, paginas: paginas.rows });
+}));
+
+/** Lo que pasa en este momento (el panel lo pide cada 30 segundos). */
+r.get('/en-vivo', ah(async (req, res) => {
+  const [pu, ped, ub] = await Promise.all([
+    query(`SELECT COUNT(*) FILTER (WHERE activo AND abierto_hoy AND (pausado_hasta IS NULL OR pausado_hasta <= now()))::int AS abiertos,
+                  COUNT(*) FILTER (WHERE activo AND abierto_hoy AND pausado_hasta > now())::int AS pausados,
+                  COUNT(*) FILTER (WHERE activo)::int AS total FROM puestos`),
+    query(`SELECT estado, COUNT(*)::int AS n FROM pedidos WHERE estado IN ('enviado','aceptado','listo','en_camino') GROUP BY 1`),
+    query(`SELECT COUNT(*)::int AS n FROM ubicaciones WHERE actualizado > now() - interval '10 minutes'`),
+  ]);
+  const curso = Object.fromEntries(ped.rows.map((x) => [x.estado, x.n]));
+  res.json({ puestos: pu.rows[0], repartidores_app: repartidoresEnLinea(), repartidores_ubicacion: ub.rows[0].n,
+    pedidos: curso, en_curso: ped.rows.reduce((s, x) => s + x.n, 0), visitantes_30min: visitantesRecientes() });
+}));
 
 /* ---------- usuarios ---------- */
 /** Clientes pausados por no recibir un pedido. */

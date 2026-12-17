@@ -9,11 +9,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/admin.css">
 </head>
-<body>
+<body class="adm">
 <div class="app con-nav">
   <header class="ops-head">
-    <div class="arriba"><div class="marca"><span class="logo">M</span>Administración</div><button class="redondo" id="salir" aria-label="Salir"></button></div>
+    <div class="arriba"><div class="marca"><span class="logo">M</span>Administración</div><h1 class="titulo-sec" id="tituloSec">Hoy</h1><button class="redondo" id="salir" aria-label="Salir"></button></div>
   </header>
 
   <section id="tHoy">
@@ -25,7 +26,7 @@
       <div class="fila"><button class="pri" id="copiar">Copiar</button><button class="out" id="recargarResumen">Actualizar</button></div>
     </div>
     <div id="califBajas"></div>
-    <div class="panel" style="padding:0;overflow:hidden"><h2 style="padding:18px 18px 6px">Pedidos de hoy</h2><div class="tabla"><table id="pedidos"></table></div></div>
+    <div class="panel tabla-panel" style="padding:0;overflow:hidden"><div class="tabla-cab"><h2>Pedidos de hoy</h2><input type="search" id="buscaPedidos" placeholder="Buscar cliente, puesto, #…" aria-label="Buscar en pedidos de hoy"></div><div class="tabla"><table id="pedidos"></table></div></div>
   </section>
 
   <section id="tPuestos" class="oculto">
@@ -84,13 +85,42 @@
     <p class="m" style="margin:8px 4px 24px">Cada entrega descuenta la cuota de servicio del saldo del repartidor. Puede tomar mandaditos hasta quedar en el saldo mínimo (variable SALDO_MINIMO). Los datos que ve para recargar salen de la variable RECARGA_DATOS.</p>
   </section>
 
+  <section id="tStats" class="oculto" aria-label="Estadísticas">
+    <div class="filtros" role="group" aria-label="Periodo">
+      <div class="rangos" id="rangos">
+        <button type="button" class="sm" data-rango="hoy">Hoy</button><button type="button" class="sm" data-rango="7" aria-pressed="true">7 días</button><button type="button" class="sm" data-rango="30">30 días</button><button type="button" class="sm" data-rango="mes">Este mes</button>
+      </div>
+      <div class="fechas"><input type="date" id="fDesde" aria-label="Desde"><span class="m">a</span><input type="date" id="fHasta" aria-label="Hasta"></div>
+    </div>
+    <div class="panel vivo-panel"><div class="vivo-cab"><h2><span class="punto-vivo" aria-hidden="true"></span>Ahora mismo</h2><span class="m" id="vivoHora"></span></div><div class="vivo-grid" id="vivo"></div></div>
+    <p class="m periodo" id="periodoTxt"></p>
+    <div class="kpis" id="kpis"></div>
+    <div class="graf-grid">
+      <div class="panel"><h2>Pedidos por día</h2><div class="graf" id="gPedidos"></div></div>
+      <div class="panel"><h2>Vendido por día</h2><p class="m nota">Solo pedidos entregados.</p><div class="graf" id="gVentas"></div></div>
+      <div class="panel"><h2>Visitantes por día</h2><p class="m nota">Personas distintas que abrieron Mandi (aproximado).</p><div class="graf" id="gVisitas"></div></div>
+      <div class="panel"><h2>¿A qué hora piden?</h2><p class="m nota">Pedidos del periodo según la hora en que se hicieron.</p><div class="graf" id="gHoras"></div></div>
+    </div>
+    <div class="panel tabla-panel"><div class="tabla-cab"><h2>Puestos</h2><input type="search" id="buscaPuestosSt" placeholder="Buscar puesto…" aria-label="Buscar puesto"><button type="button" class="out sm" data-csv="puestos">Descargar CSV</button></div><div class="tabla"><table id="tPuestosSt"></table></div></div>
+    <div class="panel tabla-panel"><div class="tabla-cab"><h2>Repartidores</h2><input type="search" id="buscaRepSt" placeholder="Buscar repartidor…" aria-label="Buscar repartidor"><button type="button" class="out sm" data-csv="repartidores">Descargar CSV</button></div><div class="tabla"><table id="tRepSt"></table></div></div>
+    <div class="tres">
+      <div class="panel"><h2>Cancelaciones</h2><div id="lCancel"></div></div>
+      <div class="panel"><h2>Ventas por categoría</h2><div id="lCats"></div></div>
+      <div class="panel"><h2>Páginas más vistas</h2><div id="lPaginas"></div></div>
+    </div>
+  </section>
+
   <nav class="nav" role="tablist" aria-label="Secciones">
+    <div class="nav-marca"><span class="logo">M</span>Mandi Express<small>Administración</small></div>
     <button role="tab" data-tab="hoy" aria-selected="true"><span id="icHoy"></span><span>Hoy</span></button>
+    <button role="tab" data-tab="stats" aria-selected="false"><span id="icSt"></span><span>Números</span></button>
     <button role="tab" data-tab="puestos" aria-selected="false"><span id="icPu"></span><span>Puestos</span></button>
     <button role="tab" data-tab="saldos" aria-selected="false"><span id="icSa"></span><span>Saldos</span><span id="nPendNav"></span></button>
     <button role="tab" data-tab="usuarios" aria-selected="false"><span id="icUs"></span><span>Usuarios</span><span id="nSolNav"></span></button>
   </nav>
 </div>
+<dialog class="visor" id="visor" aria-label="Fotos"><div class="visor-cab"><b id="visorTit"></b><button type="button" class="redondo" id="visorCerrar" aria-label="Cerrar">✕</button></div><div class="visor-fotos" id="visorFotos"></div></dialog>
+<div class="tip-graf" id="tipGraf" role="tooltip" hidden></div>
 <script src="/socket.io/socket.io.js"></script>
 <script type="module" src="/js/admin.js"></script>
 </body>

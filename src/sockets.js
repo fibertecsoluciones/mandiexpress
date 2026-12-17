@@ -8,6 +8,17 @@ export function emitir(sala, evento, data) {
   if (io) io.to(sala).emit(evento, data);
 }
 
+/** Cuántos repartidores (personas distintas) tienen la app abierta ahora mismo. */
+export function repartidoresEnLinea() {
+  if (!io) return 0;
+  const ids = new Set();
+  for (const sid of io.sockets.adapter.rooms.get('repartidores') || []) {
+    const u = io.sockets.sockets.get(sid)?.request?.session?.usuario;
+    if (u) ids.add(u.id);
+  }
+  return ids.size;
+}
+
 export function iniciarSockets(server, sessionMiddleware) {
   io = new Server(server);
   // Comparte la sesión de Express con Socket.IO para saber quién es cada vendedor o repartidor.

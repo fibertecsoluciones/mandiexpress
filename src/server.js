@@ -19,6 +19,7 @@ import { limpiarComprobantes } from './services/saldo.js';
 import { FUNCIONES } from './funciones.js';
 import entrega from './routes/entrega.js';
 import { requiere } from './middleware/auth.js';
+import { contarVisitas, guardarVisitas } from './services/visitas.js';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const pub = path.join(dir, '..', 'public');
@@ -63,6 +64,7 @@ const sesion = session({
   cookie: { httpOnly: true, sameSite: 'lax', secure: prod, maxAge: 30 * 24 * 60 * 60 * 1000 },
 });
 app.use(sesion);
+app.use(contarVisitas);   // visitas a las páginas públicas (sin cookies; no cuenta al personal ni a robots)
 
 /* ---------- API ---------- */
 app.get('/salud', (req, res) => res.json({ ok: true }));
@@ -106,4 +108,5 @@ const port = Number(process.env.PORT || 3000);
 vigilarExclusivos();
 limpiarComprobantes(); setInterval(limpiarComprobantes, 6 * 60 * 60 * 1000).unref();
 setInterval(() => cerrarEntregasViejas().catch(() => {}), 5 * 60 * 1000).unref();
+setInterval(() => guardarVisitas().catch(() => {}), 60 * 1000).unref();
 server.listen(port, () => console.log(`Mandi Express escuchando en http://localhost:${port}`));
