@@ -4,7 +4,6 @@ import { elegirUbicacion } from './mapa.js';
 
 let tipo = 'puesto', vehiculo = 'moto';
 let fotoCara = null;   // data URL de la foto de perfil del repartidor, ya reducida
-const docs = { ine: null, selfie: null };   // INE y selfie con INE (privadas)
 // Mapa con pin al centro para marcar dónde está el puesto
 let selector = null;
 const abrirMapa = async () => { if (!selector) selector = await elegirUbicacion($('#ubicPuesto'), { alCambiar: () => marcarCampo($('#ubicPuesto'), '') }); };
@@ -48,8 +47,6 @@ function alElegir(input, max, caja, prev, btn, guardar) {
   });
 }
 alElegir('#fotoRep', 480, '#fotoCaja', '#fotoPrev', '#fotoBtn', (u) => { fotoCara = u; });
-alElegir('#ineFoto', 1100, '#ineCaja', '#inePrev', '#ineBtn', (u) => { docs.ine = u; });
-alElegir('#selfieFoto', 900, '#selfieCaja', '#selfiePrev', '#selfieBtn', (u) => { docs.selfie = u; });
 
 $('#form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -66,10 +63,8 @@ $('#form').addEventListener('submit', async (e) => {
     revisa($('#pDir'), $('#pDir').value.trim().length >= 5 ? '' : 'Escribe dónde está tu puesto');
     if (selector) revisa($('#ubicPuesto'), selector.movido() ? '' : 'Mueve el mapa o usa tu ubicación para marcar tu puesto');
   }
-  revisa($('#ineCaja'), docs.ine ? '' : 'Toma la foto del frente de tu INE');
-  revisa($('#selfieCaja'), docs.selfie ? '' : 'Tómate una selfie con tu INE');
   if (!ok) return;
-  const body = { tipo, nombre: $('#nombre').value.trim(), telefono: tel, pin: $('#pin').value, ine: docs.ine, selfie_ine: docs.selfie };
+  const body = { tipo, nombre: $('#nombre').value.trim(), telefono: tel, pin: $('#pin').value };
   if (tipo === 'puesto') {
     body.puesto = { nombre: $('#pNombre').value.trim(), categoria: $('#pCat').value, direccion: $('#pDir').value.trim(), horario: $('#pHor').value.trim() || undefined, entrega: document.querySelector('[name=pEntrega]:checked')?.value || 'mandi', ambulante: $('#pAmb').checked && document.documentElement.classList.contains('f-ambulantes') };
     if (selector?.movido()) Object.assign(body.puesto, selector.valor());

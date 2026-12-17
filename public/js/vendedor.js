@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, ESTADOS, ic, confirmar, haceCuanto, timbre, activarSonido, sonidoActivo, hoja, estrellas, textoOpciones, reducirFoto as fotoDataUrl, metaTxt, comprobanteHtml, funciones, datosCopiables, iniciales } from './comun.js';
+import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, ESTADOS, ic, confirmar, haceCuanto, timbre, activarSonido, sonidoActivo, hoja, estrellas, textoOpciones, reducirFoto as fotoDataUrl, metaTxt, comprobanteHtml, funciones, datosCopiables, iniciales, montarVerificacion } from './comun.js';
 let F = {}; funciones.then((f) => { F = f; if (puesto) pintarPropio(); });
 import { elegirUbicacion, crearMapa } from './mapa.js';
 
@@ -719,7 +719,9 @@ try {
   cargarLlamados().catch(() => {});
   pintarPuesto(); pintarProductos();
   await cargarPedidos();
+  montarVerificacion($('#verifCaja'));
   conectar({ tipo: 'puesto' }, {
+    verificacion: ({ verificado }) => { toast(verificado ? '✅ ¡Tu cuenta quedó verificada!' : 'Tus fotos de INE no se veían bien. Tómalas otra vez.'); montarVerificacion($('#verifCaja')); },
     'pedido:nuevo': cargarPedidos, 'pedido:estado': cargarPedidos,
     'pedido:no_llego': ({ id }) => { timbre(); toast(`El cliente del pedido #${id} dice que no le ha llegado. Llámale.`); cargarPedidos(); },
     'llamado:nuevo': () => { cargarLlamados().catch(() => {}); },

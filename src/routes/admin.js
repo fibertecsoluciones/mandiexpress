@@ -132,7 +132,7 @@ r.delete('/usuarios/:id/foto', ah(async (req, res) => {
 r.get('/usuarios', ah(async (req, res) => {
   const { rows } = await query(
     `SELECT u.id, u.rol, u.nombre, u.telefono, u.activo, u.creado, u.puesto_id, p.nombre AS puesto_nombre,
-            u.estado, u.vehiculo, u.registrado, u.foto_id, u.ine_foto_id, u.selfie_ine_id, ps.nombre AS puesto_solicitado_nombre,
+            u.estado, u.vehiculo, u.registrado, u.foto_id, u.ine_foto_id, u.selfie_ine_id, u.verificado_at, u.verificado_como, u.ine_nota, ps.nombre AS puesto_solicitado_nombre,
             (SELECT json_build_object('promedio', ROUND(AVG(k.estrellas_repartidor)::numeric, 1), 'n', COUNT(k.estrellas_repartidor))
                FROM calificaciones k WHERE k.repartidor_id = u.id) AS calif,
             mp.nombre AS mi_puesto, mp.slug AS mi_puesto_slug, mp.categoria AS mi_puesto_categoria, mp.direccion AS mi_puesto_direccion, mp.horario AS mi_puesto_horario, mp.lat AS mi_puesto_lat, mp.lng AS mi_puesto_lng
@@ -160,7 +160,8 @@ r.post('/usuarios', ah(async (req, res) => {
   const hash = await bcrypt.hash(d.pin, 10);
   const u = await tx(async (c) => {
     const x = (await c.query(
-      'INSERT INTO usuarios (rol, nombre, telefono, pin_hash, puesto_id) VALUES ($1,$2,$3,$4,$5) RETURNING id, rol, nombre, telefono, activo, puesto_id',
+      `INSERT INTO usuarios (rol, nombre, telefono, pin_hash, puesto_id, verificado_at, verificado_como) VALUES ($1,$2,$3,$4,$5, now(), 'persona')   -- lo diste de alta tú
+       RETURNING id, rol, nombre, telefono, activo, puesto_id`,
       [d.rol, d.nombre, tel, hash, d.puesto_id ?? null])).rows[0];
     if (x.rol === 'repartidor' && !x.puesto_id) await darBono({ repartidor_id: x.id }, c);   // saldo de bienvenida (el mandadito de un puesto no lo necesita)
     return x;
@@ -175,8 +176,10 @@ r.post('/usuarios/:id/:accion(aprobar|rechazar)', ah(async (req, res) => {
     const x = (await c.query(
       `UPDATE usuarios SET estado = $2 WHERE id = $1 AND estado = 'pendiente' RETURNING *`, [id, aprobar ? 'aprobado' : 'rechazado'])).rows[0];
     if (!x) throw new HttpError(409, 'Ese registro ya fue revisado');
-    // La INE y la selfie con INE ya cumplieron: se borran (aprobado o rechazado). Solo queda la foto de perfil.
-    await c.query('UPDATE usuarios SET ine_foto_id = NULL, selfie_ine_id = NULL WHERE id = $1', [x.id]);
+    // Si mandó INE y selfie al registrarse (ahora es opcional), al aprobar queda verificado.
+    // Las fotos ya cumplieron: se borran (aprobado o rechazado). Solo queda la foto de perfil.
+    const conIne = aprobar && x.ine_foto_id && x.selfie_ine_id;
+    await c.query(`UPDATE usuarios SET ine_foto_id = NULL, selfie_ine_id = NULL${conIne ? ", verificado_at = now(), verificado_como = 'ine'" : ''} WHERE id = $1`, [x.id]);
     await c.query('DELETE FROM imagenes WHERE id = ANY($1::int[])', [[x.ine_foto_id, x.selfie_ine_id].filter(Boolean)]);
     if (!aprobar) return x;
     if (x.rol === 'vendedor') {
@@ -190,6 +193,26 @@ r.post('/usuarios/:id/:accion(aprobar|rechazar)', ah(async (req, res) => {
   });
   emitir('hoy', 'puesto:cambio', {});
   res.json({ usuario: { id: u.id, estado: aprobar ? 'aprobado' : 'rechazado' } });
+}));
+
+/** Verificación de identidad después del registro:
+ *  verificar = las fotos coinciden · persona = lo viste en persona (con o sin fotos) · repetir = las fotos no sirven, que las tome otra vez.
+ *  En los tres casos la INE y la selfie se borran. */
+r.post('/usuarios/:id/verificacion/:acc(verificar|persona|repetir)', ah(async (req, res) => {
+  const id = Number(req.params.id), acc = req.params.acc;
+  const nota = acc === 'repetir'
+    ? (validar(z.object({ nota: z.string().trim().max(160).optional() }), req.body).nota || 'No se veían bien. Tómalas otra vez con buena luz, que se lean tu nombre y tu cara.')
+    : null;
+  const x = (await query(`SELECT id, ine_foto_id, selfie_ine_id, verificado_at FROM usuarios WHERE id = $1 AND rol IN ('vendedor','repartidor')`, [id])).rows[0];
+  if (!x) throw new HttpError(404, 'Usuario no encontrado');
+  if (x.verificado_at) throw new HttpError(409, 'Ya estaba verificado');
+  if (acc === 'verificar' && !(x.ine_foto_id && x.selfie_ine_id)) throw new HttpError(409, 'Aún no manda sus fotos');
+  await query(`UPDATE usuarios SET ine_foto_id = NULL, selfie_ine_id = NULL, ine_nota = $2
+                ${acc === 'repetir' ? '' : ", verificado_at = now(), verificado_como = $3"} WHERE id = $1`,
+    acc === 'repetir' ? [id, nota] : [id, null, acc === 'persona' ? 'persona' : 'ine']);
+  for (const img of [x.ine_foto_id, x.selfie_ine_id].filter(Boolean)) await borrarImagen(img);
+  emitir(`usuario:${id}`, 'verificacion', { verificado: acc !== 'repetir' });
+  res.json({ ok: true });
 }));
 
 r.patch('/usuarios/:id', ah(async (req, res) => {

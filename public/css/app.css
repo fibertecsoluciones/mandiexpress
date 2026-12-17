@@ -481,3 +481,13 @@ html:not(.f-repartidorPropio) [data-f="repartidorPropio"]{display:none!important
 .entrega-reg .opcion-entrega:focus-within{outline:3px solid #f7b3cf;outline-offset:2px}
 .opcion-entrega .m{display:block}
 .opcion-entrega .m{font-weight:500}
+
+/* Verificar la cuenta con INE (después del registro) */
+.verif-caja{margin:0 0 14px;padding:16px;border-radius:var(--r);background:#fff7e0;border:1.5px solid #f5d37a}
+.verif-caja>b{font-size:1.02rem}
+.verif-caja>.m{margin:4px 0 6px}
+.verif-caja .foto-cara{background:#fff}
+.verif-caja .verif-btn{margin-top:8px;display:flex;width:max-content;cursor:pointer}
+.verif-caja .verif-enviar{margin-top:12px}
+.verif-caja.enviada{background:var(--card);border-color:var(--line)}
+.verif-nota{margin:8px 0 4px;padding:10px 12px;border-radius:12px;background:#fde7e7;color:#912018;font-weight:600;font-size:.9rem}

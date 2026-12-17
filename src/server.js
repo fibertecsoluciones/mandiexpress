@@ -50,7 +50,7 @@ app.use(helmet({
     },
   },
 }));
-app.use('/api/auth/registro', express.json({ limit: '1600kb' }));   // trae la INE, la selfie con INE y la foto del repartidor
+app.use(['/api/auth/registro', '/api/auth/verificacion'], express.json({ limit: '1600kb' }));   // trae la INE, la selfie con INE y la foto del repartidor
 app.use(['/api/mi-puesto/recargas', '/api/mandaditos/recargas'], express.json({ limit: '700kb' }));   // trae el comprobante
 app.use(express.json({ limit: '50kb' }));
 

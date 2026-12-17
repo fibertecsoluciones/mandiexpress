@@ -53,8 +53,9 @@ r.post('/registro', limiteRegistro, ah(async (req, res) => {
     telefono: z.string().min(10, 'el teléfono lleva 10 dígitos'),
     pin: z.string().regex(/^\d{4,6}$/, 'el PIN debe tener de 4 a 6 dígitos'),
     // Verificación (privada, solo la ve el admin y se borra al aprobar o rechazar)
-    ine: z.string({ required_error: 'falta la foto de tu INE' }).min(100, 'falta la foto de tu INE').max(600000, 'la foto es muy pesada'),
-    selfie_ine: z.string({ required_error: 'falta tu selfie con la INE' }).min(100, 'falta tu selfie con la INE').max(600000, 'la foto es muy pesada'),
+    // La INE ya no es obligatoria al registrarse: se pide después desde el panel (POST /api/auth/verificacion)
+    ine: z.string().min(100).max(600000, 'la foto es muy pesada').optional(),
+    selfie_ine: z.string().min(100).max(600000, 'la foto es muy pesada').optional(),
   };
   const d = validar(z.discriminatedUnion('tipo', [
     z.object({
@@ -96,8 +97,7 @@ r.post('/registro', limiteRegistro, ah(async (req, res) => {
   let fotoId = null, ineId, selfieId;
   try {
     fotoId = d.tipo === 'repartidor' ? await guarda(d.foto) : null;
-    ineId = await guarda(d.ine);
-    selfieId = await guarda(d.selfie_ine);
+    if (d.ine && d.selfie_ine) { ineId = await guarda(d.ine); selfieId = await guarda(d.selfie_ine); }
   } catch (e) { for (const id of fotos) await borrarImagen(id); throw e; }
   const r2 = await tx(async (c) => {
     const u = (await c.query(
@@ -117,6 +117,34 @@ r.post('/registro', limiteRegistro, ah(async (req, res) => {
   }).catch(async (e) => { for (const id of fotos) await borrarImagen(id); throw e; });
   emitir('admin', 'registro:nuevo', { id: r2.id });
   res.status(201).json({ ok: true, puesto: puestoDe?.nombre || null });
+}));
+
+/* ---------- verificación con INE, después del registro ---------- */
+const conCuenta = (req) => {
+  const u = req.session?.usuario;
+  if (!u || !['vendedor', 'repartidor'].includes(u.rol)) throw new HttpError(401, 'Inicia sesión');
+  return u;
+};
+/** Estado: verificado · enviada (esperando revisión) · nota (las fotos no sirvieron) */
+r.get('/verificacion', ah(async (req, res) => {
+  const u = conCuenta(req);
+  const x = (await query('SELECT verificado_at, ine_foto_id, selfie_ine_id, ine_nota FROM usuarios WHERE id = $1', [u.id])).rows[0];
+  res.json({ verificado: !!x?.verificado_at, enviada: !!(x?.ine_foto_id && x?.selfie_ine_id), nota: x?.ine_nota || null, rol: u.rol });
+}));
+r.post('/verificacion', ah(async (req, res) => {
+  const u = conCuenta(req);
+  const d = validar(z.object({
+    ine: z.string({ required_error: 'falta la foto de tu INE' }).min(100, 'falta la foto de tu INE').max(600000, 'la foto es muy pesada'),
+    selfie_ine: z.string({ required_error: 'falta tu selfie con la INE' }).min(100, 'falta tu selfie con la INE').max(600000, 'la foto es muy pesada'),
+  }), req.body);
+  const antes = (await query('SELECT verificado_at, ine_foto_id, selfie_ine_id FROM usuarios WHERE id = $1', [u.id])).rows[0];
+  if (antes?.verificado_at) return res.json({ verificado: true });
+  const nuevas = [];
+  try { nuevas.push(await guardarDataUrl(d.ine)); nuevas.push(await guardarDataUrl(d.selfie_ine)); } catch (e) { for (const id of nuevas) await borrarImagen(id); throw e; }
+  await query('UPDATE usuarios SET ine_foto_id = $2, selfie_ine_id = $3, ine_nota = NULL WHERE id = $1', [u.id, nuevas[0], nuevas[1]]);
+  for (const id of [antes?.ine_foto_id, antes?.selfie_ine_id].filter(Boolean)) await borrarImagen(id);
+  emitir('admin', 'registro:nuevo', { id: u.id });
+  res.json({ enviada: true });
 }));
 
 r.post('/logout', (req, res) => {

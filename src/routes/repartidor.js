@@ -80,8 +80,10 @@ r.put('/foto', express.raw({ type: ['image/jpeg', 'image/webp', 'image/png'], li
 
 r.post('/:id/tomar', ah(async (req, res) => {
   // Sin foto no toma pedidos: el puesto necesita ver a quién le entrega
-  const yo = (await query('SELECT foto_id FROM usuarios WHERE id = $1', [req.usuario.id])).rows[0];
+  const yo = (await query('SELECT foto_id, verificado_at FROM usuarios WHERE id = $1', [req.usuario.id])).rows[0];
   if (!yo?.foto_id) throw new HttpError(409, 'Sube tu foto para poder tomar mandaditos. El puesto la ve para saber que eres tú.');
+  // La INE se pide después del registro: antes del primer viaje tiene que estar verificado
+  if (!yo.verificado_at) throw new HttpError(409, 'Antes de tu primer viaje, verifica tu cuenta con tu INE (arriba en tu panel).');
   const p = await tomarMandadito(Number(req.params.id), req.usuario);
   res.json({ pedido: { id: p.id, estado: p.estado } });
 }));

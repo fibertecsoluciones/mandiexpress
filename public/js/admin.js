@@ -111,9 +111,13 @@ $('#usuarios').addEventListener('change', async (e) => {
 
 const VEH = { moto: 'Moto', bici: 'Bici', auto: 'Auto', pie: 'A pie' };
 const CAT = Object.fromEntries(CATEGORIAS.filter((c) => c[0]).map((c) => [c[0], c[1]]));
+const docFotos = (u) => `<div class="doc-fotos">${u.ine_foto_id ? `<a href="/img/a/${u.ine_foto_id}" target="_blank" rel="noopener" style="background-image:url(/img/a/${u.ine_foto_id})" aria-label="Ver INE de ${esc(u.nombre)}"><span>INE</span></a>` : ''}${u.selfie_ine_id ? `<a href="/img/a/${u.selfie_ine_id}" target="_blank" rel="noopener" style="background-image:url(/img/a/${u.selfie_ine_id})" aria-label="Ver selfie con INE de ${esc(u.nombre)}"><span>Selfie con INE</span></a>` : ''}</div>`;
+const sinVerificar = (u) => u.estado === 'aprobado' && !u.verificado_at && ['vendedor', 'repartidor'].includes(u.rol);
 function pintarSolicitudes() {
   const pend = usuarios.filter((u) => u.estado === 'pendiente');
-  $('#nSolNav').innerHTML = pend.length ? `<span class="num">${pend.length}</span>` : '';
+  const verif = usuarios.filter((u) => sinVerificar(u) && u.ine_foto_id && u.selfie_ine_id);
+  const n = pend.length + verif.length;
+  $('#nSolNav').innerHTML = n ? `<span class="num">${n}</span>` : '';
   $('#solicitudesCaja').innerHTML = pend.length ? `<div class="sec"><h2>Registros por validar</h2><span class="m">${pend.length}</span></div>`
     + pend.map((u) => `<article class="orden">
       <div class="top"><span style="display:flex;gap:10px;align-items:center">${u.foto_id ? `<a href="/img/r/${u.foto_id}" target="_blank" rel="noopener" class="cara sm" style="background-image:url(/img/r/${u.foto_id})" aria-label="Ver foto de ${esc(u.nombre)}"></a>` : ''}<b>${esc(u.rol === 'vendedor' ? (u.mi_puesto || u.nombre) : u.nombre)}</b></span><span class="chip warn">${u.rol === 'vendedor' ? 'Puesto nuevo' : 'Repartidor nuevo'}</span></div>
@@ -122,14 +126,31 @@ function pintarSolicitudes() {
           ? `Dueño: <b>${esc(u.nombre)}</b> · ${esc(u.telefono)}<br>${esc(CAT[u.mi_puesto_categoria] || '')} · ${esc(u.mi_puesto_direccion || '')}${u.mi_puesto_horario ? ' · ' + esc(u.mi_puesto_horario) : ''}<br>Link: /${esc(u.mi_puesto_slug || '')} · ${u.mi_puesto_lat != null ? `<a href="https://www.google.com/maps?q=${u.mi_puesto_lat},${u.mi_puesto_lng}" target="_blank" rel="noopener">Ver en el mapa</a>` : '<b style="color:#b54708">sin ubicación en el mapa</b>'}`
           : `${esc(u.telefono)} · ${esc(VEH[u.vehiculo] || '')}<br>${u.puesto_solicitado_nombre ? `Mandadito de <b>${esc(u.puesto_solicitado_nombre)}</b>` : 'Repartidor de Mandi (para todos)'}`}
         <br>Se registró ${new Date(u.registrado || u.creado).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</p>
-        ${u.ine_foto_id || u.selfie_ine_id ? `<div class="doc-fotos">${u.ine_foto_id ? `<a href="/img/a/${u.ine_foto_id}" target="_blank" rel="noopener" style="background-image:url(/img/a/${u.ine_foto_id})" aria-label="Ver INE de ${esc(u.nombre)}"><span>INE</span></a>` : ''}${u.selfie_ine_id ? `<a href="/img/a/${u.selfie_ine_id}" target="_blank" rel="noopener" style="background-image:url(/img/a/${u.selfie_ine_id})" aria-label="Ver selfie con INE de ${esc(u.nombre)}"><span>Selfie con INE</span></a>` : ''}</div>`
-          : '<p class="m" style="margin-top:8px"><b style="color:#b54708">Sin fotos de INE</b></p>'}
-        <p class="m" style="margin-top:8px">Revisa que el nombre y la cara de la INE coincidan con la selfie${u.rol === 'repartidor' ? ' y con su foto de perfil' : ''}. Al aprobar o rechazar, la INE y la selfie se borran.</p></div>
+        ${u.ine_foto_id && u.selfie_ine_id ? `${docFotos(u)}<p class="m" style="margin-top:8px">Mandó su INE: revisa que coincida con la selfie${u.rol === 'repartidor' ? ' y con su foto de perfil' : ''}. Al aprobar queda verificado y las fotos se borran.</p>`
+          : `<p class="m" style="margin-top:8px">🪪 La INE se la pedimos en su panel después de aprobarlo.${u.rol === 'repartidor' ? ' No podrá tomar viajes hasta que la revises o lo veas en persona.' : ''}</p>`}</div>
       <div class="acciones"><a class="btn out redondo" style="flex:none" href="https://wa.me/52${esc(u.telefono)}" target="_blank" rel="noopener" aria-label="WhatsApp">${ic('chat', 20)}</a>
         <button class="out" data-sol="${u.id}" data-acc="rechazar">Rechazar</button><button class="ok" data-sol="${u.id}" data-acc="aprobar">Aprobar</button></div>
     </article>`).join('') : '';
+  $('#solicitudesCaja').innerHTML += verif.length ? `<div class="sec"><h2>INE por revisar</h2><span class="m">${verif.length}</span></div>`
+    + verif.map((u) => `<article class="orden">
+      <div class="top"><span style="display:flex;gap:10px;align-items:center">${u.foto_id ? `<a href="/img/r/${u.foto_id}" target="_blank" rel="noopener" class="cara sm" style="background-image:url(/img/r/${u.foto_id})" aria-label="Ver foto de ${esc(u.nombre)}"></a>` : ''}<b>${esc(u.rol === 'vendedor' ? (u.mi_puesto || u.nombre) : u.nombre)}</b></span><span class="chip warn">${u.rol === 'vendedor' ? 'Puesto' : 'Repartidor'}</span></div>
+      <div class="cuerpo"><p class="m">${esc(u.nombre)} · ${esc(u.telefono)}</p>${docFotos(u)}
+        <p class="m" style="margin-top:8px">Revisa que el nombre y la cara coincidan${u.rol === 'repartidor' ? ' con la selfie y con su foto de perfil' : ' con la selfie'}. Las fotos se borran al decidir.</p></div>
+      <div class="acciones"><a class="btn out redondo" style="flex:none" href="https://wa.me/52${esc(u.telefono)}" target="_blank" rel="noopener" aria-label="WhatsApp">${ic('chat', 20)}</a>
+        <button class="out" data-ver="${u.id}" data-acc="repetir">No se ven bien</button><button class="ok" data-ver="${u.id}" data-acc="verificar">Verificar</button></div>
+    </article>`).join('') : '';
 }
+const verificar = async (b) => {
+  if (b.dataset.acc === 'persona' && !(await confirmar({ titulo: '¿Lo viste en persona?', texto: 'Confirma que revisaste su INE de frente. Su cuenta queda verificada.', si: 'Sí, lo verifiqué' }))) return;
+  b.disabled = true;
+  try {
+    await api(`/api/admin/usuarios/${b.dataset.ver}/verificacion/${b.dataset.acc}`, { method: 'POST', body: {} });
+    toast(b.dataset.acc === 'repetir' ? 'Le pedimos que tome las fotos otra vez' : 'Cuenta verificada');
+    await cargarUsuarios();
+  } catch (err) { toast(err.message); b.disabled = false; }
+};
 $('#solicitudesCaja').addEventListener('click', async (e) => {
+  const v = e.target.closest('[data-ver]'); if (v) { verificar(v); return; }
   const b = e.target.closest('[data-sol]'); if (!b) return;
   if (b.dataset.acc === 'rechazar' && !(await confirmar({ titulo: '¿Rechazar este registro?', texto: 'No podrá entrar a Mandi con ese teléfono.', si: 'Sí, rechazar', peligro: true }))) return;
   b.disabled = true;
@@ -163,15 +184,17 @@ async function cargarUsuarios() {
   $('#usuarios').innerHTML = usuarios.filter((u) => u.estado !== 'pendiente').map((u) => `<div class="item">
     ${u.foto_id ? `<a href="/img/r/${u.foto_id}" target="_blank" rel="noopener" class="cara sm" style="background-image:url(/img/r/${u.foto_id})" aria-label="Ver foto de ${esc(u.nombre)}"></a>`
       : `<span class="avatar" style="background:${u.rol === 'vendedor' ? 'var(--brand)' : u.rol === 'repartidor' ? '#1f6f8a' : 'var(--ink)'};width:42px;height:42px">${esc((u.nombre.trim()[0] || '?').toUpperCase())}</span>`}
-    <span class="txt"><b>${esc(u.nombre)}</b>${u.estado === 'rechazado' ? ' <span class="chip no">rechazado</span>' : ''}<br><span class="m">${ROL[u.rol]}${u.puesto_nombre ? ` de ${esc(u.puesto_nombre)}` : ''}${u.mi_puesto ? ` · ${esc(u.mi_puesto)}` : ''} · ${esc(u.telefono)}</span>
+    <span class="txt"><b>${esc(u.nombre)}</b>${u.estado === 'rechazado' ? ' <span class="chip no">rechazado</span>' : ''}${sinVerificar(u) ? ` <span class="chip warn">${u.ine_foto_id ? 'INE por revisar' : 'sin INE'}</span>` : ''}<br><span class="m">${ROL[u.rol]}${u.puesto_nombre ? ` de ${esc(u.puesto_nombre)}` : ''}${u.mi_puesto ? ` · ${esc(u.mi_puesto)}` : ''} · ${esc(u.telefono)}</span>
       ${u.rol === 'repartidor' && estrellas(u.calif) ? `<span class="estrella-txt" style="margin-top:6px;display:inline-block">${estrellas(u.calif)}</span> ` : ''}
       ${u.rol === 'repartidor' ? (u.foto_id ? `<button type="button" class="ghost sm" data-quitar-foto="${u.id}" style="margin-top:6px">Quitar foto</button>` : '<span class="chip warn" style="margin-top:6px">sin foto</span>') : ''}
+      ${sinVerificar(u) ? `<button type="button" class="ghost sm" data-ver="${u.id}" data-acc="persona" style="margin-top:6px">Lo vi en persona</button>` : ''}
       ${u.rol === 'repartidor' ? `<select class="sm" data-liga="${u.id}" aria-label="Puesto de ${esc(u.nombre)}" style="margin-top:6px;width:auto;min-height:34px;padding:4px 8px">${opcionesPuesto(u.puesto_id)}</select>` : ''}</span>
     <button class="toggle-hay ${u.activo ? 'on' : 'off'}" data-u="${u.id}">${u.activo ? 'Activo' : 'Bloqueado'}</button></div>`).join('');
   $('#puVendedor').innerHTML = usuarios.filter((u) => u.rol === 'vendedor' && u.activo)
     .map((u) => `<option value="${u.id}">${esc(u.nombre)} · ${esc(u.telefono)}</option>`).join('') || '<option value="">Primero crea un vendedor</option>';
 }
 $('#usuarios').addEventListener('click', async (e) => {
+  const v = e.target.closest('[data-ver]'); if (v) { verificar(v); return; }
   const q = e.target.closest('[data-quitar-foto]');
   if (q) {
     if (!(await confirmar({ titulo: '¿Quitar su foto?', texto: 'No podrá tomar mandaditos hasta que suba otra desde su app.', si: 'Sí, quitar', peligro: true }))) return;

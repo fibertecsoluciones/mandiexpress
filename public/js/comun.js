@@ -538,3 +538,51 @@ document.addEventListener('click', async (e) => {
   toast(`Copiado: ${b.dataset.que || 'dato'}`);
   const antes = b.innerHTML; b.innerHTML = `${ic('check', 15)}Copiado`; setTimeout(() => { b.innerHTML = antes; }, 1500);
 });
+
+/* ---------- Verificar la cuenta con INE (se pide después del registro) ---------- */
+/** Pinta en `el` la tarjeta para subir INE y selfie. No pinta nada si ya está verificado.
+ *  Devuelve el estado { verificado, enviada, nota, rol }. */
+export async function montarVerificacion(el, alCambiar) {
+  let st;
+  try { st = await api('/api/auth/verificacion'); } catch { el.innerHTML = ''; return null; }
+  if (st.verificado) { el.innerHTML = ''; alCambiar?.(st); return st; }
+  const rep = st.rol === 'repartidor';
+  const porque = rep ? 'Antes de tu <b>primer viaje</b> necesitamos confirmar que eres tú.' : 'Así tus clientes saben que tu puesto es de confianza.';
+  if (st.enviada) {
+    el.innerHTML = `<div class="verif-caja enviada" role="status"><b>⏳ Estamos revisando tus fotos</b>
+      <p class="m">Te avisamos en cuanto quede lista tu cuenta. ${rep ? 'Mientras, ya puedes ver los pedidos.' : ''}</p></div>`;
+    alCambiar?.(st); return st;
+  }
+  const docs = { ine: null, selfie: null };
+  el.innerHTML = `<div class="verif-caja">
+    <b>🪪 Verifica tu cuenta</b>
+    <p class="m">${porque} Solo Mandi ve estas fotos y <b>se borran al revisarlas</b>.</p>
+    ${st.nota ? `<p class="verif-nota">${esc(st.nota)}</p>` : ''}
+    <div class="foto-cara foto-doc" data-c="ine"><span class="foto-cara-img" aria-hidden="true"></span>
+      <span><b>Frente de tu INE</b><br><span class="m">Que se lean tu nombre y tu foto.</span>
+      <label class="btn out sm verif-btn">Tomar foto<input type="file" accept="image/*" capture="environment" class="oculto" data-doc="ine"></label></span></div>
+    <div class="foto-cara foto-doc" data-c="selfie"><span class="foto-cara-img" aria-hidden="true"></span>
+      <span><b>Selfie con tu INE</b><br><span class="m">Sostén tu INE junto a tu cara.</span>
+      <label class="btn out sm verif-btn">Tomar selfie<input type="file" accept="image/*" capture="user" class="oculto" data-doc="selfie"></label></span></div>
+    <button type="button" class="pri blk verif-enviar" disabled>Enviar fotos</button></div>`;
+  const enviar = el.querySelector('.verif-enviar');
+  el.querySelectorAll('[data-doc]').forEach((inp) => inp.addEventListener('change', async (e) => {
+    const f = e.target.files?.[0]; if (!f) return;
+    const k = inp.dataset.doc, caja = el.querySelector(`[data-c="${k}"]`);
+    try {
+      docs[k] = await reducirFoto(f, k === 'ine' ? 1100 : 900);
+      caja.querySelector('.foto-cara-img').style.backgroundImage = `url(${docs[k]})`;
+      inp.parentElement.firstChild.textContent = 'Cambiar';
+    } catch { toast('No se pudo leer la foto. Prueba otra vez.'); }
+    enviar.disabled = !(docs.ine && docs.selfie);
+  }));
+  enviar.addEventListener('click', async () => {
+    enviar.disabled = true; enviar.textContent = 'Enviando…';
+    try {
+      await api('/api/auth/verificacion', { method: 'POST', body: { ine: docs.ine, selfie_ine: docs.selfie } });
+      toast('¡Listo! Revisamos tus fotos y te avisamos');
+      montarVerificacion(el, alCambiar);
+    } catch (e) { toast(e.message); enviar.disabled = false; enviar.textContent = 'Enviar fotos'; }
+  });
+  alCambiar?.(st); return st;
+}
