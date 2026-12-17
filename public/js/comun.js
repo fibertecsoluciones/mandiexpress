@@ -586,3 +586,19 @@ export async function montarVerificacion(el, alCambiar) {
   });
   alCambiar?.(st); return st;
 }
+
+/* ---------- Completar perfil: datos que se piden después del registro (por ahora, la localidad del repartidor) ---------- */
+export async function montarPerfil(el) {
+  let st;
+  try { st = await api('/api/auth/perfil'); } catch { el.innerHTML = ''; return; }
+  if (!st.falta.length) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="verif-caja"><b>📍 Completa tu perfil</b>
+    <p class="m">¿En qué localidad vives? Así te mandamos viajes cerca de ti.</p>
+    <div class="seg" style="margin-top:10px">${st.localidades.map((l) => `<button type="button" data-loc="${esc(l)}" aria-pressed="false">${esc(l)}</button>`).join('')}</div></div>`;
+  el.querySelector('.seg').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-loc]'); if (!b) return;
+    el.querySelectorAll('[data-loc]').forEach((x) => { x.disabled = true; x.setAttribute('aria-pressed', x === b); });
+    try { await api('/api/auth/perfil', { method: 'POST', body: { localidad: b.dataset.loc } }); toast('¡Listo! Guardamos tu localidad'); el.innerHTML = ''; }
+    catch (err) { toast(err.message); el.querySelectorAll('[data-loc]').forEach((x) => { x.disabled = false; }); }
+  });
+}

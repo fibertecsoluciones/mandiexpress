@@ -7,7 +7,7 @@ import { ah, validar, HttpError, normalizarTelefono, slugify, dinero } from '../
 import { requiere } from '../middleware/auth.js';
 import { detallePedidos, hoySQL, TZ, entregarSinCodigo } from '../services/pedidos.js';
 import { emitir } from '../sockets.js';
-import { darBono, resolverRecarga, ajustarSaldo } from '../services/saldo.js';
+import { darBono, resolverRecarga, ajustarSaldo, saldoDe, movimientos } from '../services/saldo.js';
 import { SLUGS_RESERVADOS } from './auth.js';
 import { borrarImagen } from '../services/imagenes.js';
 import { guardarVisitas, visitantesRecientes } from '../services/visitas.js';
@@ -66,7 +66,7 @@ r.get('/stats', ah(async (req, res) => {
                   COALESCE(pe.v, 0)::float AS ventas, COALESCE(vi.unicos, 0)::int AS visitantes
              FROM dias LEFT JOIN pe USING (dia) LEFT JOIN vi USING (dia) ORDER BY 1`, a),
     query(`SELECT EXTRACT(hour FROM creado AT TIME ZONE $3)::int AS hora, COUNT(*)::int AS n FROM pedidos WHERE ${EN} GROUP BY 1`, a),
-    query(`SELECT pu.id, pu.nombre, pu.slug, pu.categoria, pu.activo,
+    query(`SELECT pu.id, pu.usuario_id, pu.nombre, pu.slug, pu.categoria, pu.activo,
                   COUNT(p.id)::int AS pedidos, COUNT(p.id) FILTER (WHERE p.estado = 'entregado')::int AS entregados,
                   COALESCE(SUM(p.subtotal) FILTER (WHERE p.estado = 'entregado'), 0)::float AS ventas,
                   (SELECT COALESCE(SUM(v.unicos), 0)::int FROM visitas v WHERE v.pagina = 'puesto' AND v.puesto_id = pu.id AND v.dia BETWEEN $1 AND $2) AS visitas,
@@ -106,6 +106,40 @@ r.get('/en-vivo', ah(async (req, res) => {
     pedidos: curso, en_curso: ped.rows.reduce((s, x) => s + x.n, 0), visitantes_30min: visitantesRecientes() });
 }));
 
+/* ---------- ficha completa de un repartidor o puesto ---------- */
+r.get('/usuarios/:id/ficha', ah(async (req, res) => {
+  const id = Number(req.params.id);
+  const u = (await query(`SELECT id, rol, nombre, telefono, activo, estado, vehiculo, localidad, registrado, foto_id, puesto_id,
+                                 verificado_at, verificado_como, ine_foto_id IS NOT NULL AS ine_enviada
+                            FROM usuarios WHERE id = $1 AND rol IN ('vendedor','repartidor')`, [id])).rows[0];
+  if (!u) throw new HttpError(404, 'Usuario no encontrado');
+  const esPuesto = u.rol === 'vendedor';
+  const pu = esPuesto ? (await query(`SELECT id, nombre, slug, categoria, direccion, horario, lat, lng, activo, abierto_hoy, entrega_propia, envio_propio
+                                         FROM puestos WHERE usuario_id = $1 ORDER BY id LIMIT 1`, [id])).rows[0] : null;
+  const cuenta = esPuesto ? (pu ? { puesto_id: pu.id } : null) : { repartidor_id: id };
+  const donde = esPuesto ? 'p.puesto_id = $1' : 'p.repartidor_id = $1';
+  const ref = esPuesto ? pu?.id ?? 0 : id;
+  const [resumen, pedidos, calif, saldo, movs] = await Promise.all([
+    query(`SELECT COUNT(*)::int AS pedidos, COUNT(*) FILTER (WHERE estado = 'entregado')::int AS entregados,
+                  COUNT(*) FILTER (WHERE estado = 'cancelado')::int AS cancelados,
+                  COALESCE(SUM(${esPuesto ? 'subtotal' : 'COALESCE(pago_repartidor, envio)'}) FILTER (WHERE estado = 'entregado'), 0)::float AS monto,
+                  MIN(creado) AS primero, MAX(creado) AS ultimo
+             FROM pedidos p WHERE ${donde}`, [ref]),
+    query(`SELECT p.id, p.estado, p.total::float, p.creado, p.motivo_cancelacion, c.nombre AS cliente, pu.nombre AS puesto, u.nombre AS repartidor
+             FROM pedidos p LEFT JOIN clientes c ON c.id = p.cliente_id LEFT JOIN puestos pu ON pu.id = p.puesto_id LEFT JOIN usuarios u ON u.id = p.repartidor_id
+            WHERE ${donde} ORDER BY p.id DESC LIMIT 30`, [ref]),
+    query(`SELECT ROUND(AVG(${esPuesto ? 'estrellas_puesto' : 'estrellas_repartidor'})::numeric, 1)::float AS promedio,
+                  COUNT(${esPuesto ? 'estrellas_puesto' : 'estrellas_repartidor'})::int AS total,
+                  COALESCE(json_agg(json_build_object('estrellas', ${esPuesto ? 'estrellas_puesto' : 'estrellas_repartidor'}, 'comentario', comentario, 'creado', creado) ORDER BY creado DESC)
+                           FILTER (WHERE comentario IS NOT NULL AND comentario <> ''), '[]') AS comentarios
+             FROM calificaciones WHERE ${esPuesto ? 'puesto_id' : 'repartidor_id'} = $1`, [ref]),
+    cuenta ? saldoDe(cuenta) : null,
+    cuenta ? movimientos(cuenta, 30) : [],
+  ]);
+  const c = calif.rows[0]; c.comentarios = c.comentarios.slice(0, 10);
+  res.json({ usuario: u, puesto: pu, resumen: resumen.rows[0], pedidos: pedidos.rows, calificacion: c, saldo, movimientos: movs });
+}));
+
 /* ---------- usuarios ---------- */
 /** Clientes pausados por no recibir un pedido. */
 r.get('/clientes/bloqueados', ah(async (req, res) => {
@@ -132,7 +166,7 @@ r.delete('/usuarios/:id/foto', ah(async (req, res) => {
 r.get('/usuarios', ah(async (req, res) => {
   const { rows } = await query(
     `SELECT u.id, u.rol, u.nombre, u.telefono, u.activo, u.creado, u.puesto_id, p.nombre AS puesto_nombre,
-            u.estado, u.vehiculo, u.registrado, u.foto_id, u.ine_foto_id, u.selfie_ine_id, u.verificado_at, u.verificado_como, u.ine_nota, ps.nombre AS puesto_solicitado_nombre,
+            u.estado, u.vehiculo, u.localidad, u.registrado, u.foto_id, u.ine_foto_id, u.selfie_ine_id, u.verificado_at, u.verificado_como, u.ine_nota, ps.nombre AS puesto_solicitado_nombre,
             (SELECT json_build_object('promedio', ROUND(AVG(k.estrellas_repartidor)::numeric, 1), 'n', COUNT(k.estrellas_repartidor))
                FROM calificaciones k WHERE k.repartidor_id = u.id) AS calif,
             mp.nombre AS mi_puesto, mp.slug AS mi_puesto_slug, mp.categoria AS mi_puesto_categoria, mp.direccion AS mi_puesto_direccion, mp.horario AS mi_puesto_horario, mp.lat AS mi_puesto_lat, mp.lng AS mi_puesto_lng

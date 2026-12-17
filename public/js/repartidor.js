@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, distancia, minutos, ic, iniciales, submuestra, fmtDistancia, avanzarEnRuta, Seguidor, confirmar, mantenerPresionado, abrirChat, estrellas, textoOpciones, reducirFoto, metaTxt, comprobanteHtml, datosCopiables, montarVerificacion } from './comun.js';
+import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, distancia, minutos, ic, iniciales, submuestra, fmtDistancia, avanzarEnRuta, Seguidor, confirmar, mantenerPresionado, abrirChat, estrellas, textoOpciones, reducirFoto, metaTxt, comprobanteHtml, datosCopiables, montarVerificacion, montarPerfil } from './comun.js';
 import { crearMapa } from './mapa.js';
 
 const usuario = await requiereRol('repartidor');
@@ -561,6 +561,7 @@ document.addEventListener('submit', async (e) => {
 
 pintarConexion();
 await cargar();
+montarPerfil($('#perfilCaja'));
 montarVerificacion($('#verifCaja'));
 conectar({ tipo: 'repartidores' }, {
   verificacion: ({ verificado }) => { beep(); toast(verificado ? '✅ ¡Tu cuenta quedó verificada! Ya puedes tomar mandaditos.' : 'Tus fotos de INE no se veían bien. Tómalas otra vez.'); montarVerificacion($('#verifCaja')); },

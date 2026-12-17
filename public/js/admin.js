@@ -78,6 +78,45 @@ const filtrarPedidos = () => {
 };
 $('#buscaPedidos').addEventListener('input', filtrarPedidos);
 
+/* ---------- ficha completa ---------- */
+const MOV = { bono: 'Bono de bienvenida', meta: 'Bono por meta', cuota: 'Cuota por pedido', recarga: 'Recarga', ajuste: 'Ajuste', transferencia: 'Transferencia' };
+const fFecha = (d) => (d ? new Date(d).toLocaleString('es-MX', { day: 'numeric', month: 'short', year: '2-digit', hour: 'numeric', minute: '2-digit' }) : '—');
+export async function abrirFicha(id) {
+  $('#fichaCuerpo').innerHTML = '<p class="m">Cargando…</p>'; $('#ficha').showModal();
+  let f; try { f = await api(`/api/admin/usuarios/${id}/ficha`); } catch (e) { $('#fichaCuerpo').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  const u = f.usuario, p = f.puesto, r = f.resumen, c = f.calificacion, esP = u.rol === 'vendedor';
+  $('#fichaTit').textContent = esP && p ? p.nombre : u.nombre;
+  const dato = (t, v) => (v ? `<div><span>${t}</span>${v}</div>` : '');
+  $('#fichaCuerpo').innerHTML = `
+    <div class="panel"><div class="ficha-top">${u.foto_id ? `<a href="/img/r/${u.foto_id}" target="_blank" rel="noopener" class="cara" style="background-image:url(/img/r/${u.foto_id})" aria-label="Ver foto"></a>` : ''}
+      <div><b style="font-size:1.15rem">${esc(u.nombre)}</b><br><span class="m">${esP ? 'Puesto' : 'Repartidor'} · ${u.activo ? 'activo' : 'bloqueado'} · ${esc(u.estado)}</span><br>
+      <a class="btn out sm" style="margin-top:6px;display:inline-flex" href="https://wa.me/52${esc(u.telefono)}" target="_blank" rel="noopener">${ic('chat', 16)} WhatsApp</a></div></div>
+      <div class="ficha-datos" style="margin-top:14px">
+        ${dato('Teléfono', esc(u.telefono))}${dato('Se registró', fFecha(u.registrado))}
+        ${dato('Verificado', u.verificado_at ? `Sí, ${u.verificado_como === 'persona' ? 'en persona' : 'con INE'} · ${fFecha(u.verificado_at)}` : (u.ine_enviada ? 'INE por revisar' : 'No, sin INE'))}
+        ${esP ? '' : dato('Vehículo', esc(VEH[u.vehiculo] || '—')) + dato('Localidad', esc(u.localidad || 'sin localidad'))}
+        ${p ? dato('Categoría', esc(CAT[p.categoria] || p.categoria)) + dato('Dirección', esc(p.direccion || '')) + dato('Horario', esc(p.horario || '')) + dato('Entrega', p.entrega_propia ? `Él entrega (cerca ${Number(p.envio_propio) ? dinero(p.envio_propio) : 'gratis'})` : 'Repartidores de Mandi')
+          + dato('Link', `<a href="/${esc(p.slug)}" target="_blank" rel="noopener">/${esc(p.slug)}</a>`) + (p.lat != null ? dato('Mapa', `<a href="https://www.google.com/maps?q=${p.lat},${p.lng}" target="_blank" rel="noopener">Ver ubicación</a>`) : '') : ''}
+      </div></div>
+    <div class="kpis">
+      <div class="kpi"><span>Pedidos</span><b>${r.pedidos}</b><small>${r.entregados} entregados · ${r.cancelados} cancelados</small></div>
+      <div class="kpi"><span>${esP ? 'Vendido' : 'Ganó'}</span><b>${dinero(r.monto)}</b><small>en pedidos entregados</small></div>
+      <div class="kpi"><span>Calificación</span><b>${c.promedio ? '★ ' + c.promedio : '—'}</b><small>${c.total} calificaciones</small></div>
+      <div class="kpi"><span>Saldo</span><b>${f.saldo ? dinero(f.saldo.saldo) : '—'}</b><small>${f.saldo?.pendiente ? dinero(f.saldo.pendiente) + ' por confirmar' : 'sin recargas pendientes'}</small></div>
+      <div class="kpi"><span>Actividad</span><b style="font-size:1rem">${r.ultimo ? fFecha(r.ultimo) : 'Sin pedidos'}</b><small>${r.primero ? 'primer pedido ' + fFecha(r.primero) : ''}</small></div>
+    </div>
+    <div class="panel tabla-panel"><div class="tabla-cab"><h2>Últimos pedidos</h2></div><div class="tabla"><table><thead><tr><th>#</th><th>Fecha</th><th>Cliente</th><th>${esP ? 'Repartidor' : 'Puesto'}</th><th>Estado</th><th class="n">Total</th></tr></thead><tbody>
+      ${f.pedidos.map((x) => `<tr><td>${x.id}</td><td>${fFecha(x.creado)}</td><td>${esc(x.cliente || '—')}</td><td>${esc((esP ? x.repartidor : x.puesto) || '—')}</td><td>${esc(ESTADOS[x.estado] || x.estado)}</td><td class="n">${dinero(x.total)}</td></tr>`).join('') || '<tr><td colspan="6" class="vacio">Sin pedidos</td></tr>'}
+    </tbody></table></div></div>
+    <div class="panel tabla-panel"><div class="tabla-cab"><h2>Movimientos de saldo</h2></div><div class="tabla"><table><thead><tr><th>Fecha</th><th>Concepto</th><th>Estado</th><th class="n">Monto</th></tr></thead><tbody>
+      ${f.movimientos.map((m) => `<tr><td>${fFecha(m.creado)}</td><td>${esc(MOV[m.tipo] || m.tipo)}${m.pedido_id ? ` · #${m.pedido_id}` : ''}${m.nota ? ` · <span class="m">${esc(m.nota)}</span>` : ''}</td><td>${esc(m.estado)}</td><td class="n">${dinero(m.monto)}</td></tr>`).join('') || '<tr><td colspan="4" class="vacio">Sin movimientos</td></tr>'}
+    </tbody></table></div></div>
+    ${c.comentarios.length ? `<div class="panel"><h2>Comentarios de clientes</h2>${c.comentarios.map((k) => `<div class="prop"><span>${esc(k.comentario)}</span><b>★ ${k.estrellas ?? '—'}</b></div>`).join('')}</div>` : ''}`;
+}
+$('#fichaCerrar').addEventListener('click', () => $('#ficha').close());
+$('#ficha').addEventListener('click', (e) => { if (e.target === $('#ficha')) $('#ficha').close(); });
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-ficha]'); if (b) { e.preventDefault(); abrirFicha(b.dataset.ficha); } });
+
 /* ---------- visor de fotos: INE, selfie y foto de perfil juntas; comprobantes en grande ---------- */
 document.querySelector('.app').addEventListener('click', (e) => {
   const a = e.target.closest('a[href^="/img/a/"],a[href^="/img/r/"]'); if (!a) return;
@@ -124,7 +163,7 @@ function pintarSolicitudes() {
       <div class="cuerpo"><p class="m">
         ${u.rol === 'vendedor'
           ? `Dueño: <b>${esc(u.nombre)}</b> · ${esc(u.telefono)}<br>${esc(CAT[u.mi_puesto_categoria] || '')} · ${esc(u.mi_puesto_direccion || '')}${u.mi_puesto_horario ? ' · ' + esc(u.mi_puesto_horario) : ''}<br>Link: /${esc(u.mi_puesto_slug || '')} · ${u.mi_puesto_lat != null ? `<a href="https://www.google.com/maps?q=${u.mi_puesto_lat},${u.mi_puesto_lng}" target="_blank" rel="noopener">Ver en el mapa</a>` : '<b style="color:#b54708">sin ubicación en el mapa</b>'}`
-          : `${esc(u.telefono)} · ${esc(VEH[u.vehiculo] || '')}<br>${u.puesto_solicitado_nombre ? `Mandadito de <b>${esc(u.puesto_solicitado_nombre)}</b>` : 'Repartidor de Mandi (para todos)'}`}
+          : `${esc(u.telefono)} · ${esc(VEH[u.vehiculo] || '')}${u.localidad ? ` · ${esc(u.localidad)}` : ''}<br>${u.puesto_solicitado_nombre ? `Mandadito de <b>${esc(u.puesto_solicitado_nombre)}</b>` : 'Repartidor de Mandi (para todos)'}`}
         <br>Se registró ${new Date(u.registrado || u.creado).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</p>
         ${u.ine_foto_id && u.selfie_ine_id ? `${docFotos(u)}<p class="m" style="margin-top:8px">Mandó su INE: revisa que coincida con la selfie${u.rol === 'repartidor' ? ' y con su foto de perfil' : ''}. Al aprobar queda verificado y las fotos se borran.</p>`
           : `<p class="m" style="margin-top:8px">🪪 La INE se la pedimos en su panel después de aprobarlo.${u.rol === 'repartidor' ? ' No podrá tomar viajes hasta que la revises o lo veas en persona.' : ''}</p>`}</div>
@@ -184,7 +223,7 @@ async function cargarUsuarios() {
   $('#usuarios').innerHTML = usuarios.filter((u) => u.estado !== 'pendiente').map((u) => `<div class="item">
     ${u.foto_id ? `<a href="/img/r/${u.foto_id}" target="_blank" rel="noopener" class="cara sm" style="background-image:url(/img/r/${u.foto_id})" aria-label="Ver foto de ${esc(u.nombre)}"></a>`
       : `<span class="avatar" style="background:${u.rol === 'vendedor' ? 'var(--brand)' : u.rol === 'repartidor' ? '#1f6f8a' : 'var(--ink)'};width:42px;height:42px">${esc((u.nombre.trim()[0] || '?').toUpperCase())}</span>`}
-    <span class="txt"><b>${esc(u.nombre)}</b>${u.estado === 'rechazado' ? ' <span class="chip no">rechazado</span>' : ''}${sinVerificar(u) ? ` <span class="chip warn">${u.ine_foto_id ? 'INE por revisar' : 'sin INE'}</span>` : ''}<br><span class="m">${ROL[u.rol]}${u.puesto_nombre ? ` de ${esc(u.puesto_nombre)}` : ''}${u.mi_puesto ? ` · ${esc(u.mi_puesto)}` : ''} · ${esc(u.telefono)}</span>
+    <span class="txt"><button type="button" class="btn-ficha" data-ficha="${u.id}">${esc(u.nombre)}</button>${u.estado === 'rechazado' ? ' <span class="chip no">rechazado</span>' : ''}${sinVerificar(u) ? ` <span class="chip warn">${u.ine_foto_id ? 'INE por revisar' : 'sin INE'}</span>` : ''}<br><span class="m">${ROL[u.rol]}${u.puesto_nombre ? ` de ${esc(u.puesto_nombre)}` : ''}${u.mi_puesto ? ` · ${esc(u.mi_puesto)}` : ''} · ${esc(u.telefono)}${u.localidad ? ` · ${esc(u.localidad)}` : (u.rol === 'repartidor' ? ' · <b style="color:#b54708">sin localidad</b>' : '')}</span>
       ${u.rol === 'repartidor' && estrellas(u.calif) ? `<span class="estrella-txt" style="margin-top:6px;display:inline-block">${estrellas(u.calif)}</span> ` : ''}
       ${u.rol === 'repartidor' ? (u.foto_id ? `<button type="button" class="ghost sm" data-quitar-foto="${u.id}" style="margin-top:6px">Quitar foto</button>` : '<span class="chip warn" style="margin-top:6px">sin foto</span>') : ''}
       ${sinVerificar(u) ? `<button type="button" class="ghost sm" data-ver="${u.id}" data-acc="persona" style="margin-top:6px">Lo vi en persona</button>` : ''}

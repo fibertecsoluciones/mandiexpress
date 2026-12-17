@@ -1,4 +1,5 @@
 import { CATEGORIAS } from '../categorias.js';
+import { LOCALIDADES } from '../localidades.js';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import rateLimit from 'express-rate-limit';
@@ -76,6 +77,7 @@ r.post('/registro', limiteRegistro, ah(async (req, res) => {
     z.object({
       tipo: z.literal('repartidor'), ...base,
       vehiculo: z.enum(['moto', 'bici', 'pie', 'auto']),
+      localidad: z.enum(LOCALIDADES, { errorMap: () => ({ message: 'elige dónde vives' }) }),
       foto: z.string({ required_error: 'falta tu foto' }).min(100, 'falta tu foto').max(400000, 'la foto es muy pesada'),
       codigo_puesto: z.string().trim().max(10).optional(),
     }),
@@ -101,9 +103,9 @@ r.post('/registro', limiteRegistro, ah(async (req, res) => {
   } catch (e) { for (const id of fotos) await borrarImagen(id); throw e; }
   const r2 = await tx(async (c) => {
     const u = (await c.query(
-      `INSERT INTO usuarios (rol, nombre, telefono, pin_hash, estado, vehiculo, puesto_solicitado, registrado, foto_id, ine_foto_id, selfie_ine_id)
-       VALUES ($1,$2,$3,$4,'pendiente',$5,$6,now(),$7,$8,$9) RETURNING id`,
-      [d.tipo === 'puesto' ? 'vendedor' : 'repartidor', d.nombre, tel, hash, d.tipo === 'repartidor' ? d.vehiculo : null, puestoDe?.id ?? null, fotoId, ineId, selfieId])).rows[0];
+      `INSERT INTO usuarios (rol, nombre, telefono, pin_hash, estado, vehiculo, puesto_solicitado, registrado, foto_id, ine_foto_id, selfie_ine_id, localidad)
+       VALUES ($1,$2,$3,$4,'pendiente',$5,$6,now(),$7,$8,$9,$10) RETURNING id`,
+      [d.tipo === 'puesto' ? 'vendedor' : 'repartidor', d.nombre, tel, hash, d.tipo === 'repartidor' ? d.vehiculo : null, puestoDe?.id ?? null, fotoId, ineId, selfieId, d.tipo === 'repartidor' ? d.localidad : null])).rows[0];
     if (d.tipo === 'puesto') {
       const slug = await slugLibre(c, d.puesto.nombre);
       await c.query(
@@ -145,6 +147,19 @@ r.post('/verificacion', ah(async (req, res) => {
   for (const id of [antes?.ine_foto_id, antes?.selfie_ine_id].filter(Boolean)) await borrarImagen(id);
   emitir('admin', 'registro:nuevo', { id: u.id });
   res.json({ enviada: true });
+}));
+
+/* ---------- completar perfil (repartidores registrados antes de pedir la localidad) ---------- */
+r.get('/perfil', ah(async (req, res) => {
+  const u = conCuenta(req);
+  const x = (await query('SELECT localidad FROM usuarios WHERE id = $1', [u.id])).rows[0];
+  res.json({ rol: u.rol, localidad: x?.localidad || null, localidades: LOCALIDADES, falta: u.rol === 'repartidor' && !x?.localidad ? ['localidad'] : [] });
+}));
+r.post('/perfil', ah(async (req, res) => {
+  const u = conCuenta(req);
+  const d = validar(z.object({ localidad: z.enum(LOCALIDADES, { errorMap: () => ({ message: 'elige dónde vives' }) }) }), req.body);
+  await query('UPDATE usuarios SET localidad = $2 WHERE id = $1', [u.id, d.localidad]);
+  res.json({ ok: true });
 }));
 
 r.post('/logout', (req, res) => {

@@ -135,7 +135,7 @@ function tabla(id, columnas, filas, buscador) {
 const estr = (n) => (n == null ? null : n);
 function pintarTablas() {
   tabla('#tPuestosSt', [
-    { t: 'Puesto', v: (p) => p.nombre, html: (p) => `<a href="/${esc(p.slug)}" target="_blank" rel="noopener"><b>${esc(p.nombre)}</b></a>${p.activo ? '' : ' <span class="chip no">oculto</span>'}` },
+    { t: 'Puesto', v: (p) => p.nombre, html: (p) => `${p.usuario_id ? `<button type="button" class="btn-ficha" data-ficha="${p.usuario_id}">${esc(p.nombre)}</button>` : `<b>${esc(p.nombre)}</b>`}${p.activo ? '' : ' <span class="chip no">oculto</span>'}` },
     { t: 'Categoría', v: (p) => CAT[p.categoria] || p.categoria },
     { t: 'Visitas', n: 1, v: (p) => p.visitas, html: (p) => num(p.visitas) },
     { t: 'Pedidos', n: 1, v: (p) => p.pedidos, html: (p) => num(p.pedidos) },
@@ -146,7 +146,7 @@ function pintarTablas() {
   ], datos.puestos, '#buscaPuestosSt');
   const visto = (r) => (r.visto ? new Date(r.visto).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—');
   tabla('#tRepSt', [
-    { t: 'Repartidor', v: (r) => r.nombre, html: (r) => `<b>${esc(r.nombre)}</b>${r.de_puesto ? ' <span class="chip">de un puesto</span>' : ''}${r.activo ? '' : ' <span class="chip no">bloqueado</span>'}` },
+    { t: 'Repartidor', v: (r) => r.nombre, html: (r) => `<button type="button" class="btn-ficha" data-ficha="${r.id}">${esc(r.nombre)}</button>${r.de_puesto ? ' <span class="chip">de un puesto</span>' : ''}${r.activo ? '' : ' <span class="chip no">bloqueado</span>'}` },
     { t: 'Viajes', n: 1, v: (r) => r.viajes, html: (r) => num(r.viajes), inicial: 1 },
     { t: 'Ganó', n: 1, v: (r) => r.ganado, html: (r) => dinero(r.ganado) },
     { t: 'Calificación', n: 1, v: (r) => estr(r.calif), html: (r) => (r.calif ? `★ ${r.calif}` : '—') },

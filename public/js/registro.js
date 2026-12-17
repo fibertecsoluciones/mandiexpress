@@ -2,7 +2,7 @@ import { $, api, ic, formatoTelefono, marcarCampo, opcionesCategoria } from './c
 $('#pCat').innerHTML = opcionesCategoria('comida');
 import { elegirUbicacion } from './mapa.js';
 
-let tipo = 'puesto', vehiculo = 'moto';
+let tipo = 'puesto', vehiculo = 'moto', localidad = null;
 let fotoCara = null;   // data URL de la foto de perfil del repartidor, ya reducida
 // Mapa con pin al centro para marcar dónde está el puesto
 let selector = null;
@@ -16,6 +16,10 @@ $('#tipo').addEventListener('click', (e) => {
   $('#cPuesto').classList.toggle('oculto', tipo !== 'puesto');
   $('#cRep').classList.toggle('oculto', tipo !== 'repartidor');
   if (tipo === 'puesto') abrirMapa();
+});
+$('#loc').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-loc]'); if (!b) return;
+  localidad = b.dataset.loc; elegir('#loc', 'data-loc', localidad); marcarCampo($('#loc'), '');
 });
 $('#veh').addEventListener('click', (e) => {
   const b = e.target.closest('[data-veh]'); if (!b) return;
@@ -57,6 +61,7 @@ $('#form').addEventListener('submit', async (e) => {
   revisa($('#nombre'), $('#nombre').value.trim().length >= 2 ? '' : 'Escribe tu nombre');
   revisa($('#telefono'), tel.length === 10 ? '' : 'El teléfono lleva 10 dígitos');
   revisa($('#pin'), /^\d{4,6}$/.test($('#pin').value) ? '' : 'De 4 a 6 números');
+  if (tipo === 'repartidor') revisa($('#loc'), localidad ? '' : 'Elige dónde vives');
   if (tipo === 'repartidor') revisa($('#fotoCaja'), fotoCara ? '' : 'Tómate tu foto de perfil');
   if (tipo === 'puesto') {
     revisa($('#pNombre'), $('#pNombre').value.trim().length >= 3 ? '' : 'Escribe el nombre de tu puesto');
@@ -70,6 +75,7 @@ $('#form').addEventListener('submit', async (e) => {
     if (selector?.movido()) Object.assign(body.puesto, selector.valor());
   } else {
     body.vehiculo = vehiculo;
+    body.localidad = localidad;
     body.foto = fotoCara;
     if ($('#codigo').value.trim()) body.codigo_puesto = $('#codigo').value.trim();
   }
