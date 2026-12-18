@@ -447,10 +447,13 @@ async function cargarLlamados() {
 
 /* ---------- productos ---------- */
 function pintarProductos() {
+  const secs = [...new Set(productos.map((p) => p.seccion).filter(Boolean))];
+  if ($('#listaSecciones')) $('#listaSecciones').innerHTML = secs.map((x) => `<option value="${esc(x)}">`).join('');
   $('#productos').innerHTML = productos.map((p) => editando === p.id
     ? `<div class="item" style="display:block"><b>${esc(p.nombre)}</b>
          <div class="fila" style="margin-top:10px"><input type="number" inputmode="decimal" min="0" step="0.5" value="${p.precio}" id="precio-${p.id}" aria-label="Precio de ${esc(p.nombre)}">
          <button class="pri" data-guardar="${p.id}">Guardar</button></div>
+         <input id="sec-${p.id}" maxlength="40" list="listaSecciones" value="${esc(p.seccion || '')}" placeholder="Sección: Hamburguesas, Bebidas…" aria-label="Sección de ${esc(p.nombre)}" style="margin-top:8px">
          <textarea id="desc-${p.id}" maxlength="200" rows="2" placeholder="Descripción (opcional): ingredientes, tamaño…" aria-label="Descripción de ${esc(p.nombre)}" style="margin-top:8px">${esc(p.descripcion || '')}</textarea>
          <div class="fila" style="margin-top:8px;align-items:end"><div><label for="exist-${p.id}" style="margin-top:0">Porciones que quedan</label>
            <input type="number" inputmode="numeric" min="0" step="1" id="exist-${p.id}" value="${p.existencias ?? ''}" placeholder="Sin límite"></div>
@@ -460,7 +463,7 @@ function pintarProductos() {
          <div class="fila" style="margin-top:8px"><button class="ghost" data-quitar="${p.id}">Quitar del menú</button>${p.foto_id ? `<button class="ghost" data-sin-foto="${p.id}">Quitar foto</button>` : ''}<button class="out" data-cancelar>Cancelar</button></div></div>`
     : `<div class="item"><button class="foto-prod" data-foto="${p.id}" aria-label="${p.foto_id ? 'Cambiar' : 'Agregar'} foto de ${esc(p.nombre)}">${p.foto_id ? `<img src="/img/p/${p.foto_id}" alt="" loading="lazy">` : `${ic('camera', 22)}<span>Foto</span>`}</button>
        <button class="txt" style="background:none;min-height:0;padding:0;display:block;text-align:left" data-editar="${p.id}">
-         <b>${esc(p.nombre)}</b>${p.descripcion ? `<br><span class="m desc-prod">${esc(p.descripcion)}</span>` : ''}<br><span class="m">${dinero(p.precio)}${p.unidad !== 'pieza' ? ' / ' + esc(p.unidad) : ''}${p.existencias != null ? ` · quedan ${Number(p.existencias)}` : ''}${p.oferta_hasta && new Date(p.oferta_hasta) > new Date() ? ` · 🌙 ${dinero(p.oferta_precio)}` : ''}${p.opciones?.length ? ` · ${p.opciones.length} opción${p.opciones.length > 1 ? 'es' : ''}` : ''} · editar</span></button>
+         <b>${esc(p.nombre)}</b>${p.seccion ? ` <span class="chip">${esc(p.seccion)}</span>` : ''}${p.descripcion ? `<br><span class="m desc-prod">${esc(p.descripcion)}</span>` : ''}<br><span class="m">${dinero(p.precio)}${p.unidad !== 'pieza' ? ' / ' + esc(p.unidad) : ''}${p.existencias != null ? ` · quedan ${Number(p.existencias)}` : ''}${p.oferta_hasta && new Date(p.oferta_hasta) > new Date() ? ` · 🌙 ${dinero(p.oferta_precio)}` : ''}${p.opciones?.length ? ` · ${p.opciones.length} opción${p.opciones.length > 1 ? 'es' : ''}` : ''} · editar</span></button>
        <button class="toggle-hay ${p.disponible ? 'on' : 'off'}" data-hay="${p.id}">${p.disponible ? 'Hay' : 'Se acabó'}</button></div>`).join('')
     || `<div class="vacio">${ic('menu', 40)}<p>Aún no tienes productos. Agrega el primero abajo.</p></div>`;
 }
@@ -537,7 +540,7 @@ $('#productos').addEventListener('click', (e) => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.hay) { const p = productos.find((x) => x.id === Number(t.dataset.hay)); cambiarProducto(p.id, { disponible: !p.disponible }, p.disponible ? `${p.nombre}: se acabó` : `${p.nombre}: hay`); }
   else if (t.dataset.editar) { editando = Number(t.dataset.editar); pintarProductos(); }
-  else if (t.dataset.guardar) { const id = Number(t.dataset.guardar); cambiarProducto(id, { precio: Number($(`#precio-${id}`).value), descripcion: $(`#desc-${id}`).value.trim() }, 'Producto actualizado'); }
+  else if (t.dataset.guardar) { const id = Number(t.dataset.guardar); cambiarProducto(id, { precio: Number($(`#precio-${id}`).value), descripcion: $(`#desc-${id}`).value.trim(), seccion: $(`#sec-${id}`).value.trim() }, 'Producto actualizado'); }
   else if (t.dataset.quitar) { cambiarProducto(Number(t.dataset.quitar), { activo: false }, 'Producto quitado'); }
   else if (t.dataset.foto) { fotoPara = Number(t.dataset.foto); $('#fotoInput').value = ''; $('#fotoInput').click(); }
   else if (t.dataset.sinFoto) { quitarFoto(Number(t.dataset.sinFoto)); }
@@ -554,7 +557,7 @@ $('#nuevo').addEventListener('submit', async (e) => {
   e.preventDefault(); $('#pErr').textContent = '';
   try {
     const { producto } = await api('/api/mi-puesto/productos', { method: 'POST', body: {
-      nombre: $('#pNombre').value.trim(), precio: Number($('#pPrecio').value), unidad: $('#pUnidad').value, descripcion: $('#pDesc').value.trim() || null } });
+      nombre: $('#pNombre').value.trim(), precio: Number($('#pPrecio').value), unidad: $('#pUnidad').value, descripcion: $('#pDesc').value.trim() || null, seccion: $('#pSeccion').value.trim() || null } });
     productos.push(producto); pintarProductos(); e.target.reset(); toast('Producto agregado');
   } catch (err) { $('#pErr').textContent = err.message; }
 });

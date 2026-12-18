@@ -1,6 +1,8 @@
 import { $, esc, api, dinero, conectar, iniciales, ic, CATEGORIAS, navCliente, esqueleto, invitarInstalar, estrellas , funciones } from './comun.js';
 
 let cat = '', puestos = [], q = '';
+const filtros = new Set();
+const FILTRO = { abierto: (p) => p.abierto_hoy && !p.pausado_hasta && !p.sin_saldo, domicilio: (p) => p.lleva_domicilio, nuevo: (p) => p.nuevo, transferencia: (p) => p.transferencia };
 const ENVIO_TXT = (p) => (p.lleva_domicilio ? 'Envío a domicilio' : 'Solo para recoger');
 
 $('#nav').innerHTML = navCliente('inicio');
@@ -19,7 +21,7 @@ function coincide(p) {
 }
 
 function pintar() {
-  const lista = puestos.filter(coincide);
+  const lista = puestos.filter((p) => coincide(p) && [...filtros].every((f) => FILTRO[f](p)));
   const abiertos = lista.filter((p) => p.abierto_hoy).length;
   $('#tituloLista').textContent = q ? 'Resultados' : 'Abiertos ahora';
   $('#conteo').textContent = `${abiertos} abierto${abiertos === 1 ? '' : 's'}`;
@@ -32,11 +34,11 @@ function pintar() {
         ${p.logo_id ? `<span class="ini logo" style="background-image:url(/img/p/${p.logo_id})" aria-hidden="true"></span>` : `<span class="ini" style="color:${esc(p.color)}">${esc(iniciales(p.nombre))}</span>`}
       </div>
       <div class="cuerpo">
-        <h3>${esc(p.nombre)}</h3>
+        <h3>${esc(p.nombre)}${p.nuevo ? ' <span class="chip brand nuevo">Nuevo</span>' : ''}</h3>
         <p class="m" style="margin-top:2px">${esc(p.productos.slice(0, 3).map((x) => x.nombre).join(' · ') || 'Sin productos por ahora')}</p>
         <div class="meta">
           ${estrellas(p.calif) ? `<span class="estrella-txt">${estrellas(p.calif)}</span>` : ''}
-          ${p.horario ? `<span>${ic('clock', 16)}${esc(p.horario)}</span>` : ''}
+          ${p.abierto_hoy && p.lleva_domicilio && p.eta ? `<span>${ic('clock', 16)}${esc(p.eta)}</span>` : p.horario ? `<span>${ic('clock', 16)}${esc(p.horario)}</span>` : ''}
           <span>${ic(p.lleva_domicilio ? 'bike' : 'store', 16)}${ENVIO_TXT(p)}</span>
           ${desde != null ? `<span>${ic('money', 16)}Desde ${dinero(desde)}</span>` : ''}
         </div>
@@ -56,6 +58,13 @@ async function cargar() {
 $('#cats').addEventListener('click', (e) => {
   const b = e.target.closest('[data-cat]'); if (!b) return;
   cat = b.dataset.cat; pintarCats(); cargar();
+});
+$('#filtros').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-filtro]'); if (!b) return;
+  const f = b.dataset.filtro;
+  if (filtros.has(f)) filtros.delete(f); else filtros.add(f);
+  b.setAttribute('aria-pressed', filtros.has(f));
+  pintar();
 });
 $('#q').addEventListener('input', (e) => { q = e.target.value.trim(); pintar(); });
 

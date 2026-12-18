@@ -163,15 +163,16 @@ const esquemaProducto = z.object({
   precio: z.number().min(0).max(100000),
   unidad: z.string().max(20).default('pieza'),
   descripcion: z.string().trim().max(200).nullable().optional(),
+  seccion: z.string().trim().max(40).nullable().optional(),
 });
 
 r.post('/productos', ah(async (req, res) => {
   const p = await miPuesto(req);
   const d = validar(esquemaProducto, req.body);
   const x = (await query(
-    `INSERT INTO productos (puesto_id, nombre, precio, unidad, descripcion, orden)
-     VALUES ($1,$2,$3,$4,$5,(SELECT COALESCE(MAX(orden),0)+1 FROM productos WHERE puesto_id = $1)) RETURNING *`,
-    [p.id, d.nombre, d.precio, d.unidad, d.descripcion || null])).rows[0];
+    `INSERT INTO productos (puesto_id, nombre, precio, unidad, descripcion, seccion, orden)
+     VALUES ($1,$2,$3,$4,$5,$6,(SELECT COALESCE(MAX(orden),0)+1 FROM productos WHERE puesto_id = $1)) RETURNING *`,
+    [p.id, d.nombre, d.precio, d.unidad, d.descripcion || null, d.seccion || null])).rows[0];
   emitir('hoy', 'puesto:cambio', { id: p.id });
   res.status(201).json({ producto: x });
 }));
@@ -188,12 +189,13 @@ r.patch('/productos/:id', ah(async (req, res) => {
     `UPDATE productos SET nombre = COALESCE($3, nombre), precio = COALESCE($4, precio), unidad = COALESCE($5, unidad),
             activo = COALESCE($7, activo),
             descripcion = CASE WHEN $10 THEN NULLIF($11, '') ELSE descripcion END,
+            seccion = CASE WHEN $12 THEN NULLIF($13, '') ELSE seccion END,
             existencias = CASE WHEN $8 THEN $9::numeric ELSE existencias END,
             -- Con porciones: 0 = se acabó; más de 0 = hay
             disponible = CASE WHEN $8 AND $9::numeric IS NOT NULL THEN $9::numeric > 0 ELSE COALESCE($6, disponible) END
       WHERE id = $1 AND puesto_id = $2 RETURNING *`,
     [Number(req.params.id), p.id, d.nombre ?? null, d.precio ?? null, d.unidad ?? null, d.disponible ?? null, d.activo ?? null,
-     d.existencias !== undefined, d.existencias ?? null, d.descripcion !== undefined, d.descripcion ?? ''])).rows[0];
+     d.existencias !== undefined, d.existencias ?? null, d.descripcion !== undefined, d.descripcion ?? '', d.seccion !== undefined, d.seccion ?? ''])).rows[0];
   if (!x) throw new HttpError(404, 'Producto no encontrado');
   emitir('hoy', 'puesto:cambio', { id: p.id });
   res.json({ producto: x });

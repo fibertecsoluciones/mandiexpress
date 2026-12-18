@@ -46,6 +46,10 @@ r.get('/config', ah(async (req, res) => {
 r.get('/hoy', ah(async (req, res) => {
   const { rows } = await query(
     `SELECT p.id, p.nombre, p.slug, p.categoria, p.horario, p.abierto_hoy, p.lleva_domicilio, p.color, p.logo_id, p.portada_id,
+            (p.creado > now() - interval '21 days') AS nuevo, (p.pago_cuenta IS NOT NULL AND p.pago_titular IS NOT NULL) AS transferencia,
+            (SELECT ROUND(percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM e.creado - x.creado) / 60))
+               FROM (SELECT id, creado FROM pedidos WHERE puesto_id = p.id AND estado = 'entregado' ORDER BY creado DESC LIMIT 20) x
+               JOIN pedido_eventos e ON e.pedido_id = x.id AND e.estado = 'entregado') AS minutos,
             CASE WHEN p.pausado_hasta > now() THEN p.pausado_hasta END AS pausado_hasta,
             (SELECT json_build_object('promedio', ROUND(AVG(k.estrellas_puesto)::numeric, 1), 'n', COUNT(k.estrellas_puesto))
                FROM calificaciones k WHERE k.puesto_id = p.id) AS calif,
@@ -57,7 +61,7 @@ r.get('/hoy', ah(async (req, res) => {
       ORDER BY p.abierto_hoy DESC, p.nombre`, [req.query.categoria || null]);
   // Puestos sin saldo para la cuota de Mandi: se ven, pero "no disponible por ahora"
   const sin = await puestosSinSaldo(rows.map((x) => x.id), cuotaPuesto());
-  for (const x of rows) x.sin_saldo = sin.has(x.id);
+  for (const x of rows) { x.sin_saldo = sin.has(x.id); x.eta = eta(x.minutos); delete x.minutos; }
   res.json({ puestos: rows });
 }));
 
@@ -73,20 +77,30 @@ r.get('/rescate', ah(async (req, res) => {
   res.json({ productos: rows });
 }));
 
+/** Tiempo estimado "25–35 min": mediana de sus últimas entregas; sin historial, 25–35. */
+function eta(min) {
+  const m = Math.min(60, Math.max(15, Math.round((Number(min) || 25) / 5) * 5));
+  return `${m}–${m + 10} min`;
+}
+
 r.get('/puestos/:slug', ah(async (req, res) => {
   const p = (await query(
     `SELECT id, nombre, slug, categoria, horario, abierto_hoy, lleva_domicilio, color, logo_id, portada_id, direccion, lat, lng,
             pago_cuenta, pago_titular, envio_propio, entrega_propia AS entrega_gratis, CASE WHEN pausado_hasta > now() THEN pausado_hasta END AS pausado_hasta,
             (SELECT json_build_object('promedio', ROUND(AVG(k.estrellas_puesto)::numeric, 1), 'n', COUNT(k.estrellas_puesto))
-               FROM calificaciones k WHERE k.puesto_id = p.id) AS calif
+               FROM calificaciones k WHERE k.puesto_id = p.id) AS calif,
+            (SELECT ROUND(percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM e.creado - x.creado) / 60))
+               FROM (SELECT id, creado FROM pedidos WHERE puesto_id = p.id AND estado = 'entregado' ORDER BY creado DESC LIMIT 20) x
+               JOIN pedido_eventos e ON e.pedido_id = x.id AND e.estado = 'entregado') AS minutos
        FROM puestos p WHERE slug = $1 AND activo`, [req.params.slug])).rows[0];
   if (!p) throw new HttpError(404, 'Ese puesto no existe');
   const productos = (await query(
-    `SELECT id, nombre, descripcion, precio, unidad, foto_id, disponible, opciones, existencias, oferta_precio, oferta_hasta FROM productos
+    `SELECT id, nombre, descripcion, seccion, precio, unidad, foto_id, disponible, opciones, existencias, oferta_precio, oferta_hasta FROM productos
       WHERE puesto_id = $1 AND activo ORDER BY orden, id`, [p.id])).rows;
   // Rescate de cierre: solo se manda si sigue vigente
   for (const x of productos) if (!ofertaActiva(x)) { x.oferta_precio = null; x.oferta_hasta = null; }
-  const { lat, lng, pago_cuenta, pago_titular, envio_propio, entrega_gratis, ...puesto } = p;
+  const { lat, lng, pago_cuenta, pago_titular, envio_propio, entrega_gratis, minutos, ...puesto } = p;
+  puesto.eta = eta(minutos);
   puesto.acepta_transferencia = aceptaTransferencia(p);   // los datos de la cuenta se muestran hasta que se hace el pedido
   // Con mandadito propio (y saldo para la cuota), el puesto entrega y puede fijar su envío.
   // Si no, tarifa de Mandi hasta que el cliente comparta su ubicación.

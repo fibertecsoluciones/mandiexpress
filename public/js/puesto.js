@@ -87,33 +87,43 @@ function pintarTienda() {
   document.title = `${puesto.nombre} · Mandi Express`;
   $('#portada').style.backgroundColor = puesto.color;
   if (puesto.portada_id) Object.assign($('#portada').style, { backgroundImage: `url(/img/p/${puesto.portada_id})`, backgroundSize: 'cover', backgroundPosition: 'center' });
+  const envioTxt = !puesto.lleva_domicilio ? ['Recoger', 'en el puesto'] : puesto.gratis_km ? [puesto.envio_cerca ? dinero(puesto.envio_cerca) : 'Gratis', `envío hasta ${puesto.gratis_km} km`]
+    : puesto.envio_fijo ? [dinero(envio), 'envío'] : [dinero(envio), 'envío desde'];
   $('#info').innerHTML = `
-    <div style="display:flex;gap:12px;align-items:center">
-      ${puesto.logo_id ? `<span class="avatar" style="background:#fff url(/img/p/${puesto.logo_id}) center/cover;border-radius:16px;width:54px;height:54px" aria-hidden="true"></span>`
-        : `<span class="avatar" style="background:${esc(puesto.color)};border-radius:16px;width:54px;height:54px;font-size:1.15rem">${esc(iniciales(puesto.nombre))}</span>`}
-      <div style="flex:1"><h1>${esc(puesto.nombre)}</h1>
-      <span class="chip ${pausado() ? 'warn' : puesto.abierto_hoy ? 'ok' : 'no'}" style="margin-top:6px">${puesto.sin_saldo && puesto.abierto_hoy ? 'No disponible por ahora' : pausado() ? `En pausa · vuelve a las ${horaCorta(puesto.pausado_hasta)}` : puesto.abierto_hoy ? 'Abierto' : 'Cerrado hoy'}</span>
-      ${estrellas(puesto.calif) ? `<span class="chip estrella" style="margin-top:6px">${estrellas(puesto.calif)}</span>` : ''}</div>
+    ${puesto.logo_id ? `<span class="logo-tienda" style="background-image:url(/img/p/${puesto.logo_id})" aria-hidden="true"></span>`
+      : `<span class="logo-tienda" style="color:${esc(puesto.color)}" aria-hidden="true">${esc(iniciales(puesto.nombre))}</span>`}
+    <h1>${esc(puesto.nombre)}</h1>
+    <div class="chips-tienda">
+      <span class="chip ${pausado() ? 'warn' : puesto.abierto_hoy ? 'ok' : 'no'}">${puesto.sin_saldo && puesto.abierto_hoy ? 'No disponible por ahora' : pausado() ? `En pausa · vuelve a las ${horaCorta(puesto.pausado_hasta)}` : puesto.abierto_hoy ? 'Abierto' : 'Cerrado hoy'}</span>
+      ${estrellas(puesto.calif) ? `<span class="chip estrella">${estrellas(puesto.calif)}</span>` : ''}
+      ${puesto.horario ? `<span class="chip">${ic('clock', 14)}${esc(puesto.horario)}</span>` : ''}
     </div>
-    <div class="meta" style="margin-top:14px">
-      ${puesto.horario ? `<span>${ic('clock', 16)}${esc(puesto.horario)}</span>` : ''}
-      <span>${ic(puesto.lleva_domicilio ? 'bike' : 'store', 16)}${!puesto.lleva_domicilio ? 'Solo para recoger'
-        : puesto.gratis_km ? 'Lo entrega el mismo puesto' : puesto.entrega_propia ? `Entrega propia del puesto${puesto.envio_fijo ? ' · ' + dinero(envio) : ''}` : 'Envío según distancia'}</span>
+    <div class="datos-tienda">
+      <div><b>${esc(puesto.eta || '25–35 min').replace(' min', '')}</b><span>minutos</span></div>
+      <div><b>${envioTxt[0]}</b><span>${envioTxt[1]}</span></div>
+      <div><b>Efectivo</b><span>${puesto.acepta_transferencia ? 'o transferencia' : 'al recibir'}</span></div>
     </div>
-    ${puesto.gratis_km ? `<span class="chip propia" style="margin-top:10px">${puesto.envio_cerca ? `🛵 Envío ${dinero(puesto.envio_cerca)} cerca del puesto` : '🎁 Envío gratis cerca del puesto'} (hasta ${puesto.gratis_km} km)</span>`
-      : puesto.entrega_propia ? '<span class="chip propia" style="margin-top:10px">🛵 Este puesto tiene su propio mandadito</span>' : ''}`;
-  $('#productos').innerHTML = productos.map((p) => {
+    ${puesto.entrega_propia && !puesto.gratis_km ? '<span class="chip propia" style="margin-top:10px">🛵 Este puesto tiene su propio mandadito</span>' : ''}`;
+  // Secciones del menú (en el orden en que aparecen)
+  const secs = [...new Set(productos.map((p) => p.seccion || 'Menú'))];
+  $('#secciones').innerHTML = secs.length > 1 ? secs.map((x, i) => `<a href="#sec-${i}" class="${i ? '' : 'activa'}">${esc(x)}</a>`).join('') : '';
+  $('#secciones').classList.toggle('oculto', secs.length < 2);
+  const fila = (p) => {
     const c = enCarrito(p), puede = p.disponible && puesto.abierto_hoy && !pausado(), tope = c >= quedan(p);
     const ctrl = !puede ? `<span class="chip no">${p.disponible ? 'No disponible' : 'Agotado'}</span>`
       // Con opciones: el "+" abre la hoja para elegir salsa, extras…
       : tieneOp(p) ? `<span style="display:flex;align-items:center;gap:6px">${c ? `<span class="chip brand">${c}</span>` : ''}<button type="button" class="mas" data-elegir="${p.id}" aria-label="Agregar ${esc(p.nombre)}">${ic('plus', 22)}</button></span>`
       : c ? `<div class="stepper"><button type="button" data-menos="${p.id}" aria-label="Quitar uno de ${esc(p.nombre)}">${ic('minus', 18)}</button><output>${esc(fmtCant(c, p.unidad))}</output><button type="button" data-mas="${p.id}" aria-label="Agregar ${esc(p.nombre)}" ${tope ? 'disabled' : ''}>${ic('plus', 18)}</button></div>`
         : `<button type="button" class="mas" data-mas="${p.id}" aria-label="Agregar ${esc(p.nombre)}">${ic('plus', 22)}</button>`;
-    return `<div class="prod ${puede ? '' : 'agotado'}">${p.foto_id ? `<img class="prod-foto" src="/img/p/${p.foto_id}" alt="" loading="lazy">` : ''}<div class="txt"><b>${esc(p.nombre)}</b>
+    return `<div class="prod ${puede ? '' : 'agotado'} ${p.foto_id ? 'con-foto' : ''}"><div class="txt"><b>${esc(p.nombre)}</b>
       ${p.descripcion ? `<span class="desc-prod">${esc(p.descripcion)}</span>` : ''}
       <span class="m">${p.unidad !== 'pieza' ? 'Por ' + esc(p.unidad) : 'Por pieza'}${tieneOp(p) ? ' · con opciones' : ''}${p.existencias != null && p.disponible ? ` · <b class="quedan">Quedan ${esc(fmtCant(Number(p.existencias), p.unidad))}</b>` : ''}</span>
       ${enOferta(p) ? `<span class="precio"><s class="m">${dinero(p.precio)}</s> ${dinero(p.oferta_precio)} <span class="chip rescate">🌙 Rescate hasta ${horaCorta(p.oferta_hasta)}</span></span>`
-        : `<span class="precio">${dinero(p.precio)}</span>`}</div>${ctrl}</div>`;
+        : `<span class="precio">${dinero(p.precio)}</span>`}</div><div class="lado">${p.foto_id ? `<img class="prod-foto" src="/img/p/${p.foto_id}" alt="" loading="lazy">` : ''}${ctrl}</div></div>`;
+  };
+  $('#productos').innerHTML = secs.map((x, i) => {
+    const ps = productos.filter((p) => (p.seccion || 'Menú') === x);
+    return `<section class="sec-menu" id="sec-${i}" aria-label="${esc(x)}">${secs.length > 1 ? `<h2>${esc(x)}</h2>` : ''}${ps.map(fila).join('')}</section>`;
   }).join('') || `<div class="vacio">${ic('bag', 40)}<p>Este puesto aún no tiene productos.</p></div>`;
   const n = piezas();
   $('#barra').classList.toggle('oculto', !n);
@@ -184,7 +194,7 @@ const horaCorta = (t) => new Date(t).toLocaleTimeString('es-MX', { hour: 'numeri
 /** Hoja para elegir opciones de un producto (salsa, extras…) y cuántos. */
 function elegirOpciones(p) {
   let n = 1;
-  const h = hoja(`<h2>${esc(p.nombre)}</h2><p class="m">${dinero(precioDe(p))} ${p.unidad !== 'pieza' ? 'por ' + esc(p.unidad) : 'c/u'}${p.existencias != null ? ` · quedan ${Number(p.existencias)}` : ''}</p>
+  const h = hoja(`${p.foto_id ? `<img class="hoja-foto" src="/img/p/${p.foto_id}" alt="">` : ''}<h2>${esc(p.nombre)}</h2>${p.descripcion ? `<p class="m" style="margin-top:4px">${esc(p.descripcion)}</p>` : ''}<p class="m">${dinero(precioDe(p))} ${p.unidad !== 'pieza' ? 'por ' + esc(p.unidad) : 'c/u'}${p.existencias != null ? ` · quedan ${Number(p.existencias)}` : ''}</p>
     ${p.opciones.map((g, gi) => `<fieldset class="grupo-op" style="border:0;padding:0;margin:16px 0 0"><legend><h3>${esc(g.nombre)}<small>${g.obligatorio ? 'Obligatorio' : 'Opcional'}${g.tipo === 'varias' ? ' · puedes elegir varias' : ' · elige una'}</small></h3></legend>
       ${g.opciones.map((o, oi) => `<label class="op-fila"><input type="${g.tipo === 'una' ? 'radio' : 'checkbox'}" name="g${gi}" value="${oi}"><span>${esc(o.nombre)}</span>${Number(o.precio) ? `<b>+${dinero(o.precio)}</b>` : ''}</label>`).join('')}</fieldset>`).join('')}
     <p class="err" id="opErr" style="margin-top:10px"></p>
@@ -419,3 +429,12 @@ if (c) {
 }
 function mostrarCamposDatos() { $('#datosYa').classList.add('oculto'); $('#datosCampos').classList.remove('oculto'); }
 cargar();
+
+/* La pestaña de la sección que estás viendo se marca sola */
+addEventListener('scroll', () => {
+  const tabs = [...document.querySelectorAll('#secciones a')]; if (!tabs.length) return;
+  let act = 0;
+  document.querySelectorAll('.sec-menu').forEach((el, i) => { if (el.getBoundingClientRect().top < 140) act = i; });
+  tabs.forEach((t, i) => t.classList.toggle('activa', i === act));
+  const nav = $('#secciones'); nav.scrollLeft = tabs[act].offsetLeft - 16;
+}, { passive: true });
