@@ -226,6 +226,7 @@ async function cargarUsuarios() {
     <span class="txt"><button type="button" class="btn-ficha" data-ficha="${u.id}">${esc(u.nombre)}</button>${u.estado === 'rechazado' ? ' <span class="chip no">rechazado</span>' : ''}${sinVerificar(u) ? ` <span class="chip warn">${u.ine_foto_id ? 'INE por revisar' : 'sin INE'}</span>` : ''}<br><span class="m">${ROL[u.rol]}${u.puesto_nombre ? ` de ${esc(u.puesto_nombre)}` : ''}${u.mi_puesto ? ` · ${esc(u.mi_puesto)}` : ''} · ${esc(u.telefono)}${u.localidad ? ` · ${esc(u.localidad)}` : (u.rol === 'repartidor' ? ' · <b style="color:#b54708">sin localidad</b>' : '')}</span>
       ${u.rol === 'repartidor' && estrellas(u.calif) ? `<span class="estrella-txt" style="margin-top:6px;display:inline-block">${estrellas(u.calif)}</span> ` : ''}
       ${u.rol === 'repartidor' ? (u.foto_id ? `<button type="button" class="ghost sm" data-quitar-foto="${u.id}" style="margin-top:6px">Quitar foto</button>` : '<span class="chip warn" style="margin-top:6px">sin foto</span>') : ''}
+      <button type="button" class="ghost sm" data-borrar="${u.id}" style="margin-top:6px;color:#b42318">Eliminar</button>
       ${sinVerificar(u) ? `<button type="button" class="ghost sm" data-ver="${u.id}" data-acc="persona" style="margin-top:6px">Lo vi en persona</button>` : ''}
       ${u.rol === 'repartidor' ? `<select class="sm" data-liga="${u.id}" aria-label="Puesto de ${esc(u.nombre)}" style="margin-top:6px;width:auto;min-height:34px;padding:4px 8px">${opcionesPuesto(u.puesto_id)}</select>` : ''}</span>
     <button class="toggle-hay ${u.activo ? 'on' : 'off'}" data-u="${u.id}">${u.activo ? 'Activo' : 'Bloqueado'}</button></div>`).join('');
@@ -234,6 +235,15 @@ async function cargarUsuarios() {
 }
 $('#usuarios').addEventListener('click', async (e) => {
   const v = e.target.closest('[data-ver]'); if (v) { verificar(v); return; }
+  const del = e.target.closest('[data-borrar]');
+  if (del) {
+    const u = usuarios.find((x) => x.id === Number(del.dataset.borrar));
+    if (!(await confirmar({ titulo: `¿Eliminar a ${u?.nombre || 'esta cuenta'}?`, texto: 'Se borra la cuenta, su puesto, su menú y sus fotos. No se puede deshacer. Solo funciona si nunca tuvo pedidos ni recargas.', si: 'Sí, eliminar' }))) return;
+    del.disabled = true;
+    try { await api(`/api/admin/usuarios/${del.dataset.borrar}`, { method: 'DELETE' }); toast('Cuenta eliminada'); await cargarUsuarios(); }
+    catch (err) { toast(err.message); del.disabled = false; }
+    return;
+  }
   const q = e.target.closest('[data-quitar-foto]');
   if (q) {
     if (!(await confirmar({ titulo: '¿Quitar su foto?', texto: 'No podrá tomar mandaditos hasta que suba otra desde su app.', si: 'Sí, quitar', peligro: true }))) return;

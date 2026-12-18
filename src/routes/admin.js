@@ -249,6 +249,32 @@ r.post('/usuarios/:id/verificacion/:acc(verificar|persona|repetir)', ah(async (r
   res.json({ ok: true });
 }));
 
+/** Eliminar una cuenta SIN pedidos ni recargas (pruebas, duplicados, registros por error).
+ *  Borra la cuenta, su puesto, su menú, su bono y sus fotos. Si ya tuvo pedidos o recargas, solo se puede bloquear. */
+r.delete('/usuarios/:id', ah(async (req, res) => {
+  const id = Number(req.params.id);
+  const imgs = await tx(async (c) => {
+    const u = (await c.query(`SELECT id, foto_id, ine_foto_id, selfie_ine_id FROM usuarios WHERE id = $1 AND rol IN ('vendedor','repartidor') FOR UPDATE`, [id])).rows[0];
+    if (!u) throw new HttpError(404, 'Usuario no encontrado');
+    const ps = (await c.query('SELECT id FROM puestos WHERE usuario_id = $1', [id])).rows.map((x) => x.id);
+    const ped = await c.query('SELECT 1 FROM pedidos WHERE repartidor_id = $1 OR puesto_id = ANY($2::int[]) LIMIT 1', [id, ps]);
+    if (ped.rowCount) throw new HttpError(409, 'Ya tiene pedidos, así que no se puede eliminar (se perdería el historial). Mejor bloquéalo.');
+    const rec = await c.query(`SELECT 1 FROM movimientos_saldo WHERE (repartidor_id = $1 OR puesto_id = ANY($2::int[])) AND tipo = 'recarga' AND estado <> 'rechazado' LIMIT 1`, [id, ps]);
+    if (rec.rowCount) throw new HttpError(409, 'Ya hizo recargas, así que no se puede eliminar. Mejor bloquéalo.');
+    const fotos = [u.foto_id, u.ine_foto_id, u.selfie_ine_id,
+      ...(await c.query('SELECT foto_id FROM productos WHERE puesto_id = ANY($1::int[]) AND foto_id IS NOT NULL', [ps])).rows.map((x) => x.foto_id),
+      ...(await c.query('SELECT comprobante_id FROM movimientos_saldo WHERE (repartidor_id = $1 OR puesto_id = ANY($2::int[])) AND comprobante_id IS NOT NULL', [id, ps])).rows.map((x) => x.comprobante_id)];
+    await c.query('DELETE FROM movimientos_saldo WHERE repartidor_id = $1 OR puesto_id = ANY($2::int[])', [id, ps]);
+    await c.query('DELETE FROM ubicaciones WHERE repartidor_id = $1', [id]);
+    await c.query('DELETE FROM puestos WHERE id = ANY($1::int[])', [ps]);           // borra también menú, calificaciones y ubicaciones del puesto
+    await c.query('DELETE FROM usuarios WHERE id = $1', [id]);
+    await c.query(`DELETE FROM session WHERE (sess::jsonb -> 'usuario' ->> 'id') = $1`, [String(id)]);  // cierra su sesión
+    return fotos.filter(Boolean);
+  });
+  for (const img of imgs) await borrarImagen(img).catch(() => {});
+  res.json({ ok: true });
+}));
+
 r.patch('/usuarios/:id', ah(async (req, res) => {
   const d = validar(z.object({
     activo: z.boolean().optional(),
