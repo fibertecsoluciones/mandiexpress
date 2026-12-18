@@ -8,7 +8,7 @@ import { requiere } from '../middleware/auth.js';
 import { cambiarEstado, detallePedidos, hoySQL, TZ, confirmarPago, soltarPedido, cuotaServicio } from '../services/pedidos.js';
 import { estadoDeCuenta, solicitarRecarga, saldoDe, reglasSaldo } from '../services/saldo.js';
 import { cuotaPuesto } from '../envio.js';
-import { guardarImagen, borrarImagen } from '../services/imagenes.js';
+import { guardarImagen, borrarImagen, ponerImagenPuesto } from '../services/imagenes.js';
 import { emitir } from '../sockets.js';
 import { limpiarGrupos } from '../services/opciones.js';
 import { moverAmbulante, terminarRuta, llamadosDelPuesto, responderLlamado, cuotaAmbulante, VIGENCIA_MIN } from '../services/ambulantes.js';
@@ -197,6 +197,20 @@ r.patch('/productos/:id', ah(async (req, res) => {
   if (!x) throw new HttpError(404, 'Producto no encontrado');
   emitir('hoy', 'puesto:cambio', { id: p.id });
   res.json({ producto: x });
+}));
+
+/* ---------- logo y portada del puesto ---------- */
+r.put('/imagen/:tipo(logo|portada)', express.raw({ type: ['image/jpeg', 'image/webp', 'image/png'], limit: '900kb' }), ah(async (req, res) => {
+  const p = await miPuesto(req);
+  const id = await ponerImagenPuesto(p.id, req.params.tipo, req.body, req.get('content-type'));
+  emitir('hoy', 'puesto:cambio', { id: p.id });
+  res.json({ [req.params.tipo + '_id']: id });
+}));
+r.delete('/imagen/:tipo(logo|portada)', ah(async (req, res) => {
+  const p = await miPuesto(req);
+  await ponerImagenPuesto(p.id, req.params.tipo, null);
+  emitir('hoy', 'puesto:cambio', { id: p.id });
+  res.json({ [req.params.tipo + '_id']: null });
 }));
 
 /* ---------- fotos de productos ---------- */

@@ -45,7 +45,7 @@ r.get('/config', ah(async (req, res) => {
 /** ¿Qué hay hoy? Puestos activos (abiertos primero) con sus productos disponibles. */
 r.get('/hoy', ah(async (req, res) => {
   const { rows } = await query(
-    `SELECT p.id, p.nombre, p.slug, p.categoria, p.horario, p.abierto_hoy, p.lleva_domicilio, p.color,
+    `SELECT p.id, p.nombre, p.slug, p.categoria, p.horario, p.abierto_hoy, p.lleva_domicilio, p.color, p.logo_id, p.portada_id,
             CASE WHEN p.pausado_hasta > now() THEN p.pausado_hasta END AS pausado_hasta,
             (SELECT json_build_object('promedio', ROUND(AVG(k.estrellas_puesto)::numeric, 1), 'n', COUNT(k.estrellas_puesto))
                FROM calificaciones k WHERE k.puesto_id = p.id) AS calif,
@@ -75,7 +75,7 @@ r.get('/rescate', ah(async (req, res) => {
 
 r.get('/puestos/:slug', ah(async (req, res) => {
   const p = (await query(
-    `SELECT id, nombre, slug, categoria, horario, abierto_hoy, lleva_domicilio, color, direccion, lat, lng,
+    `SELECT id, nombre, slug, categoria, horario, abierto_hoy, lleva_domicilio, color, logo_id, portada_id, direccion, lat, lng,
             pago_cuenta, pago_titular, envio_propio, entrega_propia AS entrega_gratis, CASE WHEN pausado_hasta > now() THEN pausado_hasta END AS pausado_hasta,
             (SELECT json_build_object('promedio', ROUND(AVG(k.estrellas_puesto)::numeric, 1), 'n', COUNT(k.estrellas_puesto))
                FROM calificaciones k WHERE k.puesto_id = p.id) AS calif

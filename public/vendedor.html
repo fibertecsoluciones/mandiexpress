@@ -55,6 +55,15 @@
       <div class="item" data-f="ambulantes" style="padding:12px 0 4px;border:0"><span class="txt"><b>Vendo en ruta</b><br><span class="m">Elotero, pan en bici, triciclo… Tus clientes te ven en el mapa y te llaman a su calle</span></span><button type="button" class="switch" id="ambulante" aria-pressed="false" aria-label="Vendo en ruta"></button></div>
       <button class="pri blk" style="margin-top:16px">Guardar cambios</button>
     </form>
+    <div class="panel" id="imagenes">
+      <h2>Logo y portada</h2>
+      <p class="m" style="margin:-4px 0 12px">Así te reconocen tus clientes en Mandi.</p>
+      <div class="img-puesto">
+        <div><div class="prev-logo" id="prevLogo"></div><button type="button" class="out sm" data-img="logo">Subir logo</button><button type="button" class="ghost sm oculto" data-quitar-img="logo">Quitar</button></div>
+        <div style="flex:1"><div class="prev-portada" id="prevPortada"></div><button type="button" class="out sm" data-img="portada">Subir portada</button><button type="button" class="ghost sm oculto" data-quitar-img="portada">Quitar</button></div>
+      </div>
+      <input type="file" accept="image/*" id="imgInput" class="oculto">
+    </div>
     <div class="panel" id="ubicacion"></div>
     <div class="panel" id="propio"></div>
     <div class="panel oculto" id="saldoPuesto"></div>

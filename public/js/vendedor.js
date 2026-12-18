@@ -36,6 +36,7 @@ function pintarPuesto() {
   $('#estadoTxt').textContent = !puesto.abierto_hoy ? 'Cerrado por hoy' : pausado ? 'En pausa' : 'Recibiendo pedidos';
   pintarPausa();
   $('#horario').value = puesto.horario || '';
+  pintarImagenes();
   domicilio = puesto.lleva_domicilio;
   $('#ambulante').setAttribute('aria-pressed', !!puesto.ambulante);
   pintarRuta();
@@ -475,6 +476,34 @@ async function reducirFoto(archivo, max = 900) {
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
   return new Promise((ok, mal) => c.toBlob((b) => (b ? ok(b) : mal(new Error('No se pudo preparar la foto'))), 'image/jpeg', 0.82));
 }
+/* ---------- logo y portada del puesto ---------- */
+let imgPara = null;
+function pintarImagenes() {
+  if (!puesto) return;
+  $('#prevLogo').style.backgroundImage = puesto.logo_id ? `url(/img/p/${puesto.logo_id})` : '';
+  $('#prevLogo').textContent = puesto.logo_id ? '' : iniciales(puesto.nombre);
+  $('#prevPortada').style.backgroundImage = puesto.portada_id ? `url(/img/p/${puesto.portada_id})` : '';
+  for (const t of ['logo', 'portada']) document.querySelector(`[data-quitar-img="${t}"]`).classList.toggle('oculto', !puesto[t + '_id']);
+}
+$('#imagenes').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-img]');
+  if (b) { imgPara = b.dataset.img; $('#imgInput').value = ''; $('#imgInput').click(); return; }
+  const q = e.target.closest('[data-quitar-img]'); if (!q) return;
+  try { await api(`/api/mi-puesto/imagen/${q.dataset.quitarImg}`, { method: 'DELETE' }); puesto[q.dataset.quitarImg + '_id'] = null; pintarImagenes(); toast('Listo'); }
+  catch (err) { toast(err.message); }
+});
+$('#imgInput').addEventListener('change', async (e) => {
+  const archivo = e.target.files?.[0]; if (!archivo || !imgPara) return;
+  const tipo = imgPara; imgPara = null;
+  try {
+    const blob = await reducirFoto(archivo, tipo === 'logo' ? 500 : 1400);
+    const r = await fetch(`/api/mi-puesto/imagen/${tipo}`, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'No se pudo subir la imagen');
+    puesto[tipo + '_id'] = d[tipo + '_id']; pintarImagenes(); toast(tipo === 'logo' ? '¡Tu logo quedó!' : '¡Tu portada quedó!');
+  } catch (err) { toast(err.message); }
+});
+
 $('#fotoInput').addEventListener('change', async (e) => {
   const archivo = e.target.files?.[0]; if (!archivo || !fotoPara) return;
   const id = fotoPara; fotoPara = null;

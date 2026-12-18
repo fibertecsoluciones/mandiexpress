@@ -27,9 +27,9 @@ function pintar() {
   $('#tiendas').innerHTML = lista.map((p) => {
     const desde = p.productos.length ? Math.min(...p.productos.map((x) => x.precio)) : null;
     return `<a class="tienda ${p.abierto_hoy ? '' : 'cerrada'}" href="/${esc(p.slug)}">
-      <div class="portada" style="background-color:${esc(p.color)}${p.foto_id ? `;background-image:url(/img/p/${p.foto_id});background-size:cover;background-position:center` : ''}">
+      <div class="portada" style="background-color:${esc(p.color)}${p.portada_id || p.foto_id ? `;background-image:url(/img/p/${p.portada_id || p.foto_id});background-size:cover;background-position:center` : ''}">
         <span class="badge chip ${(p.pausado_hasta || p.sin_saldo) && p.abierto_hoy ? 'warn' : p.abierto_hoy ? 'ok' : 'no'}">${p.sin_saldo && p.abierto_hoy ? 'No disponible' : p.pausado_hasta && p.abierto_hoy ? 'En pausa' : p.abierto_hoy ? 'Abierto' : 'Cerrado hoy'}</span>
-        <span class="ini" style="color:${esc(p.color)}">${esc(iniciales(p.nombre))}</span>
+        ${p.logo_id ? `<span class="ini logo" style="background-image:url(/img/p/${p.logo_id})" aria-hidden="true"></span>` : `<span class="ini" style="color:${esc(p.color)}">${esc(iniciales(p.nombre))}</span>`}
       </div>
       <div class="cuerpo">
         <h3>${esc(p.nombre)}</h3>

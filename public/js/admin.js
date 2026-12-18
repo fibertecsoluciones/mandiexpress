@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, toast, requiereRol, salir, ESTADOS, ic, iniciales, confirmar, estrellas, opcionesCategoria, CATEGORIAS } from './comun.js';
+import { $, esc, api, dinero, toast, requiereRol, salir, ESTADOS, ic, iniciales, confirmar, estrellas, opcionesCategoria, CATEGORIAS, reducirFoto } from './comun.js';
 import { iniciarNumeros, cargarNumeros } from './admin-numeros.js';
 if (document.querySelector('#puCat')) document.querySelector('#puCat').innerHTML = opcionesCategoria('comida');
 
@@ -96,6 +96,7 @@ export async function abrirFicha(id) {
         ${dato('Verificado', u.verificado_at ? `Sí, ${u.verificado_como === 'persona' ? 'en persona' : 'con INE'} · ${fFecha(u.verificado_at)}` : (u.ine_enviada ? 'INE por revisar' : 'No, sin INE'))}
         ${esP ? '' : dato('Vehículo', esc(VEH[u.vehiculo] || '—')) + dato('Localidad', esc(u.localidad || 'sin localidad'))}
         ${p ? dato('Categoría', esc(CAT[p.categoria] || p.categoria)) + dato('Dirección', esc(p.direccion || '')) + dato('Horario', esc(p.horario || '')) + dato('Entrega', p.entrega_propia ? `Él entrega (cerca ${Number(p.envio_propio) ? dinero(p.envio_propio) : 'gratis'})` : 'Repartidores de Mandi')
+          + dato('Logo y portada', `<span style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${p.logo_id ? `<img src="/img/p/${p.logo_id}" alt="Logo" style="width:40px;height:40px;border-radius:10px;object-fit:cover">` : ''}<button type="button" class="out sm" data-subir-img="logo" data-puesto="${p.id}" data-uid="${u.id}">Subir logo</button><button type="button" class="out sm" data-subir-img="portada" data-puesto="${p.id}" data-uid="${u.id}">Subir portada</button></span>`)
           + dato('Link', `<a href="/${esc(p.slug)}" target="_blank" rel="noopener">/${esc(p.slug)}</a>`) + (p.lat != null ? dato('Mapa', `<a href="https://www.google.com/maps?q=${p.lat},${p.lng}" target="_blank" rel="noopener">Ver ubicación</a>`) : '') : ''}
       </div></div>
     <div class="kpis">
@@ -114,6 +115,20 @@ export async function abrirFicha(id) {
     ${c.comentarios.length ? `<div class="panel"><h2>Comentarios de clientes</h2>${c.comentarios.map((k) => `<div class="prop"><span>${esc(k.comentario)}</span><b>★ ${k.estrellas ?? '—'}</b></div>`).join('')}</div>` : ''}`;
 }
 $('#fichaCerrar').addEventListener('click', () => $('#ficha').close());
+$('#fichaCuerpo').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-subir-img]'); if (!b) return;
+  const inp = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*' });
+  inp.addEventListener('change', async () => {
+    const f = inp.files?.[0]; if (!f) return;
+    try {
+      const blob = await (await fetch(await reducirFoto(f, b.dataset.subirImg === 'logo' ? 500 : 1400))).blob();
+      const r = await fetch(`/api/admin/puestos/${b.dataset.puesto}/imagen/${b.dataset.subirImg}`, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'No se pudo subir');
+      toast(b.dataset.subirImg === 'logo' ? 'Logo subido' : 'Portada subida'); abrirFicha(b.dataset.uid);
+    } catch (err) { toast(err.message); }
+  });
+  inp.click();
+});
 $('#ficha').addEventListener('click', (e) => { if (e.target === $('#ficha')) $('#ficha').close(); });
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-ficha]'); if (b) { e.preventDefault(); abrirFicha(b.dataset.ficha); } });
 

@@ -86,9 +86,11 @@ const piezas = () => (enGrupo() ? grupo.slugs.reduce((s, sl) => s + piezasDe(lin
 function pintarTienda() {
   document.title = `${puesto.nombre} · Mandi Express`;
   $('#portada').style.backgroundColor = puesto.color;
+  if (puesto.portada_id) Object.assign($('#portada').style, { backgroundImage: `url(/img/p/${puesto.portada_id})`, backgroundSize: 'cover', backgroundPosition: 'center' });
   $('#info').innerHTML = `
     <div style="display:flex;gap:12px;align-items:center">
-      <span class="avatar" style="background:${esc(puesto.color)};border-radius:16px;width:54px;height:54px;font-size:1.15rem">${esc(iniciales(puesto.nombre))}</span>
+      ${puesto.logo_id ? `<span class="avatar" style="background:#fff url(/img/p/${puesto.logo_id}) center/cover;border-radius:16px;width:54px;height:54px" aria-hidden="true"></span>`
+        : `<span class="avatar" style="background:${esc(puesto.color)};border-radius:16px;width:54px;height:54px;font-size:1.15rem">${esc(iniciales(puesto.nombre))}</span>`}
       <div style="flex:1"><h1>${esc(puesto.nombre)}</h1>
       <span class="chip ${pausado() ? 'warn' : puesto.abierto_hoy ? 'ok' : 'no'}" style="margin-top:6px">${puesto.sin_saldo && puesto.abierto_hoy ? 'No disponible por ahora' : pausado() ? `En pausa · vuelve a las ${horaCorta(puesto.pausado_hasta)}` : puesto.abierto_hoy ? 'Abierto' : 'Cerrado hoy'}</span>
       ${estrellas(puesto.calif) ? `<span class="chip estrella" style="margin-top:6px">${estrellas(puesto.calif)}</span>` : ''}</div>

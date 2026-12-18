@@ -47,8 +47,9 @@ export async function servirImagen(req, res, next) {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) return res.status(404).end();
-    // Solo fotos de productos: la INE, las selfies, los comprobantes y las fotos de repartidores nunca salen por aquí
-    const r = await query('SELECT i.datos, i.tipo FROM imagenes i WHERE i.id = $1 AND EXISTS (SELECT 1 FROM productos p WHERE p.foto_id = i.id)', [id]);
+    // Solo fotos de productos y logos/portadas de puestos: la INE, las selfies, los comprobantes y las fotos de repartidores nunca salen por aquí
+    const r = await query(`SELECT i.datos, i.tipo FROM imagenes i WHERE i.id = $1 AND (EXISTS (SELECT 1 FROM productos p WHERE p.foto_id = i.id)
+                                 OR EXISTS (SELECT 1 FROM puestos pu WHERE pu.logo_id = i.id OR pu.portada_id = i.id))`, [id]);
     if (!r.rowCount) return res.status(404).end();
     res.set({ 'Content-Type': r.rows[0].tipo, 'Cache-Control': 'public, max-age=31536000, immutable' });
     res.send(r.rows[0].datos);
@@ -68,4 +69,14 @@ export async function servirImagenPrivada(req, res, next) {
     res.set({ 'Content-Type': r.rows[0].tipo, 'Cache-Control': 'private, no-store' });
     res.send(r.rows[0].datos);
   } catch (e) { next(e); }
+}
+
+/** Cambia el logo o la portada de un puesto (tipo: 'logo' | 'portada'); borra la imagen anterior. */
+export async function ponerImagenPuesto(puestoId, tipo, datos, mime) {
+  const col = tipo === 'logo' ? 'logo_id' : 'portada_id';
+  const antes = (await query(`SELECT ${col} AS id FROM puestos WHERE id = $1`, [puestoId])).rows[0];
+  const nueva = datos ? await guardarImagen(datos, mime) : null;
+  await query(`UPDATE puestos SET ${col} = $2 WHERE id = $1`, [puestoId, nueva]);
+  if (antes?.id) await borrarImagen(antes.id);
+  return nueva;
 }

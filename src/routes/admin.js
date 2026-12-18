@@ -9,7 +9,8 @@ import { detallePedidos, hoySQL, TZ, entregarSinCodigo } from '../services/pedid
 import { emitir } from '../sockets.js';
 import { darBono, resolverRecarga, ajustarSaldo, saldoDe, movimientos } from '../services/saldo.js';
 import { SLUGS_RESERVADOS } from './auth.js';
-import { borrarImagen } from '../services/imagenes.js';
+import { borrarImagen, ponerImagenPuesto } from '../services/imagenes.js';
+import express from 'express';
 import { guardarVisitas, visitantesRecientes } from '../services/visitas.js';
 import { repartidoresEnLinea, enLinea } from '../sockets.js';
 
@@ -109,6 +110,15 @@ r.get('/en-vivo', ah(async (req, res) => {
     pedidos: curso, en_curso: ped.rows.reduce((s, x) => s + x.n, 0), visitantes_30min: visitantesRecientes(), en_linea: linea });
 }));
 
+/* ---------- logo y portada de un puesto (el admin se los sube) ---------- */
+r.put('/puestos/:id/imagen/:tipo(logo|portada)', express.raw({ type: ['image/jpeg', 'image/webp', 'image/png'], limit: '900kb' }), ah(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!(await query('SELECT 1 FROM puestos WHERE id = $1', [id])).rowCount) throw new HttpError(404, 'Puesto no encontrado');
+  const img = await ponerImagenPuesto(id, req.params.tipo, req.body, req.get('content-type'));
+  emitir('hoy', 'puesto:cambio', { id });
+  res.json({ [req.params.tipo + '_id']: img });
+}));
+
 /* ---------- ficha completa de un repartidor o puesto ---------- */
 r.get('/usuarios/:id/ficha', ah(async (req, res) => {
   const id = Number(req.params.id);
@@ -117,7 +127,7 @@ r.get('/usuarios/:id/ficha', ah(async (req, res) => {
                             FROM usuarios WHERE id = $1 AND rol IN ('vendedor','repartidor')`, [id])).rows[0];
   if (!u) throw new HttpError(404, 'Usuario no encontrado');
   const esPuesto = u.rol === 'vendedor';
-  const pu = esPuesto ? (await query(`SELECT id, nombre, slug, categoria, direccion, horario, lat, lng, activo, abierto_hoy, entrega_propia, envio_propio
+  const pu = esPuesto ? (await query(`SELECT id, logo_id, portada_id, nombre, slug, categoria, direccion, horario, lat, lng, activo, abierto_hoy, entrega_propia, envio_propio
                                          FROM puestos WHERE usuario_id = $1 ORDER BY id LIMIT 1`, [id])).rows[0] : null;
   const cuenta = esPuesto ? (pu ? { puesto_id: pu.id } : null) : { repartidor_id: id };
   const donde = esPuesto ? 'p.puesto_id = $1' : 'p.repartidor_id = $1';

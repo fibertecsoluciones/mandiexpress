@@ -496,3 +496,10 @@ html:not(.f-repartidorPropio) [data-f="repartidorPropio"]{display:none!important
 .dlg-pin::backdrop{background:rgba(20,17,26,.55)}
 
 .desc-prod{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:.82rem;color:var(--ink-2);line-height:1.3;margin:2px 0}
+
+/* logo y portada del puesto */
+.img-puesto{display:flex;gap:14px;align-items:flex-start}
+.img-puesto>div{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.prev-logo{width:84px;height:84px;border-radius:20px;background:var(--bg) center/cover;display:grid;place-items:center;font-weight:900;color:var(--mute);font-size:1.3rem;border:2px dashed var(--line)}
+.prev-portada{width:100%;height:84px;border-radius:16px;background:var(--bg) center/cover;border:2px dashed var(--line)}
+.portada .ini.logo{background-size:cover;background-position:center;color:transparent}
