@@ -238,6 +238,7 @@ function filaUsuario(u) {
     sinVerificar(u) ? `<button type="button" class="ghost sm" data-ver="${u.id}" data-acc="persona">Lo vi en persona</button>` : '',
     u.rol === 'repartidor' && u.foto_id ? `<button type="button" class="ghost sm" data-quitar-foto="${u.id}">Quitar foto</button>` : '',
     u.rol === 'repartidor' ? `<select class="sm" data-liga="${u.id}" aria-label="Puesto de ${esc(u.nombre)}">${opcionesPuesto(u.puesto_id)}</select>` : '',
+    `<button type="button" class="ghost sm" data-pin="${u.id}">Cambiar PIN</button>`,
     u.rol !== 'admin' ? `<button type="button" class="ghost sm" data-u="${u.id}">${u.activo ? 'Bloquear' : 'Desbloquear'}</button>` : '',
     u.rol !== 'admin' ? `<button type="button" class="ghost sm" data-borrar="${u.id}" style="color:#b42318">Eliminar</button>` : '',
   ].join('');
@@ -283,6 +284,16 @@ $('#usuarios').addEventListener('click', async (e) => {
     del.disabled = true;
     try { await api(`/api/admin/usuarios/${del.dataset.borrar}`, { method: 'DELETE' }); toast('Cuenta eliminada'); await cargarUsuarios(); }
     catch (err) { toast(err.message); del.disabled = false; }
+    return;
+  }
+  const pb = e.target.closest('[data-pin]');
+  if (pb) {
+    const u = usuarios.find((x) => x.id === Number(pb.dataset.pin));
+    const pin = (prompt(`Nuevo PIN para ${u?.nombre || 'esta cuenta'} (4 a 6 números):`) || '').trim();
+    if (!pin) return;
+    if (!/^\d{4,6}$/.test(pin)) { toast('El PIN debe ser de 4 a 6 números'); return; }
+    try { await api(`/api/admin/usuarios/${pb.dataset.pin}`, { method: 'PATCH', body: { pin } }); toast(`Listo. Pásale su nuevo PIN: ${pin}`); }
+    catch (err) { toast(err.message); }
     return;
   }
   const q = e.target.closest('[data-quitar-foto]');
