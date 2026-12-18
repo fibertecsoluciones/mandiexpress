@@ -13,15 +13,22 @@
 </head>
 <body>
 <div class="app con-nav">
-  <header class="home-head">
-    <div class="marca"><span class="logo">M</span>Mandi Express</div>
-    <div class="loc" id="loc"></div>
-    <h1>¿Qué se te antoja hoy?</h1>
-    <label class="buscar" for="q"><span id="icBuscar"></span><input id="q" type="search" placeholder="Busca tamales, pan, verdura…" autocomplete="off" aria-label="Buscar"></label>
+  <header class="home-top">
+    <div class="top-fila">
+      <div class="loc2" id="loc"></div>
+      <a class="carrito-top oculto" id="carritoTop" aria-label="Tu carrito"></a>
+    </div>
+    <form class="buscar2" id="buscarForm" role="search">
+      <span id="icBuscar"></span>
+      <input id="q" type="search" placeholder="Buscar negocios o comida" autocomplete="off" aria-label="Buscar">
+      <button type="submit">Buscar</button>
+    </form>
   </header>
 
   <div id="enCurso" aria-live="polite"></div>
   <div class="cats" id="cats" role="group" aria-label="Categorías"></div>
+
+  <div id="destacados"></div>
 
   <a class="banner" href="/mandadito" id="banner" data-f="mandaditoLibre">
     <span class="bici" id="icBici"></span>
@@ -32,12 +39,13 @@
 
   <div class="filtros" id="filtros" role="group" aria-label="Filtros">
     <button type="button" data-filtro="abierto" aria-pressed="false">Abierto ahora</button>
+    <button type="button" data-filtro="rapido" aria-pressed="false" id="fRapido">En 30 min</button>
     <button type="button" data-filtro="domicilio" aria-pressed="false">A domicilio</button>
     <button type="button" data-filtro="nuevo" aria-pressed="false">Nuevos</button>
     <button type="button" data-filtro="transferencia" aria-pressed="false">Transferencia</button>
   </div>
   <div class="sec"><h2 id="tituloLista">Abiertos ahora</h2><span class="m" id="conteo"></span></div>
-  <div class="tiendas" id="tiendas"></div>
+  <div class="tiendas lista2" id="tiendas"></div>
   <div id="instalar" style="padding:0 16px"></div>
   <div id="nav"></div>
 </div>

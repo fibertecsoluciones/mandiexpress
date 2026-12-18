@@ -2,13 +2,25 @@ import { $, esc, api, dinero, conectar, iniciales, ic, CATEGORIAS, navCliente, e
 
 let cat = '', puestos = [], q = '';
 const filtros = new Set();
-const FILTRO = { abierto: (p) => p.abierto_hoy && !p.pausado_hasta && !p.sin_saldo, domicilio: (p) => p.lleva_domicilio, nuevo: (p) => p.nuevo, transferencia: (p) => p.transferencia };
+const FILTRO = { rapido: (p) => p.lleva_domicilio && parseInt(p.eta, 10) <= 25, abierto: (p) => p.abierto_hoy && !p.pausado_hasta && !p.sin_saldo, domicilio: (p) => p.lleva_domicilio, nuevo: (p) => p.nuevo, transferencia: (p) => p.transferencia };
 const ENVIO_TXT = (p) => (p.lleva_domicilio ? 'Envío a domicilio' : 'Solo para recoger');
 
 $('#nav').innerHTML = navCliente('inicio');
 $('#icBuscar').innerHTML = ic('search');
 $('#icBici').innerHTML = ic('bike', 30);
-$('#loc').innerHTML = `${ic('pin', 18)}<span>Tu colonia</span>`;
+$('#loc').innerHTML = `${ic('pin', 22)}<span>Cuichapa y Tlacuilolapan</span>`;
+$('#buscarForm').addEventListener('submit', (e) => { e.preventDefault(); $('#q').blur(); $('#tituloLista').scrollIntoView({ behavior: 'smooth' }); });
+/* Carrito arriba a la derecha: lleva al puesto donde dejaste cosas */
+(() => {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i), m = /^carrito:([^:]+)$/.exec(k || ''); if (!m) continue;
+      const n = Object.values(JSON.parse(localStorage.getItem(k)) || {}).reduce((a, b) => a + Number(b || 0), 0)
+        + (JSON.parse(localStorage.getItem(k + ':op')) || []).reduce((a, b) => a + Number(b.c || 0), 0);
+      if (n > 0) { Object.assign($('#carritoTop'), { href: '/' + m[1], innerHTML: `${ic('bag', 26)}<span class="num">${n}</span>` }); $('#carritoTop').classList.remove('oculto'); break; }
+    }
+  } catch { /* sin almacenamiento */ }
+})();
 
 function pintarCats() {
   $('#cats').innerHTML = CATEGORIAS.map(([k, l, i]) => `<button class="cat" data-cat="${k}" aria-pressed="${cat === k}"><span class="bola">${ic(i, 26)}</span>${l}</button>`).join('');
@@ -20,29 +32,41 @@ function coincide(p) {
   return p.nombre.toLowerCase().includes(t) || p.productos.some((x) => x.nombre.toLowerCase().includes(t));
 }
 
+/* Carrusel "Nuevos en Mandi": productos con foto de los puestos abiertos (los nuevos primero) */
+function pintarDestacados() {
+  const prods = puestos.filter((p) => p.abierto_hoy && !p.sin_saldo && !p.pausado_hasta)
+    .sort((a, b) => b.nuevo - a.nuevo)
+    .flatMap((p) => p.productos.filter((x) => x.foto_id).slice(0, 3).map((x) => ({ ...x, p })))
+    .slice(0, 12);
+  $('#destacados').innerHTML = prods.length && !q ? `<div class="sec"><h2>Nuevos en Mandi</h2></div>
+    <p class="m" style="padding:0 16px">Lo más rico de los negocios de tu colonia</p>
+    <div class="carrusel">${prods.map((x) => `<a class="dest" href="/${esc(x.p.slug)}">
+      <span class="foto" style="background-image:url(/img/p/${x.foto_id})">
+        ${x.p.logo_id ? `<span class="logo" style="background-image:url(/img/p/${x.p.logo_id})"></span>` : ''}
+        <span class="mas-d" aria-hidden="true">${ic('plus', 20)}</span></span>
+      ${x.p.nuevo ? '<span class="chip-dest">Nuevo en Mandi</span>' : ''}
+      <b>${esc(x.nombre)}</b><span class="m">${esc(x.p.nombre)}</span><span class="precio">${dinero(x.precio)}</span></a>`).join('')}</div>` : '';
+}
+
 function pintar() {
+  pintarDestacados();
   const lista = puestos.filter((p) => coincide(p) && [...filtros].every((f) => FILTRO[f](p)));
   const abiertos = lista.filter((p) => p.abierto_hoy).length;
   $('#tituloLista').textContent = q ? 'Resultados' : 'Abiertos ahora';
   $('#conteo').textContent = `${abiertos} abierto${abiertos === 1 ? '' : 's'}`;
   $('#banner').classList.toggle('oculto', !!q);
   $('#tiendas').innerHTML = lista.map((p) => {
-    const desde = p.productos.length ? Math.min(...p.productos.map((x) => x.precio)) : null;
-    return `<a class="tienda ${p.abierto_hoy ? '' : 'cerrada'}" href="/${esc(p.slug)}">
-      <div class="portada" style="background-color:${esc(p.color)}${p.portada_id || p.foto_id ? `;background-image:url(/img/p/${p.portada_id || p.foto_id});background-size:cover;background-position:center` : ''}">
-        <span class="badge chip ${(p.pausado_hasta || p.sin_saldo) && p.abierto_hoy ? 'warn' : p.abierto_hoy ? 'ok' : 'no'}">${p.sin_saldo && p.abierto_hoy ? 'No disponible' : p.pausado_hasta && p.abierto_hoy ? 'En pausa' : p.abierto_hoy ? 'Abierto' : 'Cerrado hoy'}</span>
-        ${p.logo_id ? `<span class="ini logo" style="background-image:url(/img/p/${p.logo_id})" aria-hidden="true"></span>` : `<span class="ini" style="color:${esc(p.color)}">${esc(iniciales(p.nombre))}</span>`}
-      </div>
-      <div class="cuerpo">
-        <h3>${esc(p.nombre)}${p.nuevo ? ' <span class="chip brand nuevo">Nuevo</span>' : ''}</h3>
-        <p class="m" style="margin-top:2px">${esc(p.productos.slice(0, 3).map((x) => x.nombre).join(' · ') || 'Sin productos por ahora')}</p>
-        <div class="meta">
-          ${estrellas(p.calif) ? `<span class="estrella-txt">${estrellas(p.calif)}</span>` : ''}
-          ${p.abierto_hoy && p.lleva_domicilio && p.eta ? `<span>${ic('clock', 16)}${esc(p.eta)}</span>` : p.horario ? `<span>${ic('clock', 16)}${esc(p.horario)}</span>` : ''}
-          <span>${ic(p.lleva_domicilio ? 'bike' : 'store', 16)}${ENVIO_TXT(p)}</span>
-          ${desde != null ? `<span>${ic('money', 16)}Desde ${dinero(desde)}</span>` : ''}
-        </div>
-      </div></a>`;
+    const foto = p.portada_id || p.foto_id;
+    const est = p.sin_saldo && p.abierto_hoy ? ['No disponible', 'warn'] : p.pausado_hasta && p.abierto_hoy ? ['En pausa', 'warn'] : p.abierto_hoy ? ['Abierto', 'ok'] : ['Cerrado hoy', 'no'];
+    return `<a class="fila-tienda ${p.abierto_hoy ? '' : 'cerrada'}" href="/${esc(p.slug)}">
+      <span class="foto" style="background-color:${esc(p.color)}${foto ? `;background-image:url(/img/p/${foto})` : ''}">${foto ? '' : `<b>${esc(iniciales(p.nombre))}</b>`}
+        ${p.logo_id && foto ? `<span class="logo" style="background-image:url(/img/p/${p.logo_id})"></span>` : ''}</span>
+      <span class="datos">
+        <b class="nom">${esc(p.nombre)}</b>
+        <span class="ln">${estrellas(p.calif) ? `<span class="estrella-txt">${estrellas(p.calif)}</span> · ` : ''}${esc(p.productos.slice(0, 2).map((x) => x.nombre).join(' · ') || 'Sin productos por ahora')}</span>
+        <span class="ln">${p.lleva_domicilio ? `${esc(p.eta || '25–35 min')} · <b class="envio">Envío a domicilio</b>` : '<b class="envio">Pasa a recoger</b>'}</span>
+        <span class="tags">${p.nuevo ? '<span class="chip brand">Nuevo</span>' : ''}<span class="chip ${est[1]}">${est[0]}</span>${p.transferencia ? '<span class="chip">Transferencia</span>' : ''}</span>
+      </span></a>`;
   }).join('') || `<div class="vacio">${ic('search', 40)}<p>${q ? `No encontramos "${esc(q)}"` : 'Aún no hay puestos en esta categoría'}</p></div>`;
 }
 

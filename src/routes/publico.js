@@ -54,7 +54,7 @@ r.get('/hoy', ah(async (req, res) => {
             (SELECT json_build_object('promedio', ROUND(AVG(k.estrellas_puesto)::numeric, 1), 'n', COUNT(k.estrellas_puesto))
                FROM calificaciones k WHERE k.puesto_id = p.id) AS calif,
             (SELECT x.foto_id FROM productos x WHERE x.puesto_id = p.id AND x.activo AND x.foto_id IS NOT NULL ORDER BY x.orden, x.id LIMIT 1) AS foto_id,
-            COALESCE((SELECT json_agg(json_build_object('nombre', x.nombre, 'precio', x.precio, 'unidad', x.unidad) ORDER BY x.orden, x.id)
+            COALESCE((SELECT json_agg(json_build_object('id', x.id, 'nombre', x.nombre, 'precio', x.precio, 'unidad', x.unidad, 'foto_id', x.foto_id) ORDER BY x.orden, x.id)
                       FROM productos x WHERE x.puesto_id = p.id AND x.activo AND x.disponible), '[]') AS productos
        FROM puestos p
       WHERE p.activo AND ($1::text IS NULL OR p.categoria = $1)
