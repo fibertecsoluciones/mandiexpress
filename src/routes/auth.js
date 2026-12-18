@@ -1,5 +1,6 @@
 import { CATEGORIAS } from '../categorias.js';
 import { LOCALIDADES } from '../localidades.js';
+import { entregasDe, INE_AVISO, INE_BLOQUEO } from '../services/saldo.js';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import rateLimit from 'express-rate-limit';
@@ -131,7 +132,13 @@ const conCuenta = (req) => {
 r.get('/verificacion', ah(async (req, res) => {
   const u = conCuenta(req);
   const x = (await query('SELECT verificado_at, ine_foto_id, selfie_ine_id, ine_nota FROM usuarios WHERE id = $1', [u.id])).rows[0];
-  res.json({ verificado: !!x?.verificado_at, enviada: !!(x?.ine_foto_id && x?.selfie_ine_id), nota: x?.ine_nota || null, rol: u.rol });
+  let entregas = 0;
+  if (!x?.verificado_at) {
+    const pu = u.rol === 'vendedor' ? (await query('SELECT id FROM puestos WHERE usuario_id = $1 ORDER BY id LIMIT 1', [u.id])).rows[0] : null;
+    entregas = u.rol === 'vendedor' ? (pu ? await entregasDe({ puesto_id: pu.id }) : 0) : await entregasDe({ repartidor_id: u.id });
+  }
+  res.json({ verificado: !!x?.verificado_at, enviada: !!(x?.ine_foto_id && x?.selfie_ine_id), nota: x?.ine_nota || null, rol: u.rol,
+    entregas, pedir: !x?.verificado_at && entregas >= INE_AVISO, bloqueado: u.rol === 'repartidor' && !x?.verificado_at && entregas >= INE_BLOQUEO });
 }));
 r.post('/verificacion', ah(async (req, res) => {
   const u = conCuenta(req);

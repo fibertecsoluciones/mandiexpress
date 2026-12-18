@@ -7,7 +7,7 @@ import { requiere } from '../middleware/auth.js';
 import { cambiarEstado, detallePedidos, tomarMandadito, hoySQL, TZ, cuotaServicio, visibleParaRepartidor, casiListo } from '../services/pedidos.js';
 import { emitir } from '../sockets.js';
 import { mensajes, enviarMensaje, chatAbierto } from '../services/chat.js';
-import { saldoDe, reglasSaldo, estadoDeCuenta, solicitarRecarga, enBono } from '../services/saldo.js';
+import { saldoDe, reglasSaldo, estadoDeCuenta, solicitarRecarga, enBono, entregasDe, INE_BLOQUEO } from '../services/saldo.js';
 
 const r = Router();
 r.use(requiere('repartidor'));
@@ -82,8 +82,9 @@ r.post('/:id/tomar', ah(async (req, res) => {
   // Sin foto no toma pedidos: el puesto necesita ver a quién le entrega
   const yo = (await query('SELECT foto_id, verificado_at FROM usuarios WHERE id = $1', [req.usuario.id])).rows[0];
   if (!yo?.foto_id) throw new HttpError(409, 'Sube tu foto para poder tomar mandaditos. El puesto la ve para saber que eres tú.');
-  // La INE se pide después del registro: antes del primer viaje tiene que estar verificado
-  if (!yo.verificado_at) throw new HttpError(409, 'Antes de tu primer viaje, verifica tu cuenta con tu INE (arriba en tu panel).');
+  // La INE se pide al penúltimo viaje del bono: el viaje 10 ya requiere estar verificado
+  if (!yo.verificado_at && (await entregasDe({ repartidor_id: req.usuario.id })) >= INE_BLOQUEO)
+    throw new HttpError(409, 'Para tu viaje 10 y tu bono de $100, verifica tu cuenta con tu INE (arriba en tu panel).');
   const p = await tomarMandadito(Number(req.params.id), req.usuario);
   res.json({ pedido: { id: p.id, estado: p.estado } });
 }));

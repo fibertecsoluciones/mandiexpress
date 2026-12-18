@@ -545,9 +545,11 @@ document.addEventListener('click', async (e) => {
 export async function montarVerificacion(el, alCambiar) {
   let st;
   try { st = await api('/api/auth/verificacion'); } catch { el.innerHTML = ''; return null; }
-  if (st.verificado) { el.innerHTML = ''; alCambiar?.(st); return st; }
+  if (st.verificado || (!st.pedir && !st.enviada && !st.nota)) { el.innerHTML = ''; alCambiar?.(st); return st; }
   const rep = st.rol === 'repartidor';
-  const porque = rep ? 'Antes de tu <b>primer viaje</b> necesitamos confirmar que eres tú.' : 'Así tus clientes saben que tu puesto es de confianza.';
+  const porque = rep
+    ? (st.bloqueado ? 'Para hacer tu <b>viaje 10</b> y ganar tu <b>bono de $100</b>, necesitamos confirmar que eres tú.' : `¡Ya casi! Te faltan <b>${Math.max(1, 10 - st.entregas)} viajes</b> para tu bono de $100. Para el viaje 10 necesitamos confirmar que eres tú.`)
+    : `¡Ya casi llegas a tu bono de $100! Verifica tu cuenta para que tus clientes sepan que tu puesto es de confianza.`;
   if (st.enviada) {
     el.innerHTML = `<div class="verif-caja enviada" role="status"><b>⏳ Estamos revisando tus fotos</b>
       <p class="m">Te avisamos en cuanto quede lista tu cuenta. ${rep ? 'Mientras, ya puedes ver los pedidos.' : ''}</p></div>`;

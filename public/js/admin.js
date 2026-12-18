@@ -166,7 +166,7 @@ function pintarSolicitudes() {
           : `${esc(u.telefono)} · ${esc(VEH[u.vehiculo] || '')}${u.localidad ? ` · ${esc(u.localidad)}` : ''}<br>${u.puesto_solicitado_nombre ? `Mandadito de <b>${esc(u.puesto_solicitado_nombre)}</b>` : 'Repartidor de Mandi (para todos)'}`}
         <br>Se registró ${new Date(u.registrado || u.creado).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</p>
         ${u.ine_foto_id && u.selfie_ine_id ? `${docFotos(u)}<p class="m" style="margin-top:8px">Mandó su INE: revisa que coincida con la selfie${u.rol === 'repartidor' ? ' y con su foto de perfil' : ''}. Al aprobar queda verificado y las fotos se borran.</p>`
-          : `<p class="m" style="margin-top:8px">🪪 La INE se la pedimos en su panel después de aprobarlo.${u.rol === 'repartidor' ? ' No podrá tomar viajes hasta que la revises o lo veas en persona.' : ''}</p>`}</div>
+          : `<p class="m" style="margin-top:8px">🪪 La INE se la pedimos en su panel al llegar a 8 entregas.${u.rol === 'repartidor' ? ' Para su viaje 10 (el del bono) ya tiene que estar verificado.' : ''}</p>`}</div>
       <div class="acciones"><a class="btn out redondo" style="flex:none" href="https://wa.me/52${esc(u.telefono)}" target="_blank" rel="noopener" aria-label="WhatsApp">${ic('chat', 20)}</a>
         <button class="out" data-sol="${u.id}" data-acc="rechazar">Rechazar</button><button class="ok" data-sol="${u.id}" data-acc="aprobar">Aprobar</button></div>
     </article>`).join('') : '';

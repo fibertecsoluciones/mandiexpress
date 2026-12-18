@@ -108,12 +108,15 @@ export async function cobrarCuota(c, pedido) {
 }
 
 /** Pedidos entregados que cuentan para la meta (un viaje de varios puestos cuenta como uno para el repartidor). */
-async function entregasDe(cuenta, c = { query }) {
+export async function entregasDe(cuenta, c = { query }) {
   const r = cuenta.puesto_id
     ? await c.query(`SELECT COUNT(*)::int AS n FROM pedidos WHERE puesto_id = $1 AND estado = 'entregado'`, [cuenta.puesto_id])
     : await c.query(`SELECT COUNT(DISTINCT COALESCE(grupo_id, id))::int AS n FROM pedidos WHERE repartidor_id = $1 AND estado = 'entregado'`, [cuenta.repartidor_id]);
   return r.rows[0].n;
 }
+/** La INE se pide al penúltimo viaje del bono: la tarjeta aparece con 8 entregas y,
+ *  para el repartidor, el viaje 10 (el del bono de $100) ya requiere estar verificado. */
+export const INE_AVISO = META_ENTREGAS - 2, INE_BLOQUEO = META_ENTREGAS - 1;
 /** La meta aplica a quien recibió el bono de bienvenida (puestos y repartidores de Mandi aprobados). */
 async function aplicaMeta(cuenta, c = { query }) {
   const [k, id] = col(cuenta);
