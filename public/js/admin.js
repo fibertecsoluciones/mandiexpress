@@ -218,12 +218,15 @@ $('#bloqueadosCaja').addEventListener('click', async (e) => {
 });
 
 /* ---------- Usuarios: filtros + filas limpias ---------- */
-let filtroU = null;
+let filtroU = null, enLineaIds = new Set();
+async function cargarEnLinea() { try { enLineaIds = new Set(((await api('/api/admin/en-vivo')).en_linea || []).map((u) => u.id)); } catch { /* */ } if (!$('#tUsuarios').classList.contains('oculto')) pintarU(); }
+setInterval(() => { if (!$('#tUsuarios').classList.contains('oculto')) cargarEnLinea(); }, 30000);
 const FILTROS = [
   ['pend', 'Por aprobar', (u) => u.estado === 'pendiente'],
   ['ine', 'INE por revisar', (u) => sinVerificar(u) && u.ine_foto_id && u.selfie_ine_id],
   ['rep', 'Repartidores', (u) => u.rol === 'repartidor' && u.estado === 'aprobado' && u.activo],
   ['pue', 'Puestos', (u) => u.rol === 'vendedor' && u.estado === 'aprobado' && u.activo],
+  ['lin', 'En línea', (u) => enLineaIds.has(u.id)],
   ['blo', 'Bloqueados', (u) => !u.activo || u.estado === 'rechazado'],
   ['adm', 'Admin', (u) => u.rol === 'admin'],
 ];
@@ -245,7 +248,7 @@ function filaUsuario(u) {
   return `<div class="item" data-busca="${esc((u.nombre + ' ' + u.telefono + ' ' + (u.mi_puesto || '') + ' ' + (u.localidad || '')).toLowerCase())}">
     ${u.foto_id ? `<a href="/img/r/${u.foto_id}" target="_blank" rel="noopener" class="cara sm" style="background-image:url(/img/r/${u.foto_id})" aria-label="Ver foto de ${esc(u.nombre)}"></a>`
       : `<span class="avatar" style="background:${u.rol === 'vendedor' ? 'var(--brand)' : u.rol === 'repartidor' ? '#1f6f8a' : 'var(--ink)'};width:42px;height:42px">${esc((u.nombre.trim()[0] || '?').toUpperCase())}</span>`}
-    <span class="txt"><button type="button" class="btn-ficha" data-ficha="${u.id}">${esc(u.nombre)}</button> ${estado}
+    <span class="txt">${enLineaIds.has(u.id) ? '<span class="dot-vivo" title="En la app ahora"></span> ' : ''}<button type="button" class="btn-ficha" data-ficha="${u.id}">${esc(u.nombre)}</button> ${estado}
       ${u.rol === 'repartidor' && estrellas(u.calif) ? ` <span class="estrella-txt">${estrellas(u.calif)}</span>` : ''}<br><span class="m">${sub}</span></span>
     <details class="menu-u"><summary aria-label="Más opciones de ${esc(u.nombre)}">⋯</summary><div>${menu}</div></details></div>`;
 }
@@ -269,6 +272,7 @@ document.addEventListener('click', (e) => { document.querySelectorAll('.menu-u[o
 
 async function cargarUsuarios() {
   ({ usuarios } = await api('/api/admin/usuarios'));
+  cargarEnLinea();
   pintarSolicitudes();
   cargarBloqueados().catch(() => {});
   pintarU();

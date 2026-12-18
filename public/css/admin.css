@@ -167,3 +167,7 @@
 #usuarios .item{align-items:center}
 @media (min-width:1024px){body.adm .filtros-u{padding-left:0;padding-right:0}}
 #usuarios.lista-card{overflow:visible}
+
+.vivo-lista{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.vivo-lista .chip{display:inline-flex;align-items:center;gap:6px}
+.dot-vivo{width:9px;height:9px;border-radius:50%;background:var(--ok);display:inline-block;box-shadow:0 0 0 3px rgba(18,183,106,.18)}

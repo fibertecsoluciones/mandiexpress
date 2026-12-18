@@ -11,7 +11,7 @@ import { darBono, resolverRecarga, ajustarSaldo, saldoDe, movimientos } from '..
 import { SLUGS_RESERVADOS } from './auth.js';
 import { borrarImagen } from '../services/imagenes.js';
 import { guardarVisitas, visitantesRecientes } from '../services/visitas.js';
-import { repartidoresEnLinea } from '../sockets.js';
+import { repartidoresEnLinea, enLinea } from '../sockets.js';
 
 const r = Router();
 r.use(requiere('admin'));
@@ -102,8 +102,11 @@ r.get('/en-vivo', ah(async (req, res) => {
     query(`SELECT COUNT(*)::int AS n FROM ubicaciones WHERE actualizado > now() - interval '10 minutes'`),
   ]);
   const curso = Object.fromEntries(ped.rows.map((x) => [x.estado, x.n]));
+  const ids = enLinea().map((x) => x.id);
+  const linea = ids.length ? (await query(`SELECT u.id, u.rol, u.nombre, (SELECT nombre FROM puestos WHERE usuario_id = u.id ORDER BY id LIMIT 1) AS puesto
+                                              FROM usuarios u WHERE u.id = ANY($1::int[]) ORDER BY u.rol, u.nombre`, [ids])).rows : [];
   res.json({ puestos: pu.rows[0], repartidores_app: repartidoresEnLinea(), repartidores_ubicacion: ub.rows[0].n,
-    pedidos: curso, en_curso: ped.rows.reduce((s, x) => s + x.n, 0), visitantes_30min: visitantesRecientes() });
+    pedidos: curso, en_curso: ped.rows.reduce((s, x) => s + x.n, 0), visitantes_30min: visitantesRecientes(), en_linea: linea });
 }));
 
 /* ---------- ficha completa de un repartidor o puesto ---------- */

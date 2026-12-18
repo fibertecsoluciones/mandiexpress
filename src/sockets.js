@@ -19,6 +19,17 @@ export function repartidoresEnLinea() {
   return ids.size;
 }
 
+/** Puestos y repartidores con la app abierta ahora mismo: [{ id, rol }] sin repetir. */
+export function enLinea() {
+  if (!io) return [];
+  const m = new Map();
+  for (const [, sk] of io.sockets.sockets) {
+    const u = sk.request?.session?.usuario;
+    if (u && (u.rol === 'vendedor' || u.rol === 'repartidor')) m.set(u.id, u.rol);
+  }
+  return [...m].map(([id, rol]) => ({ id, rol }));
+}
+
 export function iniciarSockets(server, sessionMiddleware) {
   io = new Server(server);
   // Comparte la sesión de Express con Socket.IO para saber quién es cada vendedor o repartidor.

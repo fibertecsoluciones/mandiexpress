@@ -26,6 +26,9 @@ async function cargarVivo() {
       [p.enviado || 0, 'Esperando al puesto', 'pedidos que aún no aceptan'],
       [v.visitantes_30min, 'Visitantes', 'en los últimos 30 minutos'],
     ].map(([n, t, s]) => `<div><b>${num(n)}</b><span>${t}</span><small>${esc(s)}</small></div>`).join('');
+    const L = v.en_linea || [];
+    $('#vivoLista').innerHTML = L.length ? '<span class="m" style="align-self:center">En la app ahora:</span>' + L.map((u) => `<button type="button" class="chip btn-ficha" data-ficha="${u.id}"><span class="dot-vivo"></span>${esc(u.rol === 'vendedor' ? (u.puesto || u.nombre) : u.nombre)} · ${u.rol === 'vendedor' ? 'puesto' : 'repartidor'}</button>`).join('')
+      : '<span class="m">Nadie de los puestos o repartidores tiene la app abierta ahorita.</span>';
     $('#vivoHora').textContent = 'Actualizado ' + new Date().toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' });
   } catch { /* se reintenta en 30 s */ }
 }
