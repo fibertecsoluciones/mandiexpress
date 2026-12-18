@@ -54,12 +54,15 @@
   </section>
 
   <section id="tUsuarios" class="oculto">
+    <div class="filtros-u">
+      <div class="rangos" id="filtrosU" role="group" aria-label="Ver"></div>
+      <input type="search" id="buscaU" placeholder="Buscar nombre, teléfono o puesto…" aria-label="Buscar usuario">
+    </div>
     <div id="solicitudesCaja"></div>
     <div id="bloqueadosCaja"></div>
-    <div class="sec"><h2>Usuarios</h2></div>
     <div class="lista-card" id="usuarios"></div>
-    <form class="panel" id="fUsuario" novalidate>
-      <h2>Nuevo usuario</h2>
+    <details class="panel nuevo-u"><summary><b>+ Nuevo usuario</b></summary>
+    <form id="fUsuario" novalidate>
       <label for="uRol">Rol</label><select id="uRol"><option value="vendedor">Vendedor</option><option value="repartidor">Repartidor</option><option value="admin">Admin</option></select>
       <label for="uNombre">Nombre</label><input id="uNombre" maxlength="60">
       <label for="uTel">Teléfono (10 dígitos)</label><input id="uTel" type="tel" inputmode="tel">
@@ -71,7 +74,7 @@
       </div>
       <p class="err" id="uErr"></p>
       <button class="pri blk" style="margin-top:16px">Crear usuario</button>
-    </form>
+    </form></details>
   </section>
 
   <section id="tSaldos" class="oculto">

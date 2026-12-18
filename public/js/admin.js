@@ -152,12 +152,13 @@ const VEH = { moto: 'Moto', bici: 'Bici', auto: 'Auto', pie: 'A pie' };
 const CAT = Object.fromEntries(CATEGORIAS.filter((c) => c[0]).map((c) => [c[0], c[1]]));
 const docFotos = (u) => `<div class="doc-fotos">${u.ine_foto_id ? `<a href="/img/a/${u.ine_foto_id}" target="_blank" rel="noopener" style="background-image:url(/img/a/${u.ine_foto_id})" aria-label="Ver INE de ${esc(u.nombre)}"><span>INE</span></a>` : ''}${u.selfie_ine_id ? `<a href="/img/a/${u.selfie_ine_id}" target="_blank" rel="noopener" style="background-image:url(/img/a/${u.selfie_ine_id})" aria-label="Ver selfie con INE de ${esc(u.nombre)}"><span>Selfie con INE</span></a>` : ''}</div>`;
 const sinVerificar = (u) => u.estado === 'aprobado' && !u.verificado_at && ['vendedor', 'repartidor'].includes(u.rol);
+const solHtml = { pend: '', ine: '' };
 function pintarSolicitudes() {
   const pend = usuarios.filter((u) => u.estado === 'pendiente');
   const verif = usuarios.filter((u) => sinVerificar(u) && u.ine_foto_id && u.selfie_ine_id);
   const n = pend.length + verif.length;
   $('#nSolNav').innerHTML = n ? `<span class="num">${n}</span>` : '';
-  $('#solicitudesCaja').innerHTML = pend.length ? `<div class="sec"><h2>Registros por validar</h2><span class="m">${pend.length}</span></div>`
+  solHtml.pend = pend.length ? `<div class="sec"><h2>Registros por validar</h2><span class="m">${pend.length}</span></div>`
     + pend.map((u) => `<article class="orden">
       <div class="top"><span style="display:flex;gap:10px;align-items:center">${u.foto_id ? `<a href="/img/r/${u.foto_id}" target="_blank" rel="noopener" class="cara sm" style="background-image:url(/img/r/${u.foto_id})" aria-label="Ver foto de ${esc(u.nombre)}"></a>` : ''}<b>${esc(u.rol === 'vendedor' ? (u.mi_puesto || u.nombre) : u.nombre)}</b></span><span class="chip warn">${u.rol === 'vendedor' ? 'Puesto nuevo' : 'Repartidor nuevo'}</span></div>
       <div class="cuerpo"><p class="m">
@@ -170,7 +171,7 @@ function pintarSolicitudes() {
       <div class="acciones"><a class="btn out redondo" style="flex:none" href="https://wa.me/52${esc(u.telefono)}" target="_blank" rel="noopener" aria-label="WhatsApp">${ic('chat', 20)}</a>
         <button class="out" data-sol="${u.id}" data-acc="rechazar">Rechazar</button><button class="ok" data-sol="${u.id}" data-acc="aprobar">Aprobar</button></div>
     </article>`).join('') : '';
-  $('#solicitudesCaja').innerHTML += verif.length ? `<div class="sec"><h2>INE por revisar</h2><span class="m">${verif.length}</span></div>`
+  solHtml.ine = verif.length ? `<div class="sec"><h2>INE por revisar</h2><span class="m">${verif.length}</span></div>`
     + verif.map((u) => `<article class="orden">
       <div class="top"><span style="display:flex;gap:10px;align-items:center">${u.foto_id ? `<a href="/img/r/${u.foto_id}" target="_blank" rel="noopener" class="cara sm" style="background-image:url(/img/r/${u.foto_id})" aria-label="Ver foto de ${esc(u.nombre)}"></a>` : ''}<b>${esc(u.rol === 'vendedor' ? (u.mi_puesto || u.nombre) : u.nombre)}</b></span><span class="chip warn">${u.rol === 'vendedor' ? 'Puesto' : 'Repartidor'}</span></div>
       <div class="cuerpo"><p class="m">${esc(u.nombre)} · ${esc(u.telefono)}</p>${docFotos(u)}
@@ -216,20 +217,60 @@ $('#bloqueadosCaja').addEventListener('click', async (e) => {
   catch (err) { toast(err.message); b.disabled = false; }
 });
 
+/* ---------- Usuarios: filtros + filas limpias ---------- */
+let filtroU = null;
+const FILTROS = [
+  ['pend', 'Por aprobar', (u) => u.estado === 'pendiente'],
+  ['ine', 'INE por revisar', (u) => sinVerificar(u) && u.ine_foto_id && u.selfie_ine_id],
+  ['rep', 'Repartidores', (u) => u.rol === 'repartidor' && u.estado === 'aprobado' && u.activo],
+  ['pue', 'Puestos', (u) => u.rol === 'vendedor' && u.estado === 'aprobado' && u.activo],
+  ['blo', 'Bloqueados', (u) => !u.activo || u.estado === 'rechazado'],
+  ['adm', 'Admin', (u) => u.rol === 'admin'],
+];
+function filaUsuario(u) {
+  const estado = !u.activo ? '<span class="chip no">bloqueado</span>' : u.estado === 'rechazado' ? '<span class="chip no">rechazado</span>'
+    : sinVerificar(u) ? `<span class="chip warn">${u.ine_foto_id ? 'INE por revisar' : 'sin INE'}</span>` : (u.rol === 'admin' ? '' : '<span class="chip ok">verificado</span>');
+  const sub = [u.rol === 'vendedor' ? (u.mi_puesto ? esc(u.mi_puesto) : 'Puesto') : ROL[u.rol] + (u.puesto_nombre ? ` de ${esc(u.puesto_nombre)}` : ''),
+    esc(u.telefono), u.localidad ? esc(u.localidad) : (u.rol === 'repartidor' ? '<b style="color:#b54708">sin localidad</b>' : ''),
+    u.rol === 'repartidor' && !u.foto_id ? '<b style="color:#b54708">sin foto</b>' : ''].filter(Boolean).join(' · ');
+  const menu = [
+    `<button type="button" class="ghost sm" data-ficha="${u.id}">Ver ficha</button>`,
+    sinVerificar(u) ? `<button type="button" class="ghost sm" data-ver="${u.id}" data-acc="persona">Lo vi en persona</button>` : '',
+    u.rol === 'repartidor' && u.foto_id ? `<button type="button" class="ghost sm" data-quitar-foto="${u.id}">Quitar foto</button>` : '',
+    u.rol === 'repartidor' ? `<select class="sm" data-liga="${u.id}" aria-label="Puesto de ${esc(u.nombre)}">${opcionesPuesto(u.puesto_id)}</select>` : '',
+    u.rol !== 'admin' ? `<button type="button" class="ghost sm" data-u="${u.id}">${u.activo ? 'Bloquear' : 'Desbloquear'}</button>` : '',
+    u.rol !== 'admin' ? `<button type="button" class="ghost sm" data-borrar="${u.id}" style="color:#b42318">Eliminar</button>` : '',
+  ].join('');
+  return `<div class="item" data-busca="${esc((u.nombre + ' ' + u.telefono + ' ' + (u.mi_puesto || '') + ' ' + (u.localidad || '')).toLowerCase())}">
+    ${u.foto_id ? `<a href="/img/r/${u.foto_id}" target="_blank" rel="noopener" class="cara sm" style="background-image:url(/img/r/${u.foto_id})" aria-label="Ver foto de ${esc(u.nombre)}"></a>`
+      : `<span class="avatar" style="background:${u.rol === 'vendedor' ? 'var(--brand)' : u.rol === 'repartidor' ? '#1f6f8a' : 'var(--ink)'};width:42px;height:42px">${esc((u.nombre.trim()[0] || '?').toUpperCase())}</span>`}
+    <span class="txt"><button type="button" class="btn-ficha" data-ficha="${u.id}">${esc(u.nombre)}</button> ${estado}
+      ${u.rol === 'repartidor' && estrellas(u.calif) ? ` <span class="estrella-txt">${estrellas(u.calif)}</span>` : ''}<br><span class="m">${sub}</span></span>
+    <details class="menu-u"><summary aria-label="Más opciones de ${esc(u.nombre)}">⋯</summary><div>${menu}</div></details></div>`;
+}
+function pintarU() {
+  const cuenta = Object.fromEntries(FILTROS.map(([k, , f]) => [k, usuarios.filter(f).length]));
+  if (!filtroU) filtroU = cuenta.pend ? 'pend' : cuenta.ine ? 'ine' : 'rep';
+  $('#filtrosU').innerHTML = FILTROS.filter(([k]) => k !== 'adm' || cuenta.adm > 1).map(([k, t]) => `<button type="button" class="sm" data-fu="${k}" aria-pressed="${k === filtroU}">${t}${cuenta[k] ? `<span class="cnt">${cuenta[k]}</span>` : ''}</button>`).join('');
+  const q = $('#buscaU').value.trim().toLowerCase();
+  const enSol = filtroU === 'pend' || filtroU === 'ine';
+  $('#solicitudesCaja').innerHTML = q ? '' : (filtroU === 'pend' ? solHtml.pend || '<div class="vacio"><p>No hay registros por aprobar 👍</p></div>' : filtroU === 'ine' ? solHtml.ine || '<div class="vacio"><p>No hay INE por revisar 👍</p></div>' : '');
+  $('#bloqueadosCaja').classList.toggle('oculto', filtroU !== 'blo' || !!q);
+  const f = FILTROS.find(([k]) => k === filtroU)[2];
+  const lista = q ? usuarios.filter((u) => (u.nombre + ' ' + u.telefono + ' ' + (u.mi_puesto || '') + ' ' + (u.localidad || '')).toLowerCase().includes(q))
+    : (enSol ? [] : usuarios.filter(f));
+  $('#usuarios').innerHTML = lista.map(filaUsuario).join('') || (enSol && !q ? '' : '<div class="vacio"><p>Nadie aquí</p></div>');
+  $('#usuarios').classList.toggle('oculto', !lista.length && enSol && !q);
+}
+$('#filtrosU').addEventListener('click', (e) => { const b = e.target.closest('[data-fu]'); if (!b) return; filtroU = b.dataset.fu; $('#buscaU').value = ''; pintarU(); });
+$('#buscaU').addEventListener('input', () => pintarU());
+document.addEventListener('click', (e) => { document.querySelectorAll('.menu-u[open]').forEach((m) => { if (!m.contains(e.target)) m.open = false; }); });
+
 async function cargarUsuarios() {
   ({ usuarios } = await api('/api/admin/usuarios'));
   pintarSolicitudes();
   cargarBloqueados().catch(() => {});
-  $('#usuarios').innerHTML = usuarios.filter((u) => u.estado !== 'pendiente').map((u) => `<div class="item">
-    ${u.foto_id ? `<a href="/img/r/${u.foto_id}" target="_blank" rel="noopener" class="cara sm" style="background-image:url(/img/r/${u.foto_id})" aria-label="Ver foto de ${esc(u.nombre)}"></a>`
-      : `<span class="avatar" style="background:${u.rol === 'vendedor' ? 'var(--brand)' : u.rol === 'repartidor' ? '#1f6f8a' : 'var(--ink)'};width:42px;height:42px">${esc((u.nombre.trim()[0] || '?').toUpperCase())}</span>`}
-    <span class="txt"><button type="button" class="btn-ficha" data-ficha="${u.id}">${esc(u.nombre)}</button>${u.estado === 'rechazado' ? ' <span class="chip no">rechazado</span>' : ''}${sinVerificar(u) ? ` <span class="chip warn">${u.ine_foto_id ? 'INE por revisar' : 'sin INE'}</span>` : ''}<br><span class="m">${ROL[u.rol]}${u.puesto_nombre ? ` de ${esc(u.puesto_nombre)}` : ''}${u.mi_puesto ? ` · ${esc(u.mi_puesto)}` : ''} · ${esc(u.telefono)}${u.localidad ? ` · ${esc(u.localidad)}` : (u.rol === 'repartidor' ? ' · <b style="color:#b54708">sin localidad</b>' : '')}</span>
-      ${u.rol === 'repartidor' && estrellas(u.calif) ? `<span class="estrella-txt" style="margin-top:6px;display:inline-block">${estrellas(u.calif)}</span> ` : ''}
-      ${u.rol === 'repartidor' ? (u.foto_id ? `<button type="button" class="ghost sm" data-quitar-foto="${u.id}" style="margin-top:6px">Quitar foto</button>` : '<span class="chip warn" style="margin-top:6px">sin foto</span>') : ''}
-      <button type="button" class="ghost sm" data-borrar="${u.id}" style="margin-top:6px;color:#b42318">Eliminar</button>
-      ${sinVerificar(u) ? `<button type="button" class="ghost sm" data-ver="${u.id}" data-acc="persona" style="margin-top:6px">Lo vi en persona</button>` : ''}
-      ${u.rol === 'repartidor' ? `<select class="sm" data-liga="${u.id}" aria-label="Puesto de ${esc(u.nombre)}" style="margin-top:6px;width:auto;min-height:34px;padding:4px 8px">${opcionesPuesto(u.puesto_id)}</select>` : ''}</span>
-    <button class="toggle-hay ${u.activo ? 'on' : 'off'}" data-u="${u.id}">${u.activo ? 'Activo' : 'Bloqueado'}</button></div>`).join('');
+  pintarU();
   $('#puVendedor').innerHTML = usuarios.filter((u) => u.rol === 'vendedor' && u.activo)
     .map((u) => `<option value="${u.id}">${esc(u.nombre)} · ${esc(u.telefono)}</option>`).join('') || '<option value="">Primero crea un vendedor</option>';
 }

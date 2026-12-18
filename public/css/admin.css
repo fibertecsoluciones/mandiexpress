@@ -148,3 +148,22 @@
 .btn-ficha{all:unset;cursor:pointer;font-weight:800;color:var(--ink)}
 .btn-ficha:hover{color:var(--brand)}
 .btn-ficha:focus-visible{outline:3px solid var(--yellow);border-radius:4px}
+
+/* Usuarios: filtros, filas limpias y menú ⋯ */
+.filtros-u{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:16px 16px 4px}
+.filtros-u input{flex:1 1 220px;max-width:360px;min-height:40px;padding:8px 12px;border-radius:12px;font-size:.92rem;background:var(--card)}
+.rangos .cnt{display:inline-block;min-width:22px;padding:0 6px;margin-left:6px;border-radius:11px;background:var(--brand);color:#fff;font-size:.75rem;line-height:22px;text-align:center}
+.rangos [aria-pressed=true] .cnt{background:#fff;color:var(--ink)}
+.menu-u{position:relative}
+.menu-u>summary{list-style:none;cursor:pointer;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-weight:800;font-size:1.2rem;color:var(--ink-2)}
+.menu-u>summary::-webkit-details-marker{display:none}
+.menu-u>summary:hover{background:var(--bg)}
+.menu-u[open]>div{position:absolute;right:0;top:44px;z-index:20;background:var(--card);border-radius:14px;box-shadow:var(--sh-lg);padding:8px;display:grid;gap:4px;min-width:220px}
+.menu-u[open]>div button{justify-content:flex-start;width:100%}
+.menu-u[open]>div select{width:100%}
+.nuevo-u>summary{cursor:pointer;list-style:none}
+.nuevo-u>summary::-webkit-details-marker{display:none}
+.nuevo-u[open]>summary{margin-bottom:8px}
+#usuarios .item{align-items:center}
+@media (min-width:1024px){body.adm .filtros-u{padding-left:0;padding-right:0}}
+#usuarios.lista-card{overflow:visible}
