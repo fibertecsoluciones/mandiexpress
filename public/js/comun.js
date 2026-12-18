@@ -604,3 +604,28 @@ export async function montarPerfil(el) {
     catch (err) { toast(err.message); el.querySelectorAll('[data-loc]').forEach((x) => { x.disabled = false; }); }
   });
 }
+
+/* ---------- Cambiar mi PIN (botón 🔑 en el panel del puesto y del repartidor) ---------- */
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#miPin')) return;
+  let d = document.getElementById('dlgPin');
+  if (!d) {
+    d = document.createElement('dialog'); d.id = 'dlgPin'; d.className = 'dlg-pin';
+    d.innerHTML = `<form method="dialog" novalidate><h2 style="margin:0 0 6px">Cambiar mi PIN</h2>
+      <label for="pinAct">PIN actual</label><input id="pinAct" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password">
+      <label for="pinNue">PIN nuevo (4 a 6 números)</label><input id="pinNue" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password">
+      <label for="pinNue2">Repite el PIN nuevo</label><input id="pinNue2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password">
+      <p class="err" id="pinErr"></p>
+      <div style="display:flex;gap:8px;margin-top:14px"><button type="button" class="out" id="pinNo" style="flex:1">Cancelar</button><button class="pri" id="pinSi" style="flex:1">Guardar</button></div></form>`;
+    document.body.appendChild(d);
+    d.querySelector('#pinNo').addEventListener('click', () => d.close());
+    d.querySelector('form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const act = d.querySelector('#pinAct').value, nue = d.querySelector('#pinNue').value, err = d.querySelector('#pinErr');
+      if (nue !== d.querySelector('#pinNue2').value) { err.textContent = 'Los PIN nuevos no coinciden'; return; }
+      try { await api('/api/auth/pin', { method: 'POST', body: { actual: act, nuevo: nue } }); d.close(); toast('¡Listo! Tu PIN cambió. Úsalo la próxima vez que entres.'); }
+      catch (x) { err.textContent = x.message; }
+    });
+  }
+  d.querySelectorAll('input').forEach((i) => { i.value = ''; }); d.querySelector('#pinErr').textContent = ''; d.showModal();
+});

@@ -82,7 +82,7 @@ r.get('/puestos/:slug', ah(async (req, res) => {
        FROM puestos p WHERE slug = $1 AND activo`, [req.params.slug])).rows[0];
   if (!p) throw new HttpError(404, 'Ese puesto no existe');
   const productos = (await query(
-    `SELECT id, nombre, precio, unidad, foto_id, disponible, opciones, existencias, oferta_precio, oferta_hasta FROM productos
+    `SELECT id, nombre, descripcion, precio, unidad, foto_id, disponible, opciones, existencias, oferta_precio, oferta_hasta FROM productos
       WHERE puesto_id = $1 AND activo ORDER BY orden, id`, [p.id])).rows;
   // Rescate de cierre: solo se manda si sigue vigente
   for (const x of productos) if (!ofertaActiva(x)) { x.oferta_precio = null; x.oferta_hasta = null; }

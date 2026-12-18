@@ -108,6 +108,7 @@ function pintarTienda() {
       : c ? `<div class="stepper"><button type="button" data-menos="${p.id}" aria-label="Quitar uno de ${esc(p.nombre)}">${ic('minus', 18)}</button><output>${esc(fmtCant(c, p.unidad))}</output><button type="button" data-mas="${p.id}" aria-label="Agregar ${esc(p.nombre)}" ${tope ? 'disabled' : ''}>${ic('plus', 18)}</button></div>`
         : `<button type="button" class="mas" data-mas="${p.id}" aria-label="Agregar ${esc(p.nombre)}">${ic('plus', 22)}</button>`;
     return `<div class="prod ${puede ? '' : 'agotado'}">${p.foto_id ? `<img class="prod-foto" src="/img/p/${p.foto_id}" alt="" loading="lazy">` : ''}<div class="txt"><b>${esc(p.nombre)}</b>
+      ${p.descripcion ? `<span class="desc-prod">${esc(p.descripcion)}</span>` : ''}
       <span class="m">${p.unidad !== 'pieza' ? 'Por ' + esc(p.unidad) : 'Por pieza'}${tieneOp(p) ? ' · con opciones' : ''}${p.existencias != null && p.disponible ? ` · <b class="quedan">Quedan ${esc(fmtCant(Number(p.existencias), p.unidad))}</b>` : ''}</span>
       ${enOferta(p) ? `<span class="precio"><s class="m">${dinero(p.precio)}</s> ${dinero(p.oferta_precio)} <span class="chip rescate">🌙 Rescate hasta ${horaCorta(p.oferta_hasta)}</span></span>`
         : `<span class="precio">${dinero(p.precio)}</span>`}</div>${ctrl}</div>`;

@@ -169,6 +169,18 @@ r.post('/perfil', ah(async (req, res) => {
   res.json({ ok: true });
 }));
 
+/* ---------- PIN: cambiarlo uno mismo, y a quién escribir si se le olvidó ---------- */
+r.post('/pin', limite, ah(async (req, res) => {
+  const u = req.session?.usuario; if (!u) throw new HttpError(401, 'Inicia sesión');
+  const d = validar(z.object({ actual: z.string().regex(/^\d{4,6}$/, 'tu PIN actual son 4 a 6 números'), nuevo: z.string().regex(/^\d{4,6}$/, 'el PIN nuevo debe ser de 4 a 6 números') }), req.body);
+  const x = (await query('SELECT pin_hash FROM usuarios WHERE id = $1', [u.id])).rows[0];
+  if (!x || !(await bcrypt.compare(d.actual, x.pin_hash))) throw new HttpError(400, 'Tu PIN actual no es correcto');
+  await query('UPDATE usuarios SET pin_hash = $2 WHERE id = $1', [u.id, await bcrypt.hash(d.nuevo, 10)]);
+  res.json({ ok: true });
+}));
+/** Número de WhatsApp de Mandi para ayuda (variable SOPORTE_WHATSAPP, 10 dígitos). */
+r.get('/soporte', (req, res) => res.json({ whatsapp: (process.env.SOPORTE_WHATSAPP || '').replace(/\D/g, '').slice(-10) || null }));
+
 r.post('/logout', (req, res) => {
   req.session.destroy(() => res.json({ ok: true }));
 });
