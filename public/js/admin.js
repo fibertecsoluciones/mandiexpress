@@ -9,6 +9,7 @@ $('#salir').addEventListener('click', salir);
 $('#icHoy').innerHTML = ic('receipt', 24);
 $('#icPu').innerHTML = ic('store', 24);
 $('#icUs').innerHTML = ic('users', 24);
+$('#icNu').innerHTML = ic('bell', 24);
 $('#icSa').innerHTML = ic('money', 24);
 $('#icSt').innerHTML = '<svg class="ic" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 20V11M10 20V5M16 20v-6M21 20H3"/></svg>';
 
@@ -17,9 +18,10 @@ let usuarios = [], puestos = [], dom = true;
 document.querySelector('.nav').addEventListener('click', (e) => {
   const b = e.target.closest('[data-tab]'); if (!b) return;
   for (const t of document.querySelectorAll('[data-tab]')) t.setAttribute('aria-selected', t === b);
-  for (const k of ['hoy', 'stats', 'puestos', 'saldos', 'usuarios']) $('#t' + k[0].toUpperCase() + k.slice(1)).classList.toggle('oculto', b.dataset.tab !== k);
+  for (const k of ['hoy', 'nuevos', 'stats', 'puestos', 'saldos', 'usuarios']) $('#t' + k[0].toUpperCase() + k.slice(1)).classList.toggle('oculto', b.dataset.tab !== k);
   $('#tituloSec').textContent = b.querySelector('span:nth-child(2)').textContent;
   if (b.dataset.tab === 'stats') cargarNumeros();
+  if (b.dataset.tab === 'nuevos') cargarNuevos();
   try { localStorage.setItem('admTab', b.dataset.tab); } catch { /* */ }
   scrollTo(0, 0);
 });
@@ -58,7 +60,97 @@ $('#copiar').addEventListener('click', async () => {
   catch { toast('No se pudo copiar: selecciónalo y cópialo a mano'); }
 });
 
+/* ---------- Seguimiento en vivo ---------- */
+let rango = 'hoy';
+const COL = { enviado: ['Nuevo', '#b42318'], aceptado: ['Preparando', '#8a5a00'], listo: ['Listo', '#8a5a00'], en_camino: ['En camino', '#1d4ed8'], entregado: ['Entregado', '#0e7a3a'] };
+const hace = (m) => (m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.floor(m / 60)} h` : `hace ${Math.floor(m / 1440)} d`);
+async function cargarSeguimiento() {
+  const d = await api(`/api/admin/seguimiento?rango=${rango}`);
+  const c = d.cuenta;
+  $('#segCuenta').innerHTML = [['Nuevos', c.nuevos, 'n'], ['Preparando', c.preparando, 'p'], ['En camino', c.camino, 'c'], ['Entregados', c.entregados, 'e']]
+    .map(([t, n, k]) => `<div class="seg-c ${k}"><b>${n}</b><span>${t}</span></div>`).join('');
+  $('#segAlertas').innerHTML = d.alertas.map((a) => `<div class="seg-alerta"><span aria-hidden="true">⚠️</span><span><b>${esc(a.texto)}</b><br>${esc(a.sub)}</span>
+    ${a.tel ? `<a class="btn sm" href="https://wa.me/52${esc(a.tel)}?text=${encodeURIComponent(`Hola, el pedido #${a.id} de Mandi está esperando. ¿Lo puedes revisar? 🙏`)}" target="_blank" rel="noopener">Avisar</a>` : ''}</div>`).join('');
+  $('#nAlertasNav').innerHTML = d.alertas.length ? `<span class="punto-nuevo">${d.alertas.length}</span>` : '';
+  $('#segLista').innerHTML = d.pedidos.map((p) => {
+    const [et, col] = COL[p.estado] || [p.estado, '#6b6476'];
+    const quien = p.modo !== 'domicilio' ? 'pasa a recoger' : p.entrega_puesto ? 'lo entrega el puesto' : p.repartidor ? esc(p.repartidor) : 'sin repartidor';
+    return `<a class="seg-ped" style="border-left-color:${col}" href="/p/${encodeURIComponent(p.token)}" target="_blank" rel="noopener">
+      <span class="fila1"><b>#${p.id} · ${p.tipo === 'libre' ? 'Mandadito' : esc(p.puesto)}</b><span class="est" style="color:${col};background:${col}1a">${et}</span></span>
+      <span class="m">→ ${esc(p.cliente)} · ${quien}</span>
+      <span class="fila1"><b>${dinero(p.total)}</b><span class="m">${hace(p.minutos)}</span></span></a>`;
+  }).join('') || '<div class="vacio"><p>No hay pedidos en estas fechas.</p></div>';
+}
+$('#segRangos').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-rango]'); if (!b) return;
+  rango = b.dataset.rango;
+  document.querySelectorAll('[data-rango]').forEach((x) => x.setAttribute('aria-pressed', x === b));
+  cargarSeguimiento().catch((err) => toast(err.message));
+});
+setInterval(() => { if (!document.hidden) cargarSeguimiento().catch(() => {}); }, 60000);   // las alertas cuentan minutos
+
+/* ---------- Nuevos registros: bienvenida + cartel ---------- */
+const BASE = location.origin;
+const msjBienvenida = (u) => u.rol === 'vendedor'
+  ? `¡Hola! 👋 Muchas gracias por elegir *Mandi Express* 💖 Nos da mucho gusto tenerte con nosotros.\n\n📲 Te mando tu cartel con el código de tu negocio. Súbelo a tu Facebook, tus estados de WhatsApp y tus grupos, para que tus clientes te pidan a domicilio:\n${BASE}/${u.slug || ''}\n\n📋 Para empezar a vender:\n1️⃣ Sube tus productos con precio y foto 📸\n2️⃣ Pon tu logo y tu portada\n3️⃣ Marca tu local en el mapa\n4️⃣ Ten Mandi abierta mientras tu negocio esté abierto 🔔\n\n🎁 Por la prueba piloto te regalamos saldo: $50 al aprobarte y $100 más al completar tus primeros 10 pedidos.\n\nCualquier duda aquí estoy 🙌`
+  : `¡Hola ${u.nombre.split(' ')[0]}! 👋 Bienvenido a *Mandi Express* 🛵💖\n\n📲 Para que te lleguen mandados:\n✅ Abre Mandi cuando estés disponible y déjala abierta\n🔊 Sube el volumen para escuchar los pedidos\n💵 Lleva efectivo: en pedidos en efectivo tú le pagas al negocio y el cliente te paga todo a ti\n🗺️ Cuando lleves un pedido, no bloquees el celular\n\n🎁 Por la prueba piloto te regalamos saldo: $50 al aprobarte y $100 más al completar tus primeros 10 mandados.\n\nCualquier duda aquí estoy 🙌`;
+let nuevos = [];
+async function cargarNuevos() {
+  ({ usuarios: nuevos } = await api('/api/admin/nuevos'));
+  const pend = nuevos.filter((u) => !u.bienvenida_at).length;
+  $('#nNuevosNav').innerHTML = pend ? `<span class="punto-nuevo">${pend}</span>` : '';
+  const chip = (t, ok) => `<span class="chip ${ok ? 'ok' : ''}">${ok ? '✓ ' : ''}${t}</span>`;
+  $('#nuevos').innerHTML = nuevos.map((u) => {
+    const v = u.rol === 'vendedor';
+    const pasos = v ? chip('Productos', u.productos > 0) + chip('Fotos', u.fotos > 0) + chip('Mapa', u.mapa) + chip('Logo', !!u.logo_id)
+      : chip('Localidad', !!u.localidad) + chip('INE', !!u.verificado_at);
+    return `<div class="seg-nuevo ${u.bienvenida_at ? 'hecho' : ''}">
+      <span class="fila1"><b>${esc(v && u.puesto ? u.puesto : u.nombre)}</b><span class="m">${fFecha(u.creado)}</span></span>
+      <span class="rol ${v ? 'v' : 'r'}">${v ? 'Negocio' : 'Repartidor'}${v && u.puesto ? ` · ${esc(u.nombre)}` : ''}</span>
+      <span class="pasos">${pasos}</span>
+      <span class="fila-btn">
+        <a class="btn sm ok" href="https://wa.me/52${esc(u.telefono)}?text=${encodeURIComponent(msjBienvenida(u))}" target="_blank" rel="noopener" data-bienv="${u.id}">Mandar bienvenida</a>
+        ${v && u.slug ? `<button type="button" class="out sm" data-cartel="${u.id}">Descargar cartel</button>` : ''}
+        <button type="button" class="ghost sm" data-marcar="${u.id}">${u.bienvenida_at ? '↺ Desmarcar' : '✓ Ya se la mandé'}</button>
+      </span></div>`;
+  }).join('') || '<div class="vacio"><p>Aún no hay registros.</p></div>';
+}
+$('#nuevos').addEventListener('click', async (e) => {
+  const m = e.target.closest('[data-marcar]'), bv = e.target.closest('[data-bienv]'), ct = e.target.closest('[data-cartel]');
+  const id = Number((m || bv || ct)?.dataset.marcar || (m || bv || ct)?.dataset.bienv || (m || bv || ct)?.dataset.cartel);
+  if (!id) return;
+  const u = nuevos.find((x) => x.id === id);
+  if (ct) { cartel(u); return; }
+  if (bv && u.bienvenida_at) return;   // ya estaba marcado: solo abre WhatsApp
+  try { await api(`/api/admin/usuarios/${id}/bienvenida`, { method: 'POST' }); setTimeout(() => cargarNuevos().catch(() => {}), bv ? 800 : 0); } catch (err) { toast(err.message); }
+});
+/** Cartel "¡Pídeme a domicilio!" con el QR del puesto, dibujado aquí mismo y descargado como imagen. */
+function cartel(u) {
+  const url = `${BASE}/${u.slug}`, W = 1080, H = 1350, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d'), F = 'Inter, system-ui, sans-serif';
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#e4126b'; g.fillRect(0, 0, W, 300);
+  g.textAlign = 'center'; g.fillStyle = '#fff'; g.font = `900 92px ${F}`; g.fillText('¡Pídeme a domicilio!', W / 2, 150);
+  g.font = `600 40px ${F}`; g.fillStyle = '#ffd6e6'; g.fillText('desde tu celular, con Mandi Express', W / 2, 225);
+  // nombre (en 1 o 2 renglones)
+  g.fillStyle = '#14111a'; g.font = `900 78px ${F}`;
+  const pal = u.puesto.split(' '), lin = [''];
+  for (const w of pal) { const t = (lin[lin.length - 1] + ' ' + w).trim(); if (g.measureText(t).width > W - 120 && lin[lin.length - 1]) lin.push(w); else lin[lin.length - 1] = t; }
+  lin.slice(0, 2).forEach((l, i) => g.fillText(l, W / 2, 400 + i * 88));
+  // QR
+  const q = qrcode(0, 'M'); q.addData(url); q.make();
+  const n = q.getModuleCount(), lado = 560, cel = Math.floor(lado / (n + 8)), tq = cel * (n + 8), x0 = (W - tq) / 2, y0 = 400 + Math.min(lin.length, 2) * 88 - 20;
+  g.fillStyle = '#fff'; g.fillRect(x0, y0, tq, tq); g.fillStyle = '#14111a';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) g.fillRect(x0 + (c + 4) * cel, y0 + (r + 4) * cel, cel, cel);
+  g.font = `800 44px ${F}`; g.fillStyle = '#14111a'; g.fillText('Escanea y ve mi menú', W / 2, y0 + tq + 50);
+  g.fillStyle = '#14111a'; g.fillRect(0, H - 170, W, 170);
+  g.fillStyle = '#fff'; g.font = `900 52px ${F}`; g.fillText('Mandi Express', W / 2, H - 95);
+  g.fillStyle = '#c9c3d0'; g.font = `500 28px ${F}`; g.fillText(url.replace(/^https?:\/\//, ''), W / 2, H - 45);
+  cv.toBlob((b) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `pideme-${u.slug}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }, 'image/png');
+}
+
 async function cargarPedidos() {
+  cargarSeguimiento().catch(() => {});
   const { pedidos } = await api('/api/admin/pedidos');
   $('#kPedidos').textContent = pedidos.length;
   $('#kVentas').textContent = dinero(pedidos.filter((p) => p.estado === 'entregado').reduce((s, p) => s + p.subtotal, 0));
@@ -461,7 +553,7 @@ try {
   if (t && t !== 'hoy') document.querySelector(`.nav [data-tab="${t}"]`)?.click();
 } catch { /* */ }
 try {
-  await Promise.all([cargarResumen(), cargarPedidos(), cargarPuestos(), cargarSaldos(), cargarCalifBajas()]);
+  await Promise.all([cargarResumen(), cargarPedidos(), cargarPuestos(), cargarSaldos(), cargarCalifBajas(), cargarNuevos()]);
   await cargarUsuarios(); pintarSelPuesto();     // después de los puestos, para poder ligar repartidores
 } catch (e) { toast(e.message); }
 if (window.io) {
@@ -469,7 +561,8 @@ if (window.io) {
   s.on('connect', () => { s.emit('unirse', { tipo: 'hoy' }); s.emit('unirse', { tipo: 'admin' }); });
   s.on('saldo:recarga', () => { toast('Nueva recarga por confirmar'); cargarSaldos().catch(() => {}); });
   s.on('calificacion:baja', () => { toast('Llegó una calificación baja'); cargarCalifBajas().catch(() => {}); });
-  s.on('pedido:nuevo', () => cargarPedidos().catch(() => {}));
+  s.on('pedido:nuevo', () => { cargarPedidos().catch(() => {}); toast('🔔 Entró un pedido nuevo'); });
+  s.on('pedido:estado', () => cargarSeguimiento().catch(() => {}));
   s.on('pedido:reporte', ({ id }) => { toast(`Un cliente dice que no le llegó el pedido #${id}. Revísalo con el puesto.`); cargarPedidos().catch(() => {}); });
   s.on('registro:nuevo', () => { toast('Nuevo registro por validar'); cargarUsuarios().catch(() => {}); });
   s.on('puesto:cambio', () => { cargarPuestos().catch(() => {}); cargarResumen().catch(() => {}); });

@@ -1,4 +1,5 @@
-import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, ESTADOS, ic, confirmar, haceCuanto, timbre, activarSonido, sonidoActivo, hoja, estrellas, textoOpciones, reducirFoto as fotoDataUrl, metaTxt, comprobanteHtml, funciones, datosCopiables, iniciales, montarVerificacion } from './comun.js';
+  import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, ESTADOS, ic, confirmar, haceCuanto, timbre, activarSonido, sonidoActivo, hoja, estrellas, textoOpciones, reducirFoto as fotoDataUrl, metaTxt, comprobanteHtml, funciones, datosCopiables, iniciales, montarVerificacion, abrirChat } from './comun.js';
+const sinLeerP = {}; let chatP = null, chatPid = null;   // chat de cada pedido con el cliente
 let F = {}; funciones.then((f) => { F = f; if (puesto) pintarPropio(); });
 import { elegirUbicacion, crearMapa } from './mapa.js';
 
@@ -450,7 +451,10 @@ async function cargarLlamados() {
 function pintarProductos() {
   const secs = [...new Set(productos.map((p) => p.seccion).filter(Boolean))];
   if ($('#listaSecciones')) $('#listaSecciones').innerHTML = secs.map((x) => `<option value="${esc(x)}">`).join('');
-  $('#productos').innerHTML = productos.map((p) => editando === p.id
+  let secAnt = null;
+  const titulo = (p) => { const x = p.seccion || (secs.length ? 'Otros' : ''); if (x === secAnt) return ''; secAnt = x; return x ? `<div class="sec-menu-v">${esc(x)}</div>` : ''; };
+  const orden = secs.length ? [...productos].sort((a, b) => (secs.indexOf(a.seccion) + 1 || 999) - (secs.indexOf(b.seccion) + 1 || 999)) : productos;
+  $('#productos').innerHTML = orden.map((p) => titulo(p) + (editando === p.id
     ? `<div class="item" style="display:block"><b>${esc(p.nombre)}</b>
          <div class="fila" style="margin-top:10px"><input type="number" inputmode="decimal" min="0" step="0.5" value="${p.precio}" id="precio-${p.id}" aria-label="Precio de ${esc(p.nombre)}">
          <button class="pri" data-guardar="${p.id}">Guardar</button></div>
@@ -462,10 +466,10 @@ function pintarProductos() {
          <button class="out blk" data-rescate="${p.id}" style="margin-top:8px">🌙 ${p.oferta_hasta && new Date(p.oferta_hasta) > new Date() ? `En rescate a ${dinero(p.oferta_precio)} · cambiar` : 'Rescate de cierre (lo que sobró, más barato)'}</button>
          <button class="out blk" data-opciones="${p.id}" style="margin-top:8px">${ic('menu', 18)}Opciones (salsa, extras…)${p.opciones?.length ? ` · ${p.opciones.length}` : ''}</button>
          <div class="fila" style="margin-top:8px"><button class="ghost" data-quitar="${p.id}">Quitar del menú</button>${p.foto_id ? `<button class="ghost" data-sin-foto="${p.id}">Quitar foto</button>` : ''}<button class="out" data-cancelar>Cancelar</button></div></div>`
-    : `<div class="item"><button class="foto-prod" data-foto="${p.id}" aria-label="${p.foto_id ? 'Cambiar' : 'Agregar'} foto de ${esc(p.nombre)}">${p.foto_id ? `<img src="/img/p/${p.foto_id}" alt="" loading="lazy">` : `${ic('camera', 22)}<span>Foto</span>`}</button>
+    : `<div class="item ${p.disponible ? '' : 'agotado-v'}"><button class="foto-prod" data-foto="${p.id}" aria-label="${p.foto_id ? 'Cambiar' : 'Agregar'} foto de ${esc(p.nombre)}">${p.foto_id ? `<img src="/img/p/${p.foto_id}" alt="" loading="lazy">` : `${ic('camera', 22)}<span>Foto</span>`}</button>
        <button class="txt" style="background:none;min-height:0;padding:0;display:block;text-align:left" data-editar="${p.id}">
-         <b>${esc(p.nombre)}</b>${p.seccion ? ` <span class="chip">${esc(p.seccion)}</span>` : ''}${p.descripcion ? `<br><span class="m desc-prod">${esc(p.descripcion)}</span>` : ''}<br><span class="m">${dinero(p.precio)}${p.unidad !== 'pieza' ? ' / ' + esc(p.unidad) : ''}${p.existencias != null ? ` · quedan ${Number(p.existencias)}` : ''}${p.oferta_hasta && new Date(p.oferta_hasta) > new Date() ? ` · 🌙 ${dinero(p.oferta_precio)}` : ''}${p.opciones?.length ? ` · ${p.opciones.length} opción${p.opciones.length > 1 ? 'es' : ''}` : ''} · editar</span></button>
-       <button class="toggle-hay ${p.disponible ? 'on' : 'off'}" data-hay="${p.id}">${p.disponible ? 'Hay' : 'Se acabó'}</button></div>`).join('')
+         <b>${esc(p.nombre)}</b>${p.descripcion ? `<br><span class="m desc-prod">${esc(p.descripcion)}</span>` : ''}<br><span class="m">${dinero(p.precio)}${p.unidad !== 'pieza' ? ' / ' + esc(p.unidad) : ''}${p.existencias != null ? ` · quedan ${Number(p.existencias)}` : ''}${p.oferta_hasta && new Date(p.oferta_hasta) > new Date() ? ` · 🌙 ${dinero(p.oferta_precio)}` : ''}${p.opciones?.length ? ` · ${p.opciones.length} opción${p.opciones.length > 1 ? 'es' : ''}` : ''} · editar</span></button>
+       <button class="interruptor ${p.disponible ? 'on' : ''}" role="switch" aria-checked="${!!p.disponible}" data-hay="${p.id}" aria-label="${esc(p.nombre)}: ${p.disponible ? 'hay' : 'agotado'}"><span></span></button></div>`)).join('')
     || `<div class="vacio">${ic('menu', 40)}<p>Aún no tienes productos. Agrega el primero abajo.</p></div>`;
 }
 
@@ -677,7 +681,7 @@ function tarjeta(p) {
       ${pagoTxt(p)}
       ${repartoTxt(p)}
     </div>
-    <div class="acciones">${acc}<a class="btn out redondo" style="flex:none" href="https://wa.me/52${esc(p.cliente_tel)}" target="_blank" rel="noopener" aria-label="WhatsApp del cliente">${ic('chat', 20)}</a></div>
+    <div class="acciones">${acc}${p.chat ? `<button type="button" class="btn out redondo" style="flex:none;position:relative" data-chat-ped="${p.id}" aria-label="Chat con el cliente">${ic('chat', 20)}${sinLeerP[p.id] ? `<span class="punto-nuevo" style="position:absolute;top:-4px;right:-4px">${sinLeerP[p.id]}</span>` : ''}</button>` : ''}</div>
   </article>`;
 }
 
@@ -761,8 +765,8 @@ try {
   montarVerificacion($('#verifCaja'));
   conectar({ tipo: 'puesto' }, {
     verificacion: ({ verificado }) => { toast(verificado ? '✅ ¡Tu cuenta quedó verificada!' : 'Tus fotos de INE no se veían bien. Tómalas otra vez.'); montarVerificacion($('#verifCaja')); },
-    'pedido:nuevo': cargarPedidos, 'pedido:estado': cargarPedidos,
-    'pedido:no_llego': ({ id }) => { timbre(); toast(`El cliente del pedido #${id} dice que no le ha llegado. Llámale.`); cargarPedidos(); },
+    'pedido:nuevo': cargarPedidos, 'pedido:estado': cargarPedidos, 'chat:nuevo': chatNuevoPuesto,
+    'pedido:no_llego': ({ id }) => { timbre(); toast(`El cliente del pedido #${id} dice que no le ha llegado. Escríbele por el chat.`); cargarPedidos(); },
     'llamado:nuevo': () => { cargarLlamados().catch(() => {}); },
     // El repartidor tocó "Ya llegué": se le avisa al puesto con timbre
     'repartidor:llego': ({ id, nombre }) => {
@@ -787,6 +791,19 @@ document.addEventListener('click', (e) => {
   document.querySelector('[data-tab="ajustes"]').click();
   setTimeout(() => { $('#ubicacion').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('#uAbrir')?.click(); }, 100);
 });
+/* Chat con el cliente (y el repartidor): sin enseñar teléfonos */
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-chat-ped]'); if (!b) return;
+  const id = Number(b.dataset.chatPed); sinLeerP[id] = 0; chatPid = id; pintarPedidos();
+  chatP = await abrirChat({ titulo: `Chat del pedido #${id}`, url: `/api/mi-puesto/pedidos/${id}/chat`, yo: 'puesto',
+    rapidos: ['Ya está listo', 'Se acabó un producto, ¿lo cambio?', 'Ya va en camino'], alCerrar: () => { chatP = null; chatPid = null; } });
+});
+function chatNuevoPuesto({ pedido_id, mensaje }) {
+  if (mensaje.de === 'puesto') return;
+  if (chatP?.abierto() && chatPid === pedido_id) { chatP.agregar(mensaje); return; }
+  sinLeerP[pedido_id] = (sinLeerP[pedido_id] || 0) + 1;
+  timbre(); toast(`💬 ${mensaje.de === 'cliente' ? 'Cliente' : 'Repartidor'} (#${pedido_id}): ${mensaje.texto}`); pintarPedidos();
+}
 // "Recargar" desde el aviso de saldo: lleva a Mi puesto → saldo
 document.addEventListener('click', (e) => {
   if (!e.target.closest('[data-ir-saldo]')) return;

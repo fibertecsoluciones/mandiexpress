@@ -587,3 +587,13 @@ html:not(.f-repartidorPropio) [data-f="repartidorPropio"]{display:none!important
 .zona-chip{position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:500;background:var(--ink);color:#fff;font-size:.8rem;font-weight:800;padding:7px 12px;border-radius:12px;white-space:nowrap;pointer-events:none}
 .zona-chip.fuera{background:#b42318}
 .picker{height:320px}
+.chat-quien{display:block;font-size:.7rem;font-weight:800;opacity:.7;margin-bottom:2px}
+
+/* ---------- Menú del vendedor: interruptor de agotado ---------- */
+.interruptor{flex:none;width:56px;min-width:56px;height:32px;min-height:32px;padding:0;border-radius:16px;background:#c9c3d0;position:relative;transition:background .15s}
+.interruptor span{position:absolute;top:4px;left:4px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:left .15s}
+.interruptor.on{background:#16a34a}
+.interruptor.on span{left:28px}
+.item.agotado-v .foto-prod,.item.agotado-v .txt b{opacity:.55}
+.item.agotado-v .txt .m:last-of-type::after{content:' · Agotado';color:#b42318;font-weight:800}
+.sec-menu-v{padding:14px 16px 4px;font-size:.78rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}

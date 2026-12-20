@@ -171,3 +171,28 @@
 .vivo-lista{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .vivo-lista .chip{display:inline-flex;align-items:center;gap:6px}
 .dot-vivo{width:9px;height:9px;border-radius:50%;background:var(--ok);display:inline-block;box-shadow:0 0 0 3px rgba(18,183,106,.18)}
+
+/* ---------- Seguimiento en vivo + nuevos registros ---------- */
+.seg-cuenta{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.seg-c{border-radius:16px;padding:12px 6px;text-align:center;display:flex;flex-direction:column}
+.seg-c b{font-size:1.8rem;line-height:1.1}.seg-c span{font-size:.72rem;font-weight:800}
+.seg-c.n{background:#fde2e1;color:#b42318}.seg-c.p{background:#fff1cc;color:#8a5a00}.seg-c.c{background:#e0ecff;color:#1d4ed8}.seg-c.e{background:#ddf5e6;color:#0e7a3a}
+.seg-alerta{display:flex;gap:10px;align-items:center;background:#b42318;color:#fff;border-radius:16px;padding:12px 14px;margin-bottom:8px;font-size:.88rem;line-height:1.35}
+.seg-alerta>span:nth-child(2){flex:1}
+.seg-alerta .btn{background:#fff;color:#b42318;flex:none}
+.seg-rangos{display:flex;gap:6px;margin:10px 0}
+.seg-rangos button{min-height:38px;padding:0 14px;border-radius:999px;background:#fff;font-size:.85rem;font-weight:800}
+.seg-rangos button[aria-pressed=true]{background:var(--brand);color:#fff}
+.seg-lista{display:grid;gap:8px;margin-bottom:16px}
+@media (min-width:900px){.seg-lista{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.seg-ped,.seg-nuevo{display:flex;flex-direction:column;gap:5px;background:#fff;border-radius:16px;padding:12px 14px;color:var(--ink);text-decoration:none}
+.seg-ped{border-left:5px solid #ccc}
+.seg-ped .fila1,.seg-nuevo .fila1{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.seg-ped .est{font-size:.7rem;font-weight:800;padding:3px 8px;border-radius:999px;white-space:nowrap}
+.seg-nuevo.hecho{opacity:.6}
+.seg-nuevo .rol{font-size:.78rem;font-weight:800}.seg-nuevo .rol.v{color:var(--brand-2)}.seg-nuevo .rol.r{color:#1d4ed8}
+.seg-nuevo .pasos{display:flex;flex-wrap:wrap;gap:5px}
+.seg-nuevo .pasos .chip{font-size:.7rem;background:#f1eff4;color:var(--mute)}.seg-nuevo .pasos .chip.ok{background:#ddf5e6;color:#0e7a3a}
+.seg-nuevo .fila-btn{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.seg-nuevo .btn.ok{background:#16a34a;color:#fff}
+@media (max-width:899px){.seg-cuenta,#segAlertas,.seg-rangos,.seg-lista{margin-left:16px;margin-right:16px}}

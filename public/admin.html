@@ -18,6 +18,12 @@
   </header>
 
   <section id="tHoy">
+    <div class="seg-cuenta" id="segCuenta"></div>
+    <div id="segAlertas"></div>
+    <div class="seg-rangos" id="segRangos" role="group" aria-label="Fecha">
+      <button type="button" data-rango="hoy" aria-pressed="true">Hoy</button><button type="button" data-rango="ayer" aria-pressed="false">Ayer</button><button type="button" data-rango="semana" aria-pressed="false">Semana</button><button type="button" data-rango="todo" aria-pressed="false">Todo</button>
+    </div>
+    <div class="seg-lista" id="segLista"></div>
     <div class="stats"><div class="stat"><b id="kPedidos">0</b><span>Pedidos hoy</span></div><div class="stat"><b id="kVentas">$0</b><span>Vendido (entregado)</span></div></div>
     <div class="panel">
       <h2>Resumen para los grupos</h2>
@@ -27,6 +33,12 @@
     </div>
     <div id="califBajas"></div>
     <div class="panel tabla-panel" style="padding:0;overflow:hidden"><div class="tabla-cab"><h2>Pedidos de hoy</h2><input type="search" id="buscaPedidos" placeholder="Buscar cliente, puesto, #…" aria-label="Buscar en pedidos de hoy"></div><div class="tabla"><table id="pedidos"></table></div></div>
+  </section>
+
+  <section id="tNuevos" class="oculto">
+    <div class="sec"><h2>Nuevos registros</h2></div>
+    <p class="m" style="padding:0 16px 12px">Los más recientes primero. Mándales su bienvenida y su cartel; luego márcalos como enviados para no perderte.</p>
+    <div class="seg-lista" id="nuevos"></div>
   </section>
 
   <section id="tPuestos" class="oculto">
@@ -115,7 +127,8 @@
 
   <nav class="nav" role="tablist" aria-label="Secciones">
     <div class="nav-marca"><span class="logo">M</span>Mandi Express<small>Administración</small></div>
-    <button role="tab" data-tab="hoy" aria-selected="true"><span id="icHoy"></span><span>Hoy</span></button>
+    <button role="tab" data-tab="hoy" aria-selected="true"><span id="icHoy"></span><span>Seguimiento</span><span id="nAlertasNav"></span></button>
+    <button role="tab" data-tab="nuevos" aria-selected="false"><span id="icNu"></span><span>Nuevos</span><span id="nNuevosNav"></span></button>
     <button role="tab" data-tab="stats" aria-selected="false"><span id="icSt"></span><span>Números</span></button>
     <button role="tab" data-tab="puestos" aria-selected="false"><span id="icPu"></span><span>Puestos</span></button>
     <button role="tab" data-tab="saldos" aria-selected="false"><span id="icSa"></span><span>Saldos</span><span id="nPendNav"></span></button>
@@ -127,6 +140,7 @@
 <div class="tip-graf" id="tipGraf" role="tooltip" hidden></div>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/js/vendor/qrcode.js"></script>
 <script src="/socket.io/socket.io.js"></script>
 <script type="module" src="/js/admin.js"></script>
 </body>
