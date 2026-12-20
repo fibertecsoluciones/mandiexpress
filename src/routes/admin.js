@@ -436,6 +436,58 @@ r.get('/pedidos', ah(async (req, res) => {
   res.json({ pedidos: await detallePedidos(hoySQL('pe.creado', 1), [TZ]) });
 }));
 
+/* ---------- Seguimiento: pedidos por rango, conteo por estado y alertas de lo que se está atorando ---------- */
+const RANGOS = {
+  hoy: `pe.creado >= (date_trunc('day', now() AT TIME ZONE $1) AT TIME ZONE $1)`,
+  ayer: `pe.creado >= (date_trunc('day', now() AT TIME ZONE $1) AT TIME ZONE $1) - interval '1 day' AND pe.creado < (date_trunc('day', now() AT TIME ZONE $1) AT TIME ZONE $1)`,
+  semana: `pe.creado >= (date_trunc('day', now() AT TIME ZONE $1) AT TIME ZONE $1) - interval '6 days'`,
+  todo: `$1::text IS NOT NULL`,
+};
+r.get('/seguimiento', ah(async (req, res) => {
+  const rango = RANGOS[req.query.rango] ? req.query.rango : 'hoy';
+  const { rows } = await query(
+    `SELECT pe.id, pe.token, pe.tipo, pe.modo, pe.estado, pe.total, pe.creado, pe.entrega_puesto, pe.repartidor_id,
+            EXTRACT(EPOCH FROM now() - pe.creado)::int / 60 AS minutos,
+            pu.nombre AS puesto, c.nombre AS cliente, r.nombre AS repartidor, r.telefono AS repartidor_tel, v.telefono AS puesto_tel
+       FROM pedidos pe JOIN puestos pu ON pu.id = pe.puesto_id JOIN clientes c ON c.id = pe.cliente_id
+       LEFT JOIN usuarios r ON r.id = pe.repartidor_id LEFT JOIN usuarios v ON v.id = pu.usuario_id
+      WHERE ${RANGOS[rango]} AND pe.estado <> 'cancelado'
+      ORDER BY pe.id DESC LIMIT 300`, [TZ]);
+  const cuenta = { nuevos: 0, preparando: 0, camino: 0, entregados: 0 };
+  const alertas = [];
+  const t = (m) => (m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h` : (Math.floor(m / 1440) === 1 ? "1 día" : `${Math.floor(m / 1440)} días`));
+  for (const p of rows) {
+    if (p.estado === 'enviado') cuenta.nuevos++;
+    else if (['aceptado', 'listo'].includes(p.estado)) cuenta.preparando++;
+    else if (p.estado === 'en_camino') cuenta.camino++;
+    else if (p.estado === 'entregado') cuenta.entregados++;
+    const llevar = p.modo === 'domicilio' && !p.entrega_puesto;
+    if (p.estado === 'enviado' && p.minutos >= 5) alertas.push({ id: p.id, texto: `Pedido #${p.id} lleva ${t(p.minutos)} sin aceptar`, sub: `${p.puesto} no lo ha visto`, tel: p.puesto_tel });
+    else if (llevar && !p.repartidor_id && ['aceptado', 'listo'].includes(p.estado) && p.minutos >= 10) alertas.push({ id: p.id, texto: `Pedido #${p.id}: nadie ha tomado el mandado`, sub: `Lleva ${t(p.minutos)} · ${p.puesto}`, tel: null });
+    else if (p.estado === 'en_camino' && p.minutos >= 45) alertas.push({ id: p.id, texto: `Pedido #${p.id} lleva ${t(p.minutos)} y no se entrega`, sub: p.repartidor ? `Lo lleva ${p.repartidor}` : `Lo entrega ${p.puesto}`, tel: p.repartidor_tel || p.puesto_tel });
+    delete p.repartidor_tel; delete p.puesto_tel;
+  }
+  res.json({ rango, cuenta, alertas, pedidos: rows });
+}));
+
+/* ---------- Nuevos registros: los más recientes primero, con lo que les falta para arrancar ---------- */
+r.get('/nuevos', ah(async (req, res) => {
+  const { rows } = await query(
+    `SELECT u.id, u.nombre, u.rol, u.telefono, u.creado, u.bienvenida_at, u.localidad, u.verificado_at,
+            p.id AS puesto_id, p.nombre AS puesto, p.slug, p.logo_id, (p.lat IS NOT NULL) AS mapa,
+            (SELECT COUNT(*)::int FROM productos x WHERE x.puesto_id = p.id AND x.activo) AS productos,
+            (SELECT COUNT(*)::int FROM productos x WHERE x.puesto_id = p.id AND x.activo AND x.foto_id IS NOT NULL) AS fotos
+       FROM usuarios u LEFT JOIN puestos p ON p.usuario_id = u.id
+      WHERE u.rol IN ('vendedor', 'repartidor')
+      ORDER BY u.creado DESC LIMIT 60`);
+  res.json({ usuarios: rows });
+}));
+r.post('/usuarios/:id/bienvenida', ah(async (req, res) => {
+  const { rows } = await query('UPDATE usuarios SET bienvenida_at = CASE WHEN bienvenida_at IS NULL THEN now() END WHERE id = $1 RETURNING bienvenida_at', [Number(req.params.id)]);
+  if (!rows[0]) throw new HttpError(404, 'Usuario no encontrado');
+  res.json(rows[0]);
+}));
+
 /** Cerrar un mandadito sin código: cuando el cliente no lo tiene a la mano o el repartidor se bloqueó. */
 r.post('/pedidos/:id/entregar', ah(async (req, res) => {
   const p = await entregarSinCodigo(Number(req.params.id), req.usuario);
