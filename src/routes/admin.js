@@ -13,6 +13,7 @@ import { borrarImagen, ponerImagenPuesto } from '../services/imagenes.js';
 import express from 'express';
 import { guardarVisitas, visitantesRecientes } from '../services/visitas.js';
 import { repartidoresEnLinea, enLinea } from '../sockets.js';
+import { revisarZona } from '../localidades.js';
 
 const r = Router();
 r.use(requiere('admin'));
@@ -117,6 +118,16 @@ r.put('/puestos/:id/imagen/:tipo(logo|portada)', express.raw({ type: ['image/jpe
   const img = await ponerImagenPuesto(id, req.params.tipo, req.body, req.get('content-type'));
   emitir('hoy', 'puesto:cambio', { id });
   res.json({ [req.params.tipo + '_id']: img });
+}));
+
+/* ---------- el admin acomoda la ubicación de un puesto en el mapa ---------- */
+r.put('/puestos/:id/ubicacion', ah(async (req, res) => {
+  const d = validar(z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }), req.body);
+  revisarZona(d, 'El local');
+  const x = (await query('UPDATE puestos SET lat = $2, lng = $3 WHERE id = $1 RETURNING id', [Number(req.params.id), d.lat, d.lng])).rows[0];
+  if (!x) throw new HttpError(404, 'Puesto no encontrado');
+  emitir('hoy', 'puesto:cambio', { id: x.id });
+  res.json({ ok: true });
 }));
 
 /* ---------- ficha completa de un repartidor o puesto ---------- */

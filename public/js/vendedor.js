@@ -83,7 +83,7 @@ $('#ubicacion').addEventListener('click', async (e) => {
   if (e.target.closest('#uAbrir')) {
     e.target.closest('#uAbrir').classList.add('oculto');
     $('#uGuardar').classList.remove('oculto');
-    selectorUbic = await elegirUbicacion($('#uMapa'), { inicial: puesto.lat != null ? { lat: puesto.lat, lng: puesto.lng } : null });
+    selectorUbic = await elegirUbicacion($('#uMapa'), { inicial: puesto.lat != null ? { lat: puesto.lat, lng: puesto.lng } : null, texto: 'Elige tu pueblo y mueve el mapa hasta que el pin quede sobre tu local.', gpsTexto: '📍 Estoy en mi local', fueraTexto: 'Tu local quedó fuera de la zona: mueve el pin.' });
     return;
   }
   if (!e.target.closest('#uGuardar')) return;
@@ -92,11 +92,12 @@ $('#ubicacion').addEventListener('click', async (e) => {
   if (body.direccion.length < 5) { $('#uErr').textContent = 'Escribe la dirección de tu puesto'; return; }
   if (selectorUbic) {
     if (!selectorUbic.movido()) { $('#uErr').textContent = 'Mueve el mapa o usa tu ubicación para marcar tu puesto'; return; }
+    if (!selectorUbic.enZona()) { $('#uErr').textContent = 'Tu local quedó fuera de Cuichapa y Tlacuilolapan: mueve el pin hasta tu negocio'; return; }
     Object.assign(body, selectorUbic.valor());
   }
   try {
     ({ puesto } = await api('/api/mi-puesto', { method: 'PATCH', body }));
-    pintarUbicacion(); toast('Ubicación guardada');
+    pintarUbicacion(); $('#avisoUbic')?.remove(); toast('Ubicación guardada');
   } catch (err) { $('#uErr').textContent = err.message; }
 });
 
@@ -747,6 +748,11 @@ try {
   if (sinSaldo) {
     $('#pedidos').insertAdjacentHTML('beforebegin', `<div class="aviso-pago" id="avisoSaldo" style="margin-bottom:12px;background:#fde8ec">${ic('money', 22)}<span><b>Recarga tu saldo Mandi</b><br>Tus clientes no pueden pedirte hasta que recargues. Cada pedido entregado descuenta ${dinero(cuotaPedido)}.<br><button type="button" class="pri sm" data-ir-saldo style="margin-top:8px">Recargar saldo</button></span></div>`);
   }
+  // Sin ubicación en el mapa: el repartidor no sabe a dónde ir
+  $('#avisoUbic')?.remove();
+  if (puesto.lat == null && !puesto.ambulante) {
+    $('#pedidos').insertAdjacentHTML('beforebegin', `<div class="aviso-pago" id="avisoUbic" style="margin-bottom:12px">${ic('pin', 22)}<span><b>Falta la ubicación de tu local</b><br>Márcala en el mapa para que el repartidor llegue directo.<br><button type="button" class="pri sm" data-ir-ubic style="margin-top:8px">Marcar mi local</button></span></div>`);
+  }
   // Si quedó compartiendo ruta (recargó la página), se sigue compartiendo
   if (ruta && puesto.ambulante) salirRuta();
   cargarLlamados().catch(() => {});
@@ -775,6 +781,12 @@ try {
   $('#tPedidos').innerHTML = `<div class="panel"><p class="err" style="margin:0">${esc(e.message)}</p><p class="m" style="margin-top:10px">Sesión de ${esc(usuario.nombre)}.</p></div>`;
 }
 
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('[data-ir-ubic]')) return;
+  e.preventDefault();
+  document.querySelector('[data-tab="ajustes"]').click();
+  setTimeout(() => { $('#ubicacion').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('#uAbrir')?.click(); }, 100);
+});
 // "Recargar" desde el aviso de saldo: lleva a Mi puesto → saldo
 document.addEventListener('click', (e) => {
   if (!e.target.closest('[data-ir-saldo]')) return;

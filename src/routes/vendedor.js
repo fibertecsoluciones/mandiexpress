@@ -1,3 +1,4 @@
+import { revisarZona } from '../localidades.js';
 import express, { Router } from 'express';
 import { RADIO_GRATIS_KM, TOPE_ENVIO_CERCA, tarifa } from '../envio.js';
 import { FUNCIONES, siFuncion } from '../funciones.js';
@@ -138,6 +139,7 @@ r.patch('/', ah(async (req, res) => {
   if (d.entrega_propia === true && d.envio_propio == null) d.envio_propio = 0;
   if (d.envio_propio != null && d.envio_propio > TOPE_ENVIO_CERCA) throw new HttpError(400, `Cerca de tu puesto puedes cobrar hasta ${TOPE_ENVIO_CERCA} pesos de envío`);
   if ((d.lat == null) !== (d.lng == null)) throw new HttpError(400, 'Falta la ubicación completa');
+  revisarZona(d, 'Tu local');
   const vacio = (v) => (v === undefined ? null : v.replace(/\s+/g, ' ').trim());
   const u = (await query(
     `UPDATE puestos SET abierto_hoy = COALESCE($2, abierto_hoy), lleva_domicilio = COALESCE($3, lleva_domicilio),

@@ -278,7 +278,7 @@ function abrirMapa() {
   if (selector || abriendo) return abriendo;
   abriendo = elegirUbicacion($('#mapaEntrega'), {
     inicial: ubic, conGps: false,
-    texto: ubic ? 'Si no es aquí, mueve el mapa hasta que el pin quede sobre tu casa.' : 'Toca "Usar mi ubicación actual" o mueve el mapa hasta que el pin quede sobre tu casa.',
+    texto: ubic ? 'Si no es aquí, mueve el mapa hasta que el pin quede sobre tu casa.' : 'Elige tu pueblo y mueve el mapa hasta que el pin quede sobre tu casa.',
     alCambiar: (c) => { ubic = { lat: Number(c.lat.toFixed(6)), lng: Number(c.lng.toFixed(6)) }; marcarCampo($('#mapaEntrega'), ''); cotizarEnvio(); },
   }).then((s) => { selector = s; return s; });
   return abriendo;
@@ -327,7 +327,7 @@ $('#form').addEventListener('submit', async (e) => {
   const m = puesto.lleva_domicilio ? modo : 'recoger';
   // Validación junto a cada campo; lleva al primero con error
   const errores = [
-    [$('#mapaEntrega'), m === 'domicilio' && !ubic ? 'Marca en el mapa dónde te lo llevamos' : m === 'domicilio' && lejos ? `Ese punto está fuera del área (${lejos.radio} km)` : ''],
+    [$('#mapaEntrega'), m === 'domicilio' && !ubic ? 'Marca en el mapa dónde te lo llevamos' : m === 'domicilio' && lejos ? `Ese punto está fuera del área (${lejos.radio} km)` : m === 'domicilio' && selector && !selector.enZona() ? 'Todavía no llegamos hasta ahí: mueve el pin a tu casa' : ''],
     [$('#referencia'), m === 'domicilio' && (cliente.referencia || '').length < 3 ? 'Dale una pista al repartidor: color de la casa, portón…' : ''],
     [$('#nombre'), cliente.nombre.length < 2 ? 'Escribe tu nombre' : ''],
     [$('#telefono'), cliente.telefono.replace(/\D/g, '').length !== 10 ? 'Tu WhatsApp debe tener 10 dígitos' : ''],

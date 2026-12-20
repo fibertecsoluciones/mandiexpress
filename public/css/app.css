@@ -579,3 +579,11 @@ html:not(.f-repartidorPropio) [data-f="repartidorPropio"]{display:none!important
 .fila-tienda .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:3px}
 .fila-tienda .tags .chip{background:#f0eef3;font-size:.7rem}
 .fila-tienda .tags .chip.brand{background:var(--brand-soft)}.fila-tienda .tags .chip.ok{background:var(--ok-soft)}.fila-tienda .tags .chip.no{background:var(--danger-soft)}.fila-tienda .tags .chip.warn{background:var(--warn-soft)}
+
+/* ---------- Ubicación: elegir pueblo + aviso de zona ---------- */
+.pueblos{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px}
+.pueblos button{min-height:44px;padding:0 16px;border-radius:14px;background:var(--card);border:1.5px solid var(--line);font-size:.92rem}
+.pueblos button[aria-pressed=true]{border-color:var(--brand);background:var(--brand-soft);color:var(--brand-2)}
+.zona-chip{position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:500;background:var(--ink);color:#fff;font-size:.8rem;font-weight:800;padding:7px 12px;border-radius:12px;white-space:nowrap;pointer-events:none}
+.zona-chip.fuera{background:#b42318}
+.picker{height:320px}

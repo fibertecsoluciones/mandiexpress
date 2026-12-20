@@ -11,6 +11,7 @@ import { ambulantesActivos, llamar, llamadoDeToken, cancelarLlamado } from '../s
 import { emitir } from '../sockets.js';
 import { calcularEnvio, cuotaPuesto, envioDelPuesto, RADIO_GRATIS_KM } from '../envio.js';
 import { puestosSinSaldo } from '../services/saldo.js';
+import { zonas, radioZona, revisarZona } from '../localidades.js';
 
 const r = Router();
 
@@ -36,6 +37,7 @@ r.get('/config', ah(async (req, res) => {
   res.set('Cache-Control', 'public, max-age=300');
   res.json({
     centro: await centroMapa(),
+    zonas: zonas(), radioZona: radioZona(),
     mapsKey: process.env.GOOGLE_MAPS_KEY || null,
     // Modo simulación del repartidor: solo si lo activas en Railway (PERMITIR_SIMULACION=true). Apágalo en producción.
     simulacion: process.env.PERMITIR_SIMULACION === 'true',
@@ -191,10 +193,12 @@ const esquemaGrupo = z.object({
 
 r.post('/pedidos', limitePedidos, ah(async (req, res) => {
   const d = validar(esquemaPedido, req.body);
+  revisarZona(d.cliente, 'Tu ubicación');
   res.status(201).json(await crearPedido(d));
 }));
 r.post('/pedidos/grupo', limitePedidos, ah(async (req, res) => {
   const d = validar(esquemaGrupo, req.body);
+  revisarZona(d.cliente, 'Tu ubicación');
   res.status(201).json(await crearPedidoGrupo(d));
 }));
 
@@ -325,6 +329,7 @@ const esquemaLibre = z.object({
 });
 r.post('/mandadito', limitePedidos, ah(async (req, res) => {
   const d = validar(esquemaLibre, req.body);
+  revisarZona(d.cliente, 'Tu ubicación');
   res.status(201).json(await crearMandadoLibre(d));
 }));
 

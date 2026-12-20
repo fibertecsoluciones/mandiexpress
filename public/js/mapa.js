@@ -209,25 +209,52 @@ export async function crearMapa(el) {
   return window.L ? mapaLeaflet(el) : null;
 }
 
+/** Distancia en metros (línea recta). */
+function distancia(a, b) {
+  const R = 6371000, r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
 /**
- * Selector de ubicación con el pin fijo al centro: la persona mueve el mapa hasta que el pin
- * quede sobre su puesto (o usa su GPS). Regresa { valor(), movido() } o null si no hay mapa.
+ * Selector de ubicación con el pin fijo al centro: primero se elige el pueblo (el mapa brinca ahí),
+ * luego se mueve el mapa hasta que el pin quede encima. Avisa si el punto queda fuera de la zona.
+ * Regresa { valor(), movido(), irA(), enZona() } o null si no hay mapa.
  */
-export async function elegirUbicacion(contenedor, { inicial = null, alCambiar = () => {}, texto = 'Mueve el mapa hasta que el pin quede sobre tu puesto.', conGps = true } = {}) {
-  contenedor.innerHTML = `<div class="picker"><div class="lienzo"></div>
+export async function elegirUbicacion(contenedor, { inicial = null, alCambiar = () => {}, texto = 'Mueve el mapa hasta que el pin quede sobre tu puesto.', conGps = true, gpsTexto = '📍 Usar mi ubicación', fueraTexto = 'Todavía no llegamos hasta ahí: mueve el pin.' } = {}) {
+  const { centro, zonas = [], radioZona = 3 } = await leerConfig();
+  contenedor.innerHTML = `${zonas.length ? `<div class="pueblos" role="group" aria-label="Elige tu pueblo">${zonas.map((z, i) => `<button type="button" data-pueblo="${i}">${z.nombre.replace(/[<>&"]/g, '')}</button>`).join('')}<button type="button" data-pueblo="otro">Otro lugar cerca</button></div>` : ''}
+    <div class="picker"><div class="lienzo"></div>
     <div class="pin-centro" aria-hidden="true"><span></span></div>
-    ${conGps ? '<button type="button" class="out sm gps">📍 Usar mi ubicación</button>' : ''}</div>
+    <span class="zona-chip oculto" aria-live="polite"></span>
+    ${conGps ? `<button type="button" class="out sm gps">${gpsTexto}</button>` : ''}</div>
     <p class="m picker-txt">${texto}</p>`;
   const caja = contenedor.querySelector('.picker');
   const m = await crearMapa(caja.querySelector('.lienzo'));
   if (!m) { contenedor.querySelector('.picker-txt').textContent = 'No se pudo cargar el mapa. Intenta de nuevo más tarde.'; return null; }
-  const { centro } = await leerConfig();
   let movido = !!inicial;
-  m.centrar(inicial || centro || { lat: 19.4326, lng: -99.1332 }, inicial ? 18 : 15);
+  const dentro = (p) => !zonas.length || zonas.some((z) => distancia(z, p) <= radioZona * 1000);
+  const chip = caja.querySelector('.zona-chip');
+  const revisar = () => {
+    if (!zonas.length || !movido) return;
+    const ok = dentro(m.centro());
+    chip.classList.remove('oculto'); chip.classList.toggle('fuera', !ok);
+    chip.textContent = ok ? 'Aquí entregamos' : fueraTexto;
+  };
+  m.centrar(inicial || zonas[0] || centro || { lat: 19.4326, lng: -99.1332 }, inicial ? 18 : 16);
+  revisar();
   m.alMover((fase) => {
     caja.classList.toggle('moviendo', fase === 'inicio');
     if (fase === 'inicio') movido = true;
-    if (fase === 'fin' && movido) alCambiar(m.centro());
+    if (fase === 'fin' && movido) { revisar(); alCambiar(m.centro()); }
+  });
+  contenedor.querySelector('.pueblos')?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pueblo]'); if (!b) return;
+    contenedor.querySelectorAll('[data-pueblo]').forEach((x) => x.setAttribute('aria-pressed', x === b));
+    if (b.dataset.pueblo === 'otro') {
+      const c = { lat: zonas.reduce((s, z) => s + z.lat, 0) / zonas.length, lng: zonas.reduce((s, z) => s + z.lng, 0) / zonas.length };
+      m.centrar(c, 13);
+    } else m.centrar(zonas[Number(b.dataset.pueblo)], 16);
+    contenedor.querySelector('.picker-txt').textContent = texto;
   });
   const btn = caja.querySelector('.gps');
   if (btn) btn.addEventListener('click', () => {
@@ -236,13 +263,13 @@ export async function elegirUbicacion(contenedor, { inicial = null, alCambiar = 
     navigator.geolocation.getCurrentPosition((p) => {
       movido = true;
       m.centrar({ lat: p.coords.latitude, lng: p.coords.longitude }, 18);
-      alCambiar(m.centro());
-      btn.disabled = false; btn.textContent = '📍 Usar mi ubicación';
+      revisar(); alCambiar(m.centro());
+      btn.disabled = false; btn.textContent = gpsTexto;
     }, () => {
-      btn.disabled = false; btn.textContent = '📍 Usar mi ubicación';
-      contenedor.querySelector('.picker-txt').textContent = 'No pudimos leer tu ubicación. Mueve el mapa a mano hasta tu puesto.';
+      btn.disabled = false; btn.textContent = gpsTexto;
+      contenedor.querySelector('.picker-txt').textContent = 'No pudimos leer tu ubicación. Elige tu pueblo y mueve el mapa a mano.';
     }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
   });
   // irA: centrar en un punto (por ejemplo, la ubicación actual del celular) y avisar el cambio
-  return { valor: () => m.centro(), movido: () => movido, irA: (c) => { movido = true; m.centrar(c, 18); alCambiar(m.centro()); } };
+  return { valor: () => m.centro(), movido: () => movido, enZona: () => dentro(m.centro()), irA: (c) => { movido = true; m.centrar(c, 18); revisar(); alCambiar(m.centro()); } };
 }

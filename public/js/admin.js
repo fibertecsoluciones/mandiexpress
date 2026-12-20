@@ -1,3 +1,4 @@
+import { elegirUbicacion } from './mapa.js';
 import { $, esc, api, dinero, toast, requiereRol, salir, ESTADOS, ic, iniciales, confirmar, estrellas, opcionesCategoria, CATEGORIAS, reducirFoto } from './comun.js';
 import { iniciarNumeros, cargarNumeros } from './admin-numeros.js';
 if (document.querySelector('#puCat')) document.querySelector('#puCat').innerHTML = opcionesCategoria('comida');
@@ -97,7 +98,7 @@ export async function abrirFicha(id) {
         ${esP ? '' : dato('Vehículo', esc(VEH[u.vehiculo] || '—')) + dato('Localidad', esc(u.localidad || 'sin localidad'))}
         ${p ? dato('Categoría', esc(CAT[p.categoria] || p.categoria)) + dato('Dirección', esc(p.direccion || '')) + dato('Horario', esc(p.horario || '')) + dato('Entrega', p.entrega_propia ? `Él entrega (cerca ${Number(p.envio_propio) ? dinero(p.envio_propio) : 'gratis'})` : 'Repartidores de Mandi')
           + dato('Logo y portada', `<span style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${p.logo_id ? `<img src="/img/p/${p.logo_id}" alt="Logo" style="width:40px;height:40px;border-radius:10px;object-fit:cover">` : ''}<button type="button" class="out sm" data-subir-img="logo" data-puesto="${p.id}" data-uid="${u.id}">Subir logo</button><button type="button" class="out sm" data-subir-img="portada" data-puesto="${p.id}" data-uid="${u.id}">Subir portada</button></span>`)
-          + dato('Link', `<a href="/${esc(p.slug)}" target="_blank" rel="noopener">/${esc(p.slug)}</a>`) + (p.lat != null ? dato('Mapa', `<a href="https://www.google.com/maps?q=${p.lat},${p.lng}" target="_blank" rel="noopener">Ver ubicación</a>`) : '') : ''}
+          + dato('Link', `<a href="/${esc(p.slug)}" target="_blank" rel="noopener">/${esc(p.slug)}</a>`) + dato('Mapa', `<span style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:4px">${p.lat != null ? `<a href="https://www.google.com/maps?q=${p.lat},${p.lng}" target="_blank" rel="noopener">Ver ubicación</a>` : '<b style="color:#b42318">Sin ubicación</b>'}<button type="button" class="out sm" data-ubicar="${p.id}" data-lat="${p.lat ?? ''}" data-lng="${p.lng ?? ''}" data-uid="${u.id}">Ubicar en el mapa</button></span><div id="ubicarCaja"></div>`) : ''}
       </div></div>
     <div class="kpis">
       <div class="kpi"><span>Pedidos</span><b>${r.pedidos}</b><small>${r.entregados} entregados · ${r.cancelados} cancelados</small></div>
@@ -115,7 +116,23 @@ export async function abrirFicha(id) {
     ${c.comentarios.length ? `<div class="panel"><h2>Comentarios de clientes</h2>${c.comentarios.map((k) => `<div class="prop"><span>${esc(k.comentario)}</span><b>★ ${k.estrellas ?? '—'}</b></div>`).join('')}</div>` : ''}`;
 }
 $('#fichaCerrar').addEventListener('click', () => $('#ficha').close());
-$('#fichaCuerpo').addEventListener('click', (e) => {
+let ubicador = null;
+$('#fichaCuerpo').addEventListener('click', async (e) => {
+  const u = e.target.closest('[data-ubicar]');
+  if (u) {
+    const caja = $('#ubicarCaja');
+    caja.innerHTML = '<div id="ubicarMapa" style="margin-top:10px"></div><button type="button" class="pri blk" id="ubicarGuardar" style="margin-top:8px">Guardar ubicación</button><p class="err" id="ubicarErr"></p>';
+    ubicador = await elegirUbicacion($('#ubicarMapa'), { inicial: u.dataset.lat ? { lat: Number(u.dataset.lat), lng: Number(u.dataset.lng) } : null, texto: 'Mueve el mapa hasta que el pin quede sobre el local.', gpsTexto: '📍 Estoy en el local' });
+    $('#ubicarGuardar').addEventListener('click', async () => {
+      if (!ubicador?.movido()) { $('#ubicarErr').textContent = 'Mueve el mapa hasta el local'; return; }
+      const c = ubicador.valor();
+      try {
+        await api(`/api/admin/puestos/${u.dataset.ubicar}/ubicacion`, { method: 'PUT', body: { lat: Number(c.lat.toFixed(6)), lng: Number(c.lng.toFixed(6)) } });
+        toast('Ubicación guardada'); abrirFicha(u.dataset.uid);
+      } catch (err) { $('#ubicarErr').textContent = err.message; }
+    });
+    return;
+  }
   const b = e.target.closest('[data-subir-img]'); if (!b) return;
   const inp = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*' });
   inp.addEventListener('change', async () => {
