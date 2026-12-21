@@ -460,7 +460,8 @@ async function cargarPuestos() {
       ${chipC(!p.lleva_domicilio ? '🛍️ Solo recoger' : p.entrega_propia ? `⚠️ Él entrega · ${Number(p.envio_propio) ? dinero(p.envio_propio) : 'gratis'}` : '🛵 Mandi entrega', p.lleva_domicilio && p.entrega_propia ? 'warn' : '')}
       ${chipC(p.pago_cuenta ? 'Transferencia ✓' : 'Sin transferencia', '')}${chipC(`${p.productos.length} productos · ${fotos} fotos`, p.productos.length ? '' : 'no')}
       ${chipC(p.lat != null ? 'Mapa ✓' : 'Sin mapa', p.lat != null ? 'ok' : 'no')}</div>
-      ${p.lleva_domicilio && p.entrega_propia ? `<button type="button" class="pri sm" data-pasar-mandi="${p.id}" style="margin-top:8px">Pasar a "Mandi entrega"</button>` : ''}`;
+      ${p.lleva_domicilio && p.entrega_propia ? `<button type="button" class="pri sm" data-pasar-mandi="${p.id}" style="margin-top:8px">Pasar a "Mandi entrega"</button>` : ''}
+      <button type="button" class="out sm" data-entrar="${p.usuario_id}" data-nom="${esc(p.nombre)}" style="margin-top:8px">👁️ Entrar como este negocio</button>`;
   };
   $('#puestos').innerHTML = puestos.filter(FILTROS_P[filtroP]).map((p) => `<article class="orden ${p.lleva_domicilio && p.entrega_propia ? 'alerta-p' : ''}">
     <div class="top"><span style="display:flex;gap:10px;align-items:center"><span class="avatar" style="background:${esc(p.color)};border-radius:12px;width:40px;height:40px;font-size:.9rem">${esc(iniciales(p.nombre))}</span><b>${esc(p.nombre)}</b></span>
@@ -537,6 +538,7 @@ async function cargarSaldos() {
     <span class="txt"><b>${esc(r.nombre)}</b>${r.activo ? '' : ' <span class="chip no">bloqueado</span>'}<br><span class="m">${esc(r.telefono)} · cuotas cobradas ${dinero(r.cuotas)}</span></span>
     <b style="color:${r.saldo < 0 ? '#b42318' : 'inherit'}">${dinero(r.saldo)}</b>
     <button class="out sm" data-ajustar="r${r.id}">Ajustar</button>
+    <button class="out sm" data-entrar="${r.id}" data-nom="${esc(r.nombre)}">👁️ Entrar como</button>
     ${ajustando === 'r' + r.id ? `<form data-ajuste="repartidor/${r.id}" style="flex-basis:100%;display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-top:10px" novalidate>
       <input name="monto" type="number" inputmode="decimal" step="1" placeholder="+50 o -20" aria-label="Monto">
       <input name="nota" maxlength="120" placeholder="Motivo (ej. devolución)" aria-label="Motivo">
@@ -592,3 +594,10 @@ if (window.io) {
   s.on('puesto:cambio', () => { cargarPuestos().catch(() => {}); cargarResumen().catch(() => {}); });
 }
 setInterval(() => cargarPedidos().catch(() => {}), 30000);
+
+/* "Entrar como": ver su panel tal cual (soporte). Lo que se haga ahí es real. */
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-entrar]'); if (!b) return;
+  if (!(await confirmar({ titulo: `¿Entrar como ${b.dataset.nom}?`, texto: 'Verás su panel tal cual. Lo que cambies ahí es real: sus clientes lo ven.', si: 'Entrar' }))) return;
+  try { const { ir } = await api(`/api/admin/entrar-como/${b.dataset.entrar}`, { method: 'POST' }); location.href = ir; } catch (err) { toast(err.message); }
+});

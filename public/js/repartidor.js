@@ -220,7 +220,6 @@ function pintarActivo() {
         ${!enCamino && !esLibre(p) ? `<button class="btn pri" type="button" data-muestra>${ic('receipt', 18)}Mostrar en el puesto</button>` : ''}
         <button class="btn out" type="button" data-chat style="position:relative">${ic('chat', 18)}Chat${sinLeer ? `<span class="punto-nuevo">${sinLeer}</span>` : ''}</button>
         <a class="btn out" target="_blank" rel="noopener" href="${mapsUrl(enCamino ? destino(p) : origen(p), enCamino ? p.direccion_entrega : p.puesto_nombre)}">${ic('nav', 18)}Navegar con voz</a>
-        ${p.cliente_tel ? `<a class="btn out" href="tel:+52${esc(p.cliente_tel)}">${ic('phone', 18)}Llamar</a>` : ''}
       </div>
       ${enCamino ? `<button class="ghost sm blk" data-acc="no-esta" style="margin-top:6px">No encuentro al cliente</button>` : ''}
     </article>`;

@@ -318,6 +318,18 @@ r.patch('/usuarios/:id', ah(async (req, res) => {
   res.json({ usuario: u });
 }));
 
+/* ---------- "Entrar como": el admin ve el panel de un negocio o repartidor tal cual (para dar soporte) ---------- */
+r.post('/entrar-como/:id', ah(async (req, res) => {
+  const u = (await query(`SELECT id, rol, nombre FROM usuarios WHERE id = $1 AND rol IN ('vendedor', 'repartidor')`, [Number(req.params.id)])).rows[0];
+  if (!u) throw new HttpError(404, 'Ese usuario no existe o no es negocio/repartidor');
+  console.log(`[entrar-como] admin ${req.usuario.id} (${req.usuario.nombre}) entra como ${u.rol} ${u.id} (${u.nombre})`);
+  req.session.admin = req.session.usuario;   // para volver
+  req.session.usuario = { id: u.id, rol: u.rol, nombre: u.nombre };
+  const pu = u.rol === 'vendedor' ? (await query('SELECT nombre FROM puestos WHERE usuario_id = $1 ORDER BY id LIMIT 1', [u.id])).rows[0] : null;
+  req.session.viendo = pu ? `${pu.nombre} (${u.nombre})` : `${u.nombre} (repartidor)`;
+  res.json({ ir: u.rol === 'vendedor' ? '/vendedor' : '/repartidor' });
+}));
+
 /* ---------- puestos y productos ---------- */
 r.get('/puestos', ah(async (req, res) => {
   const { rows } = await query(

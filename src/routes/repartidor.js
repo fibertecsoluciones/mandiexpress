@@ -30,7 +30,7 @@ r.get('/', ah(async (req, res) => {
   for (const p of disponibles) delete p.cliente_tel;
   disponibles.forEach(sumarGrupo);
   const activo = mios[0] ? sumarGrupo(mios[0]) : null;
-  if (activo && activo.estado !== 'en_camino') delete activo.cliente_tel;
+  if (activo) delete activo.cliente_tel;   // sin teléfonos: se hablan por el chat del pedido
   const calif = (await query(
     `SELECT ROUND(AVG(estrellas_repartidor)::numeric, 1) AS promedio, COUNT(estrellas_repartidor)::int AS n FROM calificaciones WHERE repartidor_id = $1`,
     [req.usuario.id])).rows[0];

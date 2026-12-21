@@ -172,6 +172,7 @@ r.post('/perfil', ah(async (req, res) => {
 /* ---------- PIN: cambiarlo uno mismo, y a quién escribir si se le olvidó ---------- */
 r.post('/pin', limite, ah(async (req, res) => {
   const u = req.session?.usuario; if (!u) throw new HttpError(401, 'Inicia sesión');
+  if (req.session.admin) throw new HttpError(403, 'Estás entrando como otra persona: su PIN no se puede cambiar desde aquí');
   const d = validar(z.object({ actual: z.string().regex(/^\d{4,6}$/, 'tu PIN actual son 4 a 6 números'), nuevo: z.string().regex(/^\d{4,6}$/, 'el PIN nuevo debe ser de 4 a 6 números') }), req.body);
   const x = (await query('SELECT pin_hash FROM usuarios WHERE id = $1', [u.id])).rows[0];
   if (!x || !(await bcrypt.compare(d.actual, x.pin_hash))) throw new HttpError(400, 'Tu PIN actual no es correcto');
@@ -185,6 +186,12 @@ r.post('/logout', (req, res) => {
   req.session.destroy(() => res.json({ ok: true }));
 });
 
-r.get('/yo', (req, res) => res.json({ usuario: req.session?.usuario || null }));
+r.get('/yo', (req, res) => res.json({ usuario: req.session?.usuario || null, como_admin: req.session?.admin ? req.session.admin.nombre : null, viendo: req.session?.admin ? req.session.viendo : null }));
+/** Termina el "Entrar como" y regresa al admin. */
+r.post('/volver-admin', (req, res) => {
+  if (!req.session?.admin) return res.status(400).json({ error: 'No estás entrando como nadie' });
+  req.session.usuario = req.session.admin; delete req.session.admin; delete req.session.viendo;
+  res.json({ ok: true });
+});
 
 export default r;

@@ -149,12 +149,24 @@ export function conectar(sala, eventos = {}) {
 
 /** Revisa la sesión; si no tiene el rol, manda al login. */
 export async function requiereRol(rol) {
-  const { usuario } = await api('/api/auth/yo');
+  const { usuario, como_admin, viendo } = await api('/api/auth/yo');
   if (!usuario || usuario.rol !== rol) {
     location.href = '/login?next=' + encodeURIComponent(location.pathname);
     return new Promise(() => {}); // la página se va al login; no seguimos
   }
+  if (como_admin) franjaAdmin(viendo || usuario.nombre);
   return usuario;
+}
+/** Franja fija "Estás viendo como X · Volver a admin" cuando el admin entró como otra persona. */
+function franjaAdmin(quien) {
+  const f = document.createElement('div');
+  f.className = 'franja-admin';
+  f.innerHTML = `<span>👁️ Estás viendo como <b>${esc(quien)}</b>. Lo que hagas aquí es real.</span><button type="button">Volver a admin</button>`;
+  f.querySelector('button').addEventListener('click', async () => {
+    await api('/api/auth/volver-admin', { method: 'POST' }).catch(() => {});
+    location.href = '/admin';
+  });
+  document.body.prepend(f); document.body.classList.add('con-franja');
 }
 
 export async function salir() {
