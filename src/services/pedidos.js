@@ -196,7 +196,7 @@ async function armarLineas(c, puesto, items) {
     if (!p.disponible) throw new HttpError(409, `Se acabó: ${p.nombre}`);
     const { elegidas, extra } = elegirOpciones(p, it.opciones);
     const precio = (ofertaActiva(p) ? Number(p.oferta_precio) : Number(p.precio)) + extra;
-    lineas.push({ p, cantidad: it.cantidad, precio, opciones: elegidas, importe: Math.round(precio * it.cantidad * 100) / 100 });
+    lineas.push({ p, cantidad: it.cantidad, precio, opciones: elegidas, nota: it.nota || null, importe: Math.round(precio * it.cantidad * 100) / 100 });
     pedidas.set(p.id, (pedidas.get(p.id) || 0) + Number(it.cantidad));
   }
   for (const [id, n] of pedidas) {
@@ -221,8 +221,8 @@ export async function devolverExistencias(c, pedidoIds) {
 async function guardarItems(c, pedidoId, lineas) {
   for (const l of lineas) {
     await c.query(
-      `INSERT INTO pedido_items (pedido_id, producto_id, nombre, precio, unidad, cantidad, importe, opciones)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [pedidoId, l.p.id, l.p.nombre, l.precio, l.p.unidad, l.cantidad, l.importe, JSON.stringify(l.opciones)]);
+      `INSERT INTO pedido_items (pedido_id, producto_id, nombre, precio, unidad, cantidad, importe, opciones, nota)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [pedidoId, l.p.id, l.p.nombre, l.precio, l.p.unidad, l.cantidad, l.importe, JSON.stringify(l.opciones), l.nota]);
   }
 }
 
@@ -370,7 +370,7 @@ export async function crearPedido(d) {
   const seguimiento = `${base}/p/${ped.token}`;
   const texto = [
     `Hola ${puesto.vendedor_nombre}, quiero hacer un pedido por Mandi Express:`,
-    ...lineas.map((l) => `• ${fmtCant(l.cantidad, l.p.unidad)} ${l.p.nombre}${l.opciones.length ? ` (${textoOpciones(l.opciones)})` : ''} — ${dinero(l.importe)}`),
+    ...lineas.map((l) => `• ${fmtCant(l.cantidad, l.p.unidad)} ${l.p.nombre}${l.opciones.length ? ` (${textoOpciones(l.opciones)})` : ''}${l.nota ? ` [${l.nota}]` : ''} — ${dinero(l.importe)}`),
     `*Productos: ${dinero(ped.subtotal)}*${ped.envio ? ` + envío ${dinero(ped.envio)}` : ''}`,
     ped.modo === 'domicilio' ? `Mandadito a: ${ped.direccion_entrega}${ped.referencia ? ` (${ped.referencia})` : ''}` : 'Paso a recoger',
     ped.metodo_pago === 'transferencia' ? `Pago: te transfiero ${dinero(ped.subtotal)} de los productos` : 'Pago: efectivo',
@@ -782,7 +782,7 @@ export async function detallePedidos(where, params) {
                  'id', g.id, 'estado', g.estado, 'puesto_nombre', gp.nombre, 'puesto_direccion', gp.direccion,
                  'puesto_lat', gp.lat, 'puesto_lng', gp.lng, 'subtotal', g.subtotal, 'envio', g.envio, 'total', g.total,
                  'pago_repartidor', g.pago_repartidor, 'pagado_al_puesto', g.pagado_al_puesto, 'metodo_pago', g.metodo_pago,
-                 'items', COALESCE((SELECT json_agg(json_build_object('nombre', i.nombre, 'cantidad', i.cantidad, 'unidad', i.unidad,
+                 'items', COALESCE((SELECT json_agg(json_build_object('nota', i.nota, 'nombre', i.nombre, 'cantidad', i.cantidad, 'unidad', i.unidad,
                            'precio', i.precio, 'importe', i.importe, 'opciones', i.opciones) ORDER BY i.id)
                            FROM pedido_items i WHERE i.pedido_id = g.id), '[]')) ORDER BY g.id)
                FROM pedidos g JOIN puestos gp ON gp.id = g.puesto_id
@@ -790,7 +790,7 @@ export async function detallePedidos(where, params) {
             CASE WHEN pe.grupo_id IS NOT NULL THEN (SELECT string_agg(gp.nombre, ', ') FROM pedidos g JOIN puestos gp ON gp.id = g.puesto_id
               WHERE g.grupo_id = pe.grupo_id AND g.id <> pe.id AND g.estado <> 'cancelado') END AS compartido_con,
             pu.pago_banco, pu.pago_cuenta, pu.pago_titular,
-            COALESCE((SELECT json_agg(json_build_object('nombre', i.nombre, 'cantidad', i.cantidad,
+            COALESCE((SELECT json_agg(json_build_object('nota', i.nota, 'nombre', i.nombre, 'cantidad', i.cantidad,
                        'unidad', i.unidad, 'precio', i.precio, 'importe', i.importe, 'opciones', i.opciones) ORDER BY i.id)
                       FROM pedido_items i WHERE i.pedido_id = pe.id), '[]') AS items
        FROM pedidos pe

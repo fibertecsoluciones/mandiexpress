@@ -605,3 +605,14 @@ html:not(.f-repartidorPropio) [data-f="repartidorPropio"]{display:none!important
 .medidas button[aria-checked=true]{border-color:var(--brand);background:var(--brand-soft)}
 .medidas button[aria-checked=true] span{color:var(--brand-2)}
 .stepper output{white-space:nowrap;min-width:2.2em;padding:0 4px;text-align:center}
+
+/* ---------- Indicaciones por producto y nota general ---------- */
+.nota-item{display:block;width:fit-content;margin-top:4px;font-size:.78rem;font-weight:700;color:#7a3d00;background:var(--warn-soft);padding:3px 8px;border-radius:8px}
+.nota-btn{display:block;min-height:32px;padding:0 6px;margin-top:2px;font-size:.78rem;color:var(--brand-2)}
+.nota-general{margin-top:14px}
+.nota-general textarea{min-height:64px}
+.aviso-propia{display:block;margin-top:6px;font-size:.78rem;font-weight:700;color:#7a3d00;background:var(--warn-soft);padding:7px 9px;border-radius:10px}
+.config-p{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
+.config-p .chip{font-size:.72rem;background:#f1eff4}
+.config-p .chip.ok{background:var(--ok-soft)}.config-p .chip.no{background:var(--danger-soft)}.config-p .chip.warn{background:var(--warn-soft)}
+.orden.alerta-p{outline:2px solid #ffc928}

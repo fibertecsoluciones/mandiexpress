@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, cant, conectar, distancia, minutos, toast, ic, iniciales, fmtDistancia, Seguidor, confirmar, abrirChat, textoOpciones, invitarInstalar, filaCopiar } from './comun.js';
+import { $, esc, api, dinero, cant, conectar, distancia, minutos, toast, ic, iniciales, fmtDistancia, Seguidor, confirmar, abrirChat, textoOpciones, invitarInstalar, filaCopiar, notaItem } from './comun.js';
 import { crearMapa } from './mapa.js';
 
 const token = location.pathname.split('/').pop();
@@ -176,7 +176,7 @@ function pintar() {
   // Código de entrega: el cliente se lo dice al repartidor cuando ya tiene su pedido
   $('#codigo').innerHTML = ped.codigo ? `<div class="codigo-entrega"><span>Tu código de entrega</span><b>${esc(ped.codigo)}</b>
     <small>Dáselo al repartidor solo cuando tengas tu pedido en la mano.</small></div>` : '';
-  $('#detalle').innerHTML = `${libre() ? detalleLibre() : ped.partes ? detalleGrupo() : ped.items.map((i) => `<div class="linea"><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}${i.opciones?.length ? `<span class="opc-linea">${esc(textoOpciones(i.opciones))}</span>` : ''}</span><span>${dinero(i.importe)}</span></div>`).join('')
+  $('#detalle').innerHTML = `${libre() ? detalleLibre() : ped.partes ? detalleGrupo() : ped.items.map((i) => `<div class="linea"><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}${i.opciones?.length ? `<span class="opc-linea">${esc(textoOpciones(i.opciones))}</span>` : ''}${notaItem(i)}</span><span>${dinero(i.importe)}</span></div>`).join('')
     + (ped.entrega_puesto ? `<div class="linea m"><span>Envío del puesto</span><span>${envioTotal() ? dinero(envioTotal()) : 'Gratis'}</span></div>`
       : envioTotal() ? `<div class="linea m"><span>Envío</span><span>${dinero(envioTotal())}</span></div>`
       : ped.modo === 'domicilio' ? `<div class="linea m"><span>Envío</span><span>Gratis</span></div>` : '')
@@ -221,7 +221,7 @@ function cancelarTxtBase() {
 const EST_PARTE = { enviado: ['info', 'Por confirmar'], aceptado: ['info', 'Preparando'], listo: ['ok', 'Listo'], en_camino: ['brand', 'Recogido'], entregado: ['ok', 'Entregado'], cancelado: ['no', 'No pudo'] };
 function detalleGrupo() {
   return ped.partes.map((x) => `<div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0 4px"><b>${esc(x.puesto.nombre)}</b><span class="chip ${EST_PARTE[x.estado][0]}">${EST_PARTE[x.estado][1]}</span></div>
-    ${x.items.map((i) => `<div class="linea ${x.estado === 'cancelado' ? 'm' : ''}"><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}${i.opciones?.length ? `<span class="opc-linea">${esc(textoOpciones(i.opciones))}</span>` : ''}</span><span>${x.estado === 'cancelado' ? '<s>' : ''}${dinero(i.importe)}${x.estado === 'cancelado' ? '</s>' : ''}</span></div>`).join('')}`).join('')
+    ${x.items.map((i) => `<div class="linea ${x.estado === 'cancelado' ? 'm' : ''}"><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}${i.opciones?.length ? `<span class="opc-linea">${esc(textoOpciones(i.opciones))}</span>` : ''}${notaItem(i)}</span><span>${x.estado === 'cancelado' ? '<s>' : ''}${dinero(i.importe)}${x.estado === 'cancelado' ? '</s>' : ''}</span></div>`).join('')}`).join('')
     + `<div class="linea m"><span>Envío (un solo viaje)</span><span>${dinero(ped.envio)}</span></div>
     <div class="linea total"><span>Total</span><span>${dinero(ped.total)}</span></div>`;
 }

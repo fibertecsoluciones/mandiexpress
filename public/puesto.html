@@ -31,9 +31,8 @@
     <header class="appbar"><button class="redondo" id="regresar" aria-label="Seguir agregando"></button><h1>Tu pedido</h1><span class="chip brand" id="resumenArriba" aria-live="polite"></span></header>
     <form id="form" novalidate>
       <div class="panel"><h2 id="nomTienda"></h2><div id="lineas"></div>
-        <button type="button" class="ghost sm" id="notaBtn" style="margin-top:8px">＋ Agregar una nota para el puesto</button>
-        <div id="notaBox" class="oculto"><label for="notas">Nota para el puesto</label>
-        <textarea id="notas" maxlength="300" placeholder="Sin cebolla, cambio de $200…"></textarea></div>
+        <div id="notaBox" class="nota-general"><label for="notas">📝 Nota para el negocio <span class="m">(opcional)</span></label>
+        <textarea id="notas" maxlength="300" rows="2" placeholder="Ej. traigo cambio de $500, tocar el timbre…"></textarea></div>
       </div>
       <div id="otrosPuestos"></div>
 

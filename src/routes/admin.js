@@ -363,7 +363,7 @@ r.post('/puestos', ah(async (req, res) => {
 
 r.patch('/puestos/:id', ah(async (req, res) => {
   const d = validar(esquemaPuesto.omit({ usuario_id: true, slug: true }).partial().extend({
-    activo: z.boolean().optional(), abierto_hoy: z.boolean().optional(),
+    activo: z.boolean().optional(), abierto_hoy: z.boolean().optional(), entrega_propia: z.boolean().optional(),
   }), req.body);
   const campos = Object.entries(d);
   if (!campos.length) throw new HttpError(400, 'Nada que cambiar');

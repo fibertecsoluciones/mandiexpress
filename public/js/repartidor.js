@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, distancia, minutos, ic, iniciales, submuestra, fmtDistancia, avanzarEnRuta, Seguidor, confirmar, mantenerPresionado, abrirChat, estrellas, textoOpciones, reducirFoto, metaTxt, comprobanteHtml, datosCopiables, montarVerificacion, montarPerfil } from './comun.js';
+import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, distancia, minutos, ic, iniciales, submuestra, fmtDistancia, avanzarEnRuta, Seguidor, confirmar, mantenerPresionado, abrirChat, estrellas, textoOpciones, reducirFoto, metaTxt, comprobanteHtml, datosCopiables, montarVerificacion, montarPerfil, notaItem } from './comun.js';
 import { crearMapa } from './mapa.js';
 
 const usuario = await requiereRol('repartidor');
@@ -207,9 +207,9 @@ function pintarActivo() {
             <div style="display:flex;justify-content:space-between;gap:8px"><b>${i + 1}. ${esc(x.puesto_nombre)} <span class="m">#${x.id}</span></b>
             <span class="chip ${x.estado === 'en_camino' ? 'ok' : x.estado === 'listo' ? 'info' : 'warn'}">${x.estado === 'en_camino' ? '✓ Recogido' : x.estado === 'listo' ? 'Listo' : 'Preparando'}</span></div>
             <span class="m">${esc(x.puesto_direccion || '')} · le pagas <b>${dinero(x.subtotal)}</b></span>
-            <ul style="margin-top:4px">${x.items.map((it) => `<li><span>${cant(it.cantidad, it.unidad)} ${esc(it.nombre)}${it.opciones?.length ? `<span class="opc-linea">${esc(textoOpciones(it.opciones))}</span>` : ''}</span></li>`).join('')}</ul></div>`).join('')}</div>`
+            <ul style="margin-top:4px">${x.items.map((it) => `<li><span>${cant(it.cantidad, it.unidad)} ${esc(it.nombre)}${it.opciones?.length ? `<span class="opc-linea">${esc(textoOpciones(it.opciones))}</span>` : ''}${notaItem(it)}</span></li>`).join('')}</ul></div>`).join('')}</div>`
           : esLibre(p) ? `<p class="mandado-txt" style="margin:8px 0">${esc(p.mandado || '')}</p>`
-          : `<ul>${p.items.map((i) => `<li><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}${i.opciones?.length ? `<span class="opc-linea">${esc(textoOpciones(i.opciones))}</span>` : ''}</span></li>`).join('')}</ul>`}
+          : `<ul>${p.items.map((i) => `<li><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}${i.opciones?.length ? `<span class="opc-linea">${esc(textoOpciones(i.opciones))}</span>` : ''}${notaItem(i)}</span></li>`).join('')}</ul>`}
         <p style="font-weight:700">${ic('money', 18).replace('class="ic"', 'class="ic" style="display:inline;vertical-align:-3px;margin-right:6px"')}${cobro(p)}</p>
         ${!enCamino && !enGrupo(p) && pagaAlPuesto(p) ? `<p class="m" style="margin-top:4px">Al recoger: <b>${pagoPuestoTxt(p)}</b></p>` : ''}
         <p class="m" style="margin-top:4px">Ganas <b style="color:var(--ok)">${dinero(ganancia(p))}</b> · ${kmTxt(p)}</p>

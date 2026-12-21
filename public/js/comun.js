@@ -102,6 +102,8 @@ export function cantTxt(c, unidad) {
   const num = `${ent || ''}${ent && resto ? ' ' : ''}${resto ? FRAC[resto] : ''}`;
   return `${num} ${n > 1 ? varios : uno}`;
 }
+/** Indicación del cliente para ese producto */
+export const notaItem = (i) => (i?.nota ? `<span class="nota-item">📝 ${esc(i.nota)}</span>` : '');
 export const cant = (c, unidad) => (unidad === 'pieza' ? `${Number(c)} ×` : esc(cantTxt(c, unidad)));
 
 export const ESTADOS = {

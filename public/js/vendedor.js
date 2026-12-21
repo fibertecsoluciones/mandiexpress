@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, ESTADOS, ic, confirmar, haceCuanto, timbre, activarSonido, sonidoActivo, hoja, estrellas, textoOpciones, reducirFoto as fotoDataUrl, metaTxt, comprobanteHtml, funciones, datosCopiables, iniciales, montarVerificacion, abrirChat } from './comun.js';
+import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, ESTADOS, ic, confirmar, haceCuanto, timbre, activarSonido, sonidoActivo, hoja, estrellas, textoOpciones, reducirFoto as fotoDataUrl, metaTxt, comprobanteHtml, funciones, datosCopiables, iniciales, montarVerificacion, abrirChat, notaItem } from './comun.js';
 const sinLeerP = {}; let chatP = null, chatPid = null;   // chat de cada pedido con el cliente
 let F = {}; funciones.then((f) => { F = f; if (puesto) pintarPropio(); });
 import { elegirUbicacion, crearMapa } from './mapa.js';
@@ -122,8 +122,8 @@ async function pintarMapaGratis(km) {
   new ResizeObserver(encuadrar).observe(el);
 }
 const OPCIONES_ENTREGA = {
-  propia: { icono: 'store', titulo: 'Tengo quien entregue', txt: (km) => `Hasta ${km} km de tu puesto: gratis o un envío bajo. Más lejos cobras la tarifa de Mandi. Al salir le mandas un link por WhatsApp a quien entrega.` },
-  mandi: { icono: 'bike', titulo: 'Que entreguen los repartidores de Mandi', txt: () => 'El envío lo marca Mandi según la distancia.' },
+  mandi: { icono: 'bike', titulo: 'Que entreguen los repartidores de Mandi', rec: true, txt: () => 'Nosotros llevamos tus pedidos. El envío lo paga el cliente y tú recibes tu dinero completo.' },
+  propia: { icono: 'store', titulo: 'Tengo mi propio repartidor', aviso: '⚠️ Solo si SÍ tienes quien entregue. Si un día lo lleva Mandi, tú pones el envío.', txt: (km) => `Hasta ${km} km de tu puesto: gratis o un envío bajo. Más lejos cobras la tarifa de Mandi. Al salir le mandas un link por WhatsApp a quien entrega.` },
   no: { icono: 'bag', titulo: 'No entrego, solo para recoger', txt: () => 'Tus clientes pasan por su pedido.' },
 };
 function pintarQuienEntrega() {
@@ -132,7 +132,7 @@ function pintarQuienEntrega() {
   const km = puesto.gratis_km || 1, tope = puesto.tope_cerca || 20;
   $('#propio').innerHTML = `<h2>¿Cómo entregas a domicilio?</h2>
     ${Object.entries(OPCIONES_ENTREGA).map(([k, o]) => `<button type="button" class="opcion-entrega ${quienEntrega === k ? 'sel' : ''}" data-quien="${k}" aria-pressed="${quienEntrega === k}">
-      <b>${ic(o.icono, 18)} ${o.titulo}</b><span class="m">${o.txt(km)}</span></button>`).join('')}
+      <b>${ic(o.icono, 18)} ${o.titulo}${o.rec ? ' <span class="chip ok" style="font-size:.7rem">Recomendado</span>' : ''}</b><span class="m">${o.txt(km)}</span>${o.aviso ? `<span class="aviso-propia">${o.aviso}</span>` : ''}</button>`).join('')}
     ${quienEntrega === 'propia' ? `<label style="margin-top:12px">Envío dentro del círculo (hasta ${km} km)</label>
       <div class="seg"><button type="button" data-precio="gratis" aria-pressed="${!precioCerca}">Gratis</button><button type="button" data-precio="cobro" aria-pressed="${!!precioCerca}">Cobro un envío</button></div>
       ${precioCerca ? `<label for="precioCerca">¿Cuánto cobras? (hasta ${dinero(tope)})</label><input id="precioCerca" type="number" inputmode="numeric" min="1" max="${tope}" step="1" value="${precioCerca}">` : ''}
@@ -675,7 +675,7 @@ function tarjeta(p) {
         <span>${ic(p.modo === 'domicilio' ? 'bike' : 'store', 16)}${p.modo === 'domicilio' ? 'A domicilio · ' + esc(p.direccion_entrega || '') : 'Pasa a recoger'}</span>
         <span>${ic('clock', 16)}${hora}${p.estado === 'enviado' ? ` <span class="espera ${Date.now() - new Date(p.creado) > 5 * 60000 ? 'tarde' : ''}">${espera(p.creado)}</span>` : ''}</span>
       </div>
-      <ul>${p.items.map((i) => `<li><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}${i.opciones?.length ? `<span class="opc-linea">${esc(textoOpciones(i.opciones))}</span>` : ''}</span><span>${dinero(i.importe)}</span></li>`).join('')}</ul>
+      <ul>${p.items.map((i) => `<li><span>${cant(i.cantidad, i.unidad)} ${esc(i.nombre)}${i.opciones?.length ? `<span class="opc-linea">${esc(textoOpciones(i.opciones))}</span>` : ''}${notaItem(i)}</span><span>${dinero(i.importe)}</span></li>`).join('')}</ul>
       ${p.notas ? `<p class="m" style="background:var(--warn-soft);color:#7a3d00;padding:8px 10px;border-radius:10px">Nota: ${esc(p.notas)}</p>` : ''}
       <div class="linea total" style="font-size:1.05rem"><span>Total</span><span>${dinero(p.subtotal)}</span></div>
       ${pagoTxt(p)}

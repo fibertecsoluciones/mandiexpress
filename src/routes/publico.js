@@ -144,6 +144,7 @@ const esquemaPedido = z.object({
     producto_id: z.number().int().positive(),
     cantidad: z.number().positive().max(100),
     opciones: z.array(z.object({ grupo: z.string().max(40), opcion: z.string().max(40) })).max(30).default([]),
+    nota: z.string().trim().max(120).optional(),
   })).min(1).max(30),
   cliente: z.object({
     nombre: z.string().trim().min(2).max(60),
@@ -179,6 +180,7 @@ const esquemaGrupo = z.object({
       producto_id: z.number().int().positive(),
       cantidad: z.number().positive().max(100),
       opciones: z.array(z.object({ grupo: z.string().max(40), opcion: z.string().max(40) })).max(30).default([]),
+      nota: z.string().trim().max(120).optional(),
     })).min(1).max(30),
   })).min(2).max(3),
   cliente: z.object({

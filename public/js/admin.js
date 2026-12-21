@@ -449,10 +449,23 @@ $('#fUsuario').addEventListener('submit', async (e) => {
 async function cargarPuestos() {
   ({ puestos } = await api('/api/admin/puestos'));
   if (usuarios.length) cargarUsuarios().then(pintarSelPuesto).catch(() => {});
-  $('#puestos').innerHTML = puestos.map((p) => `<article class="orden">
+  const FILTROS_P = { todos: () => true, propia: (p) => p.lleva_domicilio && p.entrega_propia, cerrados: (p) => !p.abierto_hoy, sinprod: (p) => !p.productos.length, sinmapa: (p) => p.lat == null && !p.ambulante };
+  const n = (k) => puestos.filter(FILTROS_P[k]).length;
+  $('#filtrosP').innerHTML = [['todos', 'Todos'], ['propia', '⚠️ Él entrega'], ['cerrados', 'Cerrados'], ['sinprod', 'Sin productos'], ['sinmapa', 'Sin mapa']]
+    .map(([k, t]) => `<button type="button" data-filtro-p="${k}" aria-pressed="${filtroP === k}">${t} ${n(k)}</button>`).join('');
+  const chipC = (t, tipo) => `<span class="chip ${tipo}">${t}</span>`;
+  const config = (p) => {
+    const fotos = p.productos.filter((x) => x.foto_id).length;
+    return `<div class="config-p">${chipC(p.abierto_hoy ? 'Abierto' : 'Cerrado', p.abierto_hoy ? 'ok' : 'no')}
+      ${chipC(!p.lleva_domicilio ? '🛍️ Solo recoger' : p.entrega_propia ? `⚠️ Él entrega · ${Number(p.envio_propio) ? dinero(p.envio_propio) : 'gratis'}` : '🛵 Mandi entrega', p.lleva_domicilio && p.entrega_propia ? 'warn' : '')}
+      ${chipC(p.pago_cuenta ? 'Transferencia ✓' : 'Sin transferencia', '')}${chipC(`${p.productos.length} productos · ${fotos} fotos`, p.productos.length ? '' : 'no')}
+      ${chipC(p.lat != null ? 'Mapa ✓' : 'Sin mapa', p.lat != null ? 'ok' : 'no')}</div>
+      ${p.lleva_domicilio && p.entrega_propia ? `<button type="button" class="pri sm" data-pasar-mandi="${p.id}" style="margin-top:8px">Pasar a "Mandi entrega"</button>` : ''}`;
+  };
+  $('#puestos').innerHTML = puestos.filter(FILTROS_P[filtroP]).map((p) => `<article class="orden ${p.lleva_domicilio && p.entrega_propia ? 'alerta-p' : ''}">
     <div class="top"><span style="display:flex;gap:10px;align-items:center"><span class="avatar" style="background:${esc(p.color)};border-radius:12px;width:40px;height:40px;font-size:.9rem">${esc(iniciales(p.nombre))}</span><b>${esc(p.nombre)}</b></span>
       <a class="chip dark" href="/${esc(p.slug)}" target="_blank" rel="noopener">/${esc(p.slug)}</a></div>
-    <div class="cuerpo"><p class="m">${estrellas(p.calif) ? `<span class="estrella-txt">${estrellas(p.calif)}</span> · ` : ''}${esc(p.vendedor_nombre)} · ${esc(p.categoria)} · ${esc(p.horario || 'sin horario')}${p.lat == null ? ' · sin coordenadas' : ''}</p>
+    <div class="cuerpo">${config(p)}<p class="m">${estrellas(p.calif) ? `<span class="estrella-txt">${estrellas(p.calif)}</span> · ` : ''}${esc(p.vendedor_nombre)} · ${esc(p.categoria)} · ${esc(p.horario || 'sin horario')}${p.lat == null ? ' · sin coordenadas' : ''}</p>
       <details><summary>Productos (${p.productos.length})</summary>
         ${p.productos.map((x) => `<div class="linea"><span>${esc(x.nombre)}${x.disponible ? '' : ' <span class="chip no">se acabó</span>'}</span><span>${dinero(x.precio)}${x.unidad !== 'pieza' ? ' / ' + esc(x.unidad) : ''}</span></div>`).join('')}
         <form data-prod="${p.id}" style="display:grid;grid-template-columns:2fr 1fr;gap:8px;margin:10px 0 4px" novalidate>
@@ -466,7 +479,18 @@ async function cargarPuestos() {
       <button class="toggle-hay ${p.activo ? 'on' : 'off'}" data-activo="${p.id}">${p.activo ? 'Visible' : 'Oculto'}</button></div>
   </article>`).join('') || `<div class="vacio">${ic('store', 44)}<p>Aún no hay puestos. Crea el primero abajo.</p></div>`;
 }
+let filtroP = 'todos';
+$('#filtrosP').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-filtro-p]'); if (!b) return;
+  filtroP = b.dataset.filtroP; cargarPuestos().catch((err) => toast(err.message));
+});
 $('#puestos').addEventListener('click', async (e) => {
+  const pm = e.target.closest('[data-pasar-mandi]');
+  if (pm) {
+    if (!(await confirmar({ titulo: '¿Que lo entreguen los repartidores de Mandi?', texto: 'El cliente pagará el envío y el negocio recibirá su dinero completo.', si: 'Sí, pasar a Mandi', no: 'Regresar' }))) return;
+    try { await api(`/api/admin/puestos/${pm.dataset.pasarMandi}`, { method: 'PATCH', body: { entrega_propia: false } }); toast('Listo: ahora entrega Mandi'); await cargarPuestos(); } catch (err) { toast(err.message); }
+    return;
+  }
   const b = e.target.closest('[data-abierto],[data-activo]'); if (!b) return;
   const id = Number(b.dataset.abierto || b.dataset.activo), p = puestos.find((x) => x.id === id);
   const body = b.dataset.abierto ? { abierto_hoy: !p.abierto_hoy } : { activo: !p.activo };
