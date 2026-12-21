@@ -248,7 +248,7 @@ function elegirMedida(p) {
 function elegirOpciones(p) {
   let n = 1;
   const h = hoja(`${p.foto_id ? `<img class="hoja-foto" src="/img/p/${p.foto_id}" alt="">` : ''}<h2>${esc(p.nombre)}</h2>${p.descripcion ? `<p class="m" style="margin-top:4px">${esc(p.descripcion)}</p>` : ''}<p class="m">${dinero(precioDe(p))} ${p.unidad !== 'pieza' ? 'el ' + esc(cantTxt(1, p.unidad).replace(/^1 /, '')) : 'c/u'}${p.existencias != null ? ` · quedan ${Number(p.existencias)}` : ''}</p>
-    ${p.opciones.map((g, gi) => `<fieldset class="grupo-op" style="border:0;padding:0;margin:16px 0 0"><legend><h3>${esc(g.nombre)}<small>${g.obligatorio ? 'Obligatorio' : 'Opcional'}${g.tipo === 'varias' ? ' · puedes elegir varias' : ' · elige una'}</small></h3></legend>
+    ${p.opciones.map((g, gi) => `<fieldset class="grupo-op" style="border:0;padding:0;margin:16px 0 0"><legend><h3>${esc(g.nombre)}<small>${g.obligatorio ? 'Obligatorio' : 'Opcional'}${g.tipo === 'varias' ? (g.max ? ` · elige hasta ${g.max}` : ' · puedes elegir varias') : ' · elige una'}</small></h3></legend>
       ${g.opciones.map((o, oi) => `<label class="op-fila"><input type="${g.tipo === 'una' ? 'radio' : 'checkbox'}" name="g${gi}" value="${oi}"><span>${esc(o.nombre)}</span>${Number(o.precio) ? `<b>+${dinero(o.precio)}</b>` : ''}</label>`).join('')}</fieldset>`).join('')}
     <label for="opNota" style="margin-top:14px">¿Alguna indicación? <span class="m">(opcional)</span></label>
     <input id="opNota" maxlength="120" placeholder="Ej. sin piel, sin cebolla, bien cocido…" value="${esc('')}">
@@ -260,7 +260,15 @@ function elegirOpciones(p) {
   const sel = () => p.opciones.flatMap((g, gi) => [...h.el.querySelectorAll(`[name="g${gi}"]:checked`)].map((i) => ({ grupo: g.nombre, opcion: g.opciones[Number(i.value)].nombre })));
   const total = () => { $('#opAgregar').textContent = `Agregar ${dinero((precioDe(p) + extraDe(p, sel())) * n)}`; };
   total();
-  h.el.addEventListener('change', () => { $('#opErr').textContent = ''; total(); });
+  h.el.addEventListener('change', (e) => {
+    $('#opErr').textContent = '';
+    const gi = e.target.name?.slice(1), g = p.opciones[gi];
+    if (g?.max && g.tipo === 'varias') {   // al llegar al máximo se bloquean las demás
+      const cajas = [...h.el.querySelectorAll(`[name="g${gi}"]`)], n = cajas.filter((c) => c.checked).length;
+      for (const c of cajas) c.disabled = !c.checked && n >= g.max;
+    }
+    total();
+  });
   h.el.addEventListener('click', (e) => {
     const b = e.target.closest('[data-n]');
     if (b) { n = Math.max(1, Math.min(50, quedan(p) - enCarrito(p), n + Number(b.dataset.n))); $('#opN').textContent = n; total(); return; }

@@ -14,6 +14,7 @@ export const esquemaGrupos = z.array(z.object({
   nombre: z.string().trim().min(1, 'Ponle nombre al grupo, ej. "Salsa"').max(40),
   tipo: z.enum(['una', 'varias']).default('una'),
   obligatorio: z.boolean().default(false),
+  max: z.coerce.number().int().min(1).max(20).optional(),   // solo en 'varias': hasta cuántas (ej. 2 sabores)
   opciones: z.array(opcion).min(1, 'Cada grupo necesita al menos una opción').max(20),
 })).max(8);
 
@@ -54,6 +55,7 @@ export function elegirOpciones(producto, sel = []) {
     const n = elegidas.filter((e) => e.grupo === g.nombre).length;
     if (g.obligatorio && !n) throw new HttpError(400, `Elige ${g.nombre.toLowerCase()} para ${producto.nombre}`);
     if (g.tipo === 'una' && n > 1) throw new HttpError(400, `En ${g.nombre} solo se elige una opción`);
+    if (g.max && n > g.max) throw new HttpError(400, `En ${g.nombre} de ${producto.nombre} puedes elegir hasta ${g.max}`);
   }
   // Mismo orden que el puesto definió los grupos
   elegidas.sort((a, b) => grupos.findIndex((g) => g.nombre === a.grupo) - grupos.findIndex((g) => g.nombre === b.grupo));

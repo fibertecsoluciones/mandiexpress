@@ -7,6 +7,7 @@ import { ah, validar, HttpError, normalizarTelefono, slugify, dinero } from '../
 import { requiere } from '../middleware/auth.js';
 import { detallePedidos, hoySQL, TZ, entregarSinCodigo } from '../services/pedidos.js';
 import { emitir } from '../sockets.js';
+import { limpiarGrupos } from '../services/opciones.js';
 import { darBono, resolverRecarga, ajustarSaldo, saldoDe, movimientos } from '../services/saldo.js';
 import { SLUGS_RESERVADOS } from './auth.js';
 import { borrarImagen, ponerImagenPuesto } from '../services/imagenes.js';
@@ -380,11 +381,15 @@ r.post('/puestos/:id/productos', ah(async (req, res) => {
     nombre: z.string().trim().min(2).max(80),
     precio: z.number().min(0).max(100000),
     unidad: z.string().max(20).default('pieza'),
+    descripcion: z.string().trim().max(300).optional(),
+    seccion: z.string().trim().max(40).optional(),
+    opciones: z.array(z.any()).optional(),
   }), req.body);
+  const grupos = limpiarGrupos(d.opciones ?? []);
   const x = (await query(
-    `INSERT INTO productos (puesto_id, nombre, precio, unidad, orden)
-     VALUES ($1,$2,$3,$4,(SELECT COALESCE(MAX(orden),0)+1 FROM productos WHERE puesto_id = $1)) RETURNING *`,
-    [Number(req.params.id), d.nombre, d.precio, d.unidad])).rows[0];
+    `INSERT INTO productos (puesto_id, nombre, precio, unidad, descripcion, opciones, seccion, orden)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,(SELECT COALESCE(MAX(orden),0)+1 FROM productos WHERE puesto_id = $1)) RETURNING *`,
+    [Number(req.params.id), d.nombre, d.precio, d.unidad, d.descripcion || null, JSON.stringify(grupos), d.seccion || null])).rows[0];
   emitir('hoy', 'puesto:cambio', { id: x.puesto_id });
   res.status(201).json({ producto: x });
 }));
