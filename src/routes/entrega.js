@@ -7,6 +7,7 @@ import { query } from '../db.js';
 import { ah, validar, HttpError } from '../util.js';
 import { cambiarEstado, pedidoDeEntrega } from '../services/pedidos.js';
 import { emitir } from '../sockets.js';
+import { mensajes, enviarMensaje, chatAbierto } from '../services/chat.js';
 
 const r = Router();
 const limite = rateLimit({ windowMs: 60 * 1000, limit: 40, standardHeaders: true, legacyHeaders: false,
@@ -28,7 +29,7 @@ r.get('/:token', ah(async (req, res) => {
   const cobrar = p.metodo_pago === 'efectivo' ? Number(p.total) : Number(p.envio);
   res.json({
     pedido: {
-      id: p.id, puesto: p.puesto_nombre, cliente: p.cliente_nombre, telefono: p.cliente_tel,
+      id: p.id, puesto: p.puesto_nombre, cliente: p.cliente_nombre,
       direccion: p.direccion_entrega, referencia: p.referencia, notas: p.notas, lat: p.lat, lng: p.lng, cobrar, items,
     },
   });
@@ -46,6 +47,19 @@ r.post('/:token/ubicacion', ah(async (req, res) => {
 }));
 
 /** Entrega con el código que le da el cliente. */
+/* Chat con el cliente (sin enseñar su teléfono): habla como el puesto */
+async function filaChat(p) {
+  return (await query('SELECT id, token, estado, repartidor_id, grupo_id, puesto_id FROM pedidos WHERE id = $1', [p.id])).rows[0];
+}
+r.get('/:token/chat', ah(async (req, res) => {
+  const p = await filaChat(await vigente(req.params.token));
+  res.json({ abierto: chatAbierto(p), mensajes: await mensajes(p.id) });
+}));
+r.post('/:token/chat', ah(async (req, res) => {
+  const p = await filaChat(await vigente(req.params.token));
+  res.status(201).json({ mensaje: await enviarMensaje(p, 'puesto', req.body?.texto) });
+}));
+
 r.post('/:token/entregar', ah(async (req, res) => {
   const d = validar(z.object({ codigo: z.string().trim().min(1, 'Pide al cliente su código de entrega').max(8) }), req.body);
   const p = await vigente(req.params.token);

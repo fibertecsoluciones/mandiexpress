@@ -1,6 +1,6 @@
 // Link de entrega (sin cuenta): quien lleva el pedido del puesto ve a dónde va,
 // comparte su ubicación con el cliente mientras la página está abierta y entrega con el código.
-import { $, esc, api, dinero, toast, ic, distancia, fmtDistancia } from './comun.js';
+import { $, esc, api, dinero, toast, ic, distancia, fmtDistancia, abrirChat } from './comun.js';
 import { crearMapa } from './mapa.js';
 
 const token = location.pathname.split('/').pop();
@@ -24,7 +24,7 @@ async function cargar() {
     ${ped.notas ? `<p class="m" style="margin-top:4px">Nota: ${esc(ped.notas)}</p>` : ''}
     <p class="m" style="margin-top:6px">${ped.items.map((i) => `${esc(String(i.cantidad))} ${esc(i.nombre)}`).join(' · ')}</p>
     <div class="linea total" style="margin-top:8px"><span>${ped.cobrar ? 'Cobrar al entregar' : 'Ya está pagado'}</span><span>${ped.cobrar ? dinero(ped.cobrar) : '—'}</span></div>
-    <a class="btn out blk" style="margin-top:10px" href="tel:+52${esc(String(ped.telefono).replace(/\D/g, '').slice(-10))}">${ic('phone', 18)}Llamar a ${esc(ped.cliente.split(' ')[0])}</a>
+    <button type="button" class="btn out blk" style="margin-top:10px" id="btnChatEnt">${ic('chat', 18)}Escribirle a ${esc(ped.cliente.split(' ')[0])}</button>
     <p class="m" style="margin-top:6px;text-align:center">Al colgar, regresa a esta página para que el cliente te siga viendo.</p>`;
   $('#entregar').classList.remove('oculto');
   pintarMapa(null);
@@ -76,3 +76,10 @@ $('#btnEntregar').addEventListener('click', async () => {
 });
 
 cargar();
+
+/* Chat con el cliente (sin su teléfono) */
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#btnChatEnt')) return;
+  const tok = location.pathname.split('/').pop();
+  abrirChat({ titulo: 'Chat con el cliente', url: `/api/entrega/${encodeURIComponent(tok)}/chat`, yo: 'puesto', rapidos: ['Ya voy en camino', 'Ya llegué, ¿sales?', 'No encuentro la casa'] });
+});

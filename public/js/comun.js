@@ -211,7 +211,8 @@ export async function abrirChat({ titulo, url, yo, rapidos = [], alCerrar }) {
     if (!m || vistos.has(m.id)) return;
     vistos.add(m.id);
     const hora = new Date(m.creado).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' });
-    lista.insertAdjacentHTML('beforeend', `<div class="burbuja ${m.de === yo ? 'mia' : ''}">${esc(m.texto)}<small>${hora}</small></div>`);
+    const quien = m.de === yo ? '' : `<b class="chat-quien">${{ cliente: 'Cliente', repartidor: 'Repartidor', puesto: 'Puesto' }[m.de] || ''}</b>`;
+    lista.insertAdjacentHTML('beforeend', `<div class="burbuja ${m.de === yo ? 'mia' : ''}">${quien}${esc(m.texto)}<small>${hora}</small></div>`);
     lista.scrollTop = lista.scrollHeight;
   };
   const enviar = async (texto) => {

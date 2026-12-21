@@ -569,7 +569,7 @@ conectar({ tipo: 'repartidores' }, {
   'chat:nuevo': ({ pedido_id, mensaje }) => {
     if (mensaje.de === 'repartidor' || pedido_id !== activo?.id) return;
     if (chat?.abierto()) { chat.agregar(mensaje); return; }
-    sinLeer++; beep(); toast(`Cliente: ${mensaje.texto}`); pintarBotonChat();
+    sinLeer++; beep(); toast(`${mensaje.de === 'puesto' ? 'Puesto' : 'Cliente'}: ${mensaje.texto}`); pintarBotonChat();
   },
   'saldo:cambio': (x) => {
     if (x?.meta) { beep(); toast(`🎉 ¡Completaste 10 viajes! Te regalamos ${dinero(x.meta)}`); }

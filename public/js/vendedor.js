@@ -1,4 +1,4 @@
-  import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, ESTADOS, ic, confirmar, haceCuanto, timbre, activarSonido, sonidoActivo, hoja, estrellas, textoOpciones, reducirFoto as fotoDataUrl, metaTxt, comprobanteHtml, funciones, datosCopiables, iniciales, montarVerificacion, abrirChat } from './comun.js';
+import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, ESTADOS, ic, confirmar, haceCuanto, timbre, activarSonido, sonidoActivo, hoja, estrellas, textoOpciones, reducirFoto as fotoDataUrl, metaTxt, comprobanteHtml, funciones, datosCopiables, iniciales, montarVerificacion, abrirChat } from './comun.js';
 const sinLeerP = {}; let chatP = null, chatPid = null;   // chat de cada pedido con el cliente
 let F = {}; funciones.then((f) => { F = f; if (puesto) pintarPropio(); });
 import { elegirUbicacion, crearMapa } from './mapa.js';

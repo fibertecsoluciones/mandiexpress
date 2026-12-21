@@ -92,7 +92,7 @@ function etaPuesto(dest) {
 
 /** Botón de chat con el repartidor (con globito de mensajes nuevos). */
 let sinLeer = 0, chat = null;
-const botonChat = () => (ped.chat ? `<button class="btn redondo" id="btnChat" aria-label="Mensaje al repartidor" style="position:relative">${ic('chat', 20)}${sinLeer ? `<span class="punto-nuevo" style="position:absolute;top:-4px;right:-4px">${sinLeer}</span>` : ''}</button>` : '');
+const botonChat = () => (ped.chat ? `<button class="btn redondo" id="btnChat" aria-label="Chat de tu pedido" style="position:relative">${ic('chat', 20)}${sinLeer ? `<span class="punto-nuevo" style="position:absolute;top:-4px;right:-4px">${sinLeer}</span>` : ''}</button>` : '');
 function persona() {
   if (libre() && !ped.repartidor) {
     return `<div class="persona"><span class="avatar" style="background:var(--brand)">M</span>
@@ -101,7 +101,7 @@ function persona() {
   if (ped.entrega_puesto && ['aceptado', 'listo', 'en_camino', 'entregado'].includes(ped.estado)) {
     return `<div class="persona"><span class="avatar" style="background:var(--brand)">${esc(iniciales(ped.puesto.nombre))}</span>
       <div class="txt"><b>${esc(ped.puesto.nombre)}</b><p class="m">${ped.estado === 'en_camino' ? 'Te lo entrega el mismo puesto' : 'El puesto te lo entrega'}</p></div>
-      <a class="btn redondo" href="/${esc(ped.puesto.slug)}" aria-label="Ver el puesto">${ic('store', 20)}</a></div>`;
+      ${botonChat() || `<a class="btn redondo" href="/${esc(ped.puesto.slug)}" aria-label="Ver el puesto">${ic('store', 20)}</a>`}</div>`;
   }
   if (ped.repartidor && ['aceptado', 'listo', 'en_camino', 'entregado'].includes(ped.estado) && ped.modo === 'domicilio') {
     return `<div class="persona"><span class="avatar" style="background:#1f6f8a">${esc((ped.repartidor.nombre.trim()[0] || 'R').toUpperCase())}</span>
@@ -109,7 +109,7 @@ function persona() {
   }
   return `<div class="persona"><span class="avatar" style="background:var(--brand)">${esc(iniciales(ped.puesto.nombre))}</span>
     <div class="txt"><b>${esc(ped.puesto.nombre)}</b><p class="m">${ped.modo === 'recoger' ? 'Recoges en el puesto' : 'Prepara tu pedido'}</p></div>
-    <a class="btn redondo" href="/${esc(ped.puesto.slug)}" aria-label="Ver el puesto">${ic('store', 20)}</a></div>`;
+    ${botonChat() || `<a class="btn redondo" href="/${esc(ped.puesto.slug)}" aria-label="Ver el puesto">${ic('store', 20)}</a>`}</div>`;
 }
 
 async function pintarMapa() {
@@ -269,7 +269,7 @@ document.addEventListener('click', async (e) => {
   }
   if (e.target.closest('#btnChat')) {
     sinLeer = 0; $('#persona').innerHTML = persona();
-    chat = await abrirChat({ titulo: `Mensaje a ${ped.repartidor.nombre}`, url: `/api/seguimiento/${encodeURIComponent(token)}/chat`, yo: 'cliente',
+    chat = await abrirChat({ titulo: ped.repartidor ? `Chat con ${ped.repartidor.nombre} y ${ped.puesto.nombre}` : `Chat con ${ped.puesto?.nombre || 'el puesto'}`, url: `/api/seguimiento/${encodeURIComponent(token)}/chat`, yo: 'cliente',
       rapidos: ['Ya salgo', 'Toca el timbre', 'Déjalo con el vigilante'], alCerrar: () => { chat = null; } });
     return;
   }

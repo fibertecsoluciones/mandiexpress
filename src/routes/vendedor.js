@@ -11,6 +11,7 @@ import { estadoDeCuenta, solicitarRecarga, saldoDe, reglasSaldo } from '../servi
 import { cuotaPuesto } from '../envio.js';
 import { guardarImagen, borrarImagen, ponerImagenPuesto } from '../services/imagenes.js';
 import { emitir } from '../sockets.js';
+import { mensajes, enviarMensaje, chatAbierto } from '../services/chat.js';
 import { limpiarGrupos } from '../services/opciones.js';
 import { moverAmbulante, terminarRuta, llamadosDelPuesto, responderLlamado, cuotaAmbulante, VIGENCIA_MIN } from '../services/ambulantes.js';
 
@@ -269,7 +270,27 @@ r.get('/pedidos', ah(async (req, res) => {
   const pedidos = await detallePedidos(
     `pe.puesto_id = $1 AND (${hoySQL('pe.creado', 2)} OR pe.estado IN ('enviado','aceptado','listo','en_camino'))`,
     [p.id, TZ]);
+  for (const x of pedidos) { delete x.cliente_tel; x.chat = chatAbierto({ ...x, puesto_id: p.id }); }  // el teléfono del cliente no se enseña: se habla por el chat
   res.json({ pedidos });
+}));
+
+/* ---------- chat con el cliente (sin enseñar su teléfono) ---------- */
+async function pedidoChat(req) {
+  const pu = await miPuesto(req);
+  let p = (await query('SELECT id, token, estado, repartidor_id, grupo_id, puesto_id FROM pedidos WHERE id = $1 AND puesto_id = $2', [Number(req.params.id), pu.id])).rows[0];
+  if (!p) throw new HttpError(404, 'Ese pedido no es de tu puesto');
+  if (p.grupo_id != null && p.grupo_id !== p.id) {   // en un grupo el chat va con el pedido principal
+    p = (await query('SELECT id, token, estado, repartidor_id, grupo_id, puesto_id FROM pedidos WHERE id = $1', [p.grupo_id])).rows[0];
+  }
+  return p;
+}
+r.get('/pedidos/:id/chat', ah(async (req, res) => {
+  const p = await pedidoChat(req);
+  res.json({ abierto: chatAbierto(p), mensajes: await mensajes(p.id) });
+}));
+r.post('/pedidos/:id/chat', ah(async (req, res) => {
+  const p = await pedidoChat(req);
+  res.status(201).json({ mensaje: await enviarMensaje(p, 'puesto', req.body?.texto) });
 }));
 
 /** Su mandadito no puede: el pedido pasa a todos los repartidores de Mandi. */
