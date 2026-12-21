@@ -597,3 +597,11 @@ html:not(.f-repartidorPropio) [data-f="repartidorPropio"]{display:none!important
 .item.agotado-v .foto-prod,.item.agotado-v .txt b{opacity:.55}
 .item.agotado-v .txt .m:last-of-type::after{content:' · Agotado';color:#b42318;font-weight:800}
 .sec-menu-v{padding:14px 16px 4px;font-size:.78rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+
+/* ---------- Cantidad por kilo: botones ¼ ½ 1 2 ---------- */
+.medidas{display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:8px;margin-top:10px}
+.medidas button{display:flex;flex-direction:column;align-items:center;gap:2px;min-height:68px;padding:8px 4px;border-radius:16px;background:var(--card);border:2px solid var(--line);color:var(--ink)}
+.medidas button b{font-size:1.05rem}.medidas button span{font-size:.8rem;color:var(--mute);font-weight:700}
+.medidas button[aria-checked=true]{border-color:var(--brand);background:var(--brand-soft)}
+.medidas button[aria-checked=true] span{color:var(--brand-2)}
+.stepper output{white-space:nowrap;min-width:2.2em;padding:0 4px;text-align:center}

@@ -87,7 +87,22 @@ export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&a
 
 export const dinero = (n) => { const v = Number(n || 0); return (v < 0 ? '-$' : '$') + Math.abs(v).toLocaleString('es-MX', { maximumFractionDigits: 2 }); };
 
-export const cant = (c, unidad) => (unidad === 'pieza' ? `${Number(c)} ×` : `${Number(c)} ${esc(unidad)}`);
+/** Cantidad fácil de leer: ½ kilo, 1 ¼ kilos, 2 litros, 3 órdenes (nada de 0.5). */
+const NOMBRE_U = { kg: ['kilo', 'kilos'], litro: ['litro', 'litros'], orden: ['orden', 'órdenes'], paquete: ['paquete', 'paquetes'] };
+const FRAC = { 25: '¼', 50: '½', 75: '¾' };
+export function cantTxt(c, unidad) {
+  const n = Number(c);
+  if (unidad === 'pieza') return String(n);
+  const [uno, varios] = NOMBRE_U[unidad] || [unidad, unidad];
+  const ent = Math.floor(n + 1e-9), resto = Math.round((n - ent) * 100);
+  if (resto && !FRAC[resto]) {
+    if (unidad === 'kg' && n < 1) return `${Math.round(n * 1000)} gramos`;
+    return `${String(n).replace('.', ',')} ${varios}`;
+  }
+  const num = `${ent || ''}${ent && resto ? ' ' : ''}${resto ? FRAC[resto] : ''}`;
+  return `${num} ${n > 1 ? varios : uno}`;
+}
+export const cant = (c, unidad) => (unidad === 'pieza' ? `${Number(c)} ×` : esc(cantTxt(c, unidad)));
 
 export const ESTADOS = {
   enviado: 'Nuevo', aceptado: 'Preparando', listo: 'Listo', en_camino: 'En camino', entregado: 'Entregado', cancelado: 'Cancelado',

@@ -392,9 +392,16 @@ export function datosTransferencia(p) {
   return aceptaTransferencia(p) ? { banco: p.pago_banco || null, cuenta: p.pago_cuenta, titular: p.pago_titular } : null;
 }
 
+const NOMBRE_U = { kg: ['kilo', 'kilos'], litro: ['litro', 'litros'], orden: ['orden', 'órdenes'], paquete: ['paquete', 'paquetes'] };
+const FRAC = { 25: '¼', 50: '½', 75: '¾' };
+/** Igual que en la app: ½ kilo, 1 ¼ kilos… (nada de 0.5). */
 function fmtCant(c, unidad) {
   const n = Number(c);
-  return unidad === 'pieza' ? `${n} ×` : `${n} ${unidad}`;
+  if (unidad === 'pieza') return `${n} ×`;
+  const [uno, varios] = NOMBRE_U[unidad] || [unidad, unidad];
+  const ent = Math.floor(n + 1e-9), resto = Math.round((n - ent) * 100);
+  if (resto && !FRAC[resto]) return unidad === 'kg' && n < 1 ? `${Math.round(n * 1000)} gramos` : `${String(n).replace('.', ',')} ${varios}`;
+  return `${ent || ''}${ent && resto ? ' ' : ''}${resto ? FRAC[resto] : ''} ${n > 1 ? varios : uno}`;
 }
 
 /** Cambia el estado de un pedido validando rol, dueño y transición. */

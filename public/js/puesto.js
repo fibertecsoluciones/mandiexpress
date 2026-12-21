@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, toast, ic, iniciales, esqueleto, formatoTelefono, marcarCampo, hoja, estrellas, textoOpciones } from './comun.js';
+import { $, esc, api, dinero, toast, ic, iniciales, esqueleto, formatoTelefono, marcarCampo, hoja, estrellas, textoOpciones, cantTxt } from './comun.js';
 import { elegirUbicacion } from './mapa.js';
 
 const slug = decodeURIComponent(location.pathname.slice(1));
@@ -13,9 +13,11 @@ let verPagos = false;   // la transferencia se muestra solo si la pide   // { km
 function leer(k, def) { try { return JSON.parse(localStorage.getItem(k)) ?? def; } catch { return def; } }
 function guardar(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* sin almacenamiento */ } }
 
-const paso = (p) => (p.unidad === 'pieza' ? 1 : 0.5);
-const PLURAL = { orden: 'órdenes', litro: 'litros', paquete: 'paquetes' };
-const fmtCant = (c, u) => (u === 'pieza' ? String(c) : `${c} ${Number(c) !== 1 && PLURAL[u] ? PLURAL[u] : u}`);
+const PASO = { kg: 0.25, litro: 0.5 };
+const paso = (p) => PASO[p.unidad] || 1;
+const fmtCant = (c, u) => cantTxt(c, u);
+/** Botones de cantidad para lo que se vende por peso o volumen */
+const MEDIDAS = { kg: [0.25, 0.5, 1, 2], litro: [0.5, 1, 2] };
 
 $('#icAtras').innerHTML = ic('back');
 $('#regresar').innerHTML = ic('back');
@@ -117,7 +119,7 @@ function pintarTienda() {
         : `<button type="button" class="mas" data-mas="${p.id}" aria-label="Agregar ${esc(p.nombre)}">${ic('plus', 22)}</button>`;
     return `<div class="prod ${puede ? '' : 'agotado'} ${p.foto_id ? 'con-foto' : ''}"><div class="txt"><b>${esc(p.nombre)}</b>
       ${p.descripcion ? `<span class="desc-prod">${esc(p.descripcion)}</span>` : ''}
-      <span class="m">${p.unidad !== 'pieza' ? 'Por ' + esc(p.unidad) : 'Por pieza'}${tieneOp(p) ? ' · con opciones' : ''}${p.existencias != null && p.disponible ? ` · <b class="quedan">Quedan ${esc(fmtCant(Number(p.existencias), p.unidad))}</b>` : ''}</span>
+      <span class="m">${p.unidad !== 'pieza' ? 'Por ' + esc(cantTxt(1, p.unidad).replace(/^1 /, '')) : 'Por pieza'}${tieneOp(p) ? ' · con opciones' : ''}${p.existencias != null && p.disponible ? ` · <b class="quedan">Quedan ${esc(fmtCant(Number(p.existencias), p.unidad))}</b>` : ''}</span>
       ${enOferta(p) ? `<span class="precio"><s class="m">${dinero(p.precio)}</s> ${dinero(p.oferta_precio)} <span class="chip rescate">🌙 Rescate hasta ${horaCorta(p.oferta_hasta)}</span></span>`
         : `<span class="precio">${dinero(p.precio)}</span>`}</div><div class="lado">${p.foto_id ? `<img class="prod-foto" src="/img/p/${p.foto_id}" alt="" loading="lazy">` : ''}${ctrl}</div></div>`;
   };
@@ -191,10 +193,39 @@ function pintarPedido() {
 const pausado = () => !!puesto.sin_saldo || !!(puesto.pausado_hasta && new Date(puesto.pausado_hasta) > new Date());
 const horaCorta = (t) => new Date(t).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' });
 
+/** Hoja para elegir cuánto de algo que se vende por kilo o litro: ¼ kilo, ½ kilo, 1 kilo… con su precio a la vista. */
+function elegirMedida(p) {
+  const ops = MEDIDAS[p.unidad].filter((x) => x <= quedan(p));
+  let n = ops.includes(1) ? 1 : ops[0] || paso(p);
+  const h = hoja(`${p.foto_id ? `<img class="hoja-foto" src="/img/p/${p.foto_id}" alt="">` : ''}<h2>${esc(p.nombre)}</h2>
+    <p class="m" style="margin-top:4px">${dinero(precioDe(p))} el ${esc(cantTxt(1, p.unidad).replace(/^1 /, ""))}</p>
+    <h3 style="margin-top:16px">¿Cuánto quieres?</h3>
+    <div class="medidas" role="radiogroup" aria-label="Cantidad">${ops.map((x) => `<button type="button" role="radio" data-medida="${x}"><b>${esc(cantTxt(x, p.unidad))}</b><span>${dinero(Math.round(precioDe(p) * x * 100) / 100)}</span></button>`).join('')}</div>
+    <div class="fila" style="margin-top:14px;align-items:center;justify-content:center;gap:10px"><span class="m">Otra cantidad:</span>
+      <div class="stepper"><button type="button" data-mn="-1" aria-label="Menos">${ic('minus', 18)}</button><output id="mdN"></output><button type="button" data-mn="1" aria-label="Más">${ic('plus', 18)}</button></div></div>
+    ${p.unidad === 'kg' ? '<p class="m" style="text-align:center;margin-top:8px">El peso puede variar un poco.</p>' : ''}
+    <button type="button" class="pri blk" id="mdAgregar" style="margin-top:14px"></button>`);
+  const pintar = () => {
+    $('#mdN').textContent = cantTxt(n, p.unidad);
+    h.el.querySelectorAll('[data-medida]').forEach((b) => b.setAttribute('aria-checked', Number(b.dataset.medida) === n));
+    $('#mdAgregar').textContent = `Agregar ${cantTxt(n, p.unidad)} · ${dinero(Math.round(precioDe(p) * n * 100) / 100)}`;
+  };
+  pintar();
+  h.el.addEventListener('click', (e) => {
+    const md = e.target.closest('[data-medida]'), mn = e.target.closest('[data-mn]');
+    if (md) { n = Number(md.dataset.medida); pintar(); return; }
+    if (mn) { n = Math.max(paso(p), Math.min(quedan(p), Math.round((n + Number(mn.dataset.mn) * paso(p)) * 100) / 100)); pintar(); return; }
+    if (!e.target.closest('#mdAgregar')) return;
+    carrito[p.id] = n; guardar(KEY, carrito); pintarTienda(); h.cerrar();
+    if (navigator.vibrate) navigator.vibrate(10);
+    toast(`${cantTxt(n, p.unidad)} de ${p.nombre} agregado`);
+  });
+}
+
 /** Hoja para elegir opciones de un producto (salsa, extras…) y cuántos. */
 function elegirOpciones(p) {
   let n = 1;
-  const h = hoja(`${p.foto_id ? `<img class="hoja-foto" src="/img/p/${p.foto_id}" alt="">` : ''}<h2>${esc(p.nombre)}</h2>${p.descripcion ? `<p class="m" style="margin-top:4px">${esc(p.descripcion)}</p>` : ''}<p class="m">${dinero(precioDe(p))} ${p.unidad !== 'pieza' ? 'por ' + esc(p.unidad) : 'c/u'}${p.existencias != null ? ` · quedan ${Number(p.existencias)}` : ''}</p>
+  const h = hoja(`${p.foto_id ? `<img class="hoja-foto" src="/img/p/${p.foto_id}" alt="">` : ''}<h2>${esc(p.nombre)}</h2>${p.descripcion ? `<p class="m" style="margin-top:4px">${esc(p.descripcion)}</p>` : ''}<p class="m">${dinero(precioDe(p))} ${p.unidad !== 'pieza' ? 'el ' + esc(cantTxt(1, p.unidad).replace(/^1 /, '')) : 'c/u'}${p.existencias != null ? ` · quedan ${Number(p.existencias)}` : ''}</p>
     ${p.opciones.map((g, gi) => `<fieldset class="grupo-op" style="border:0;padding:0;margin:16px 0 0"><legend><h3>${esc(g.nombre)}<small>${g.obligatorio ? 'Obligatorio' : 'Opcional'}${g.tipo === 'varias' ? ' · puedes elegir varias' : ' · elige una'}</small></h3></legend>
       ${g.opciones.map((o, oi) => `<label class="op-fila"><input type="${g.tipo === 'una' ? 'radio' : 'checkbox'}" name="g${gi}" value="${oi}"><span>${esc(o.nombre)}</span>${Number(o.precio) ? `<b>+${dinero(o.precio)}</b>` : ''}</label>`).join('')}</fieldset>`).join('')}
     <p class="err" id="opErr" style="margin-top:10px"></p>
@@ -232,7 +263,8 @@ document.addEventListener('click', (e) => {
   if (mas || menos) {
     const id = Number((mas || menos).dataset.mas || (mas || menos).dataset.menos);
     const p = productos.find((x) => x.id === id);
-    const n = Math.min(quedan(p), Math.max(0, Math.round(((carrito[id] || 0) + (mas ? paso(p) : -paso(p))) * 10) / 10));
+    if (mas && !carrito[id] && MEDIDAS[p.unidad]) { elegirMedida(p); return; }   // por kilo: botones ¼, ½, 1, 2
+    const n = Math.min(quedan(p), Math.max(0, Math.round(((carrito[id] || 0) + (mas ? paso(p) : -paso(p))) * 100) / 100));
     if (n) carrito[id] = n; else delete carrito[id];
     guardar(KEY, carrito); pintarTienda();
     if (navigator.vibrate) navigator.vibrate(10);
