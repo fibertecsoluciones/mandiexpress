@@ -345,6 +345,32 @@ function editarRescate(p) {
   });
 }
 
+/* ---------- "se acabó este sabor": interruptor por opción ---------- */
+function botonHayOp(p) {
+  const ops = (p.opciones || []).flatMap((g) => g.opciones);
+  if (!ops.length) return '';
+  const n = ops.filter((o) => o.agotado).length;
+  return `<button class="ghost sm hay-op" data-hay-op="${p.id}">${ic('menu', 16)}¿Qué hay de ${esc(p.nombre)}?${n ? ` · <b class="se-acabo">${n} se acab${n > 1 ? 'aron' : 'ó'}</b>` : ''}</button>`;
+}
+function hayOpciones(p) {
+  const fila = (g, o) => `<div class="op-fila op-hay"><span ${o.agotado ? 'class="tachado"' : ''}>${esc(o.nombre)}</span>
+    <button class="interruptor ${o.agotado ? '' : 'on'}" role="switch" aria-checked="${!o.agotado}" data-g="${esc(g.nombre)}" data-o="${esc(o.nombre)}" aria-label="${esc(o.nombre)}: ${o.agotado ? 'se acabó' : 'hay'}"><span></span></button></div>`;
+  const pintar = () => p.opciones.map((g) => `<h3 style="margin-top:14px">${esc(g.nombre)}</h3>${g.opciones.map((o) => fila(g, o)).join('')}`).join('');
+  const h = hoja(`<h2>¿Qué hay de ${esc(p.nombre)}?</h2><p class="m">Apaga lo que se te acabó; el cliente lo verá tachado. Préndelo cuando vuelvas a tener.</p>
+    <div id="hayOps">${pintar()}</div><button type="button" class="pri blk" data-cerrar-hoja style="margin-top:14px">Listo</button>`);
+  h.el.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-o]'); if (!b) return;
+    const agotado = b.classList.contains('on');
+    try {
+      const r = await api(`/api/mi-puesto/productos/${p.id}/opcion`, { method: 'PATCH', body: { grupo: b.dataset.g, opcion: b.dataset.o, agotado } });
+      for (const c of r.cambiados) { const x = productos.find((y) => y.id === c.id); if (x) x.opciones = c.opciones; }
+      p.opciones = r.opciones; h.el.querySelector('#hayOps').innerHTML = pintar(); pintarProductos();
+      const n = r.cambiados.length;
+      toast(`${b.dataset.o}: ${agotado ? 'se acabó' : 'hay otra vez'}${n > 1 ? ` en ${n} productos` : ''}`);
+    } catch (err) { toast(err.message); }
+  });
+}
+
 /* ---------- opciones de un producto (salsa, extras…) ---------- */
 const lineaOp = (o) => `${o.nombre}${Number(o.precio) ? ` +${Number(o.precio)}` : ''}`;
 function grupoEd(g = { nombre: '', tipo: 'una', obligatorio: true, opciones: [] }) {
@@ -370,13 +396,17 @@ function editarOpciones(p) {
     if (e.target.closest('#masGrupo')) { h.el.querySelector('#gruposEd').insertAdjacentHTML('beforeend', grupoEd()); return; }
     if (e.target.closest('[data-quitar-grupo]')) { e.target.closest('.grupo-ed').remove(); return; }
     if (!e.target.closest('#guardarOp')) return;
+    const antes = (n) => (p.opciones || []).find((g) => g.nombre === n);
     const grupos = [...h.el.querySelectorAll('.grupo-ed')].map((g) => ({
+      ...(antes(g.querySelector('[data-g=nombre]').value.trim())?.max ? { max: antes(g.querySelector('[data-g=nombre]').value.trim()).max } : {}),
       nombre: g.querySelector('[data-g=nombre]').value.trim(),
       tipo: g.querySelector('[data-g=tipo]').value,
       obligatorio: g.querySelector('[data-g=obligatorio]').checked,
       opciones: g.querySelector('[data-g=opciones]').value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
         const m = /^(.*?)\s*\+\s*\$?\s*(\d+(?:\.\d+)?)\s*$/.exec(l);
-        return m ? { nombre: m[1].trim(), precio: Number(m[2]) } : { nombre: l, precio: 0 };
+        const o = m ? { nombre: m[1].trim(), precio: Number(m[2]) } : { nombre: l, precio: 0 };
+        const viejo = antes(g.querySelector('[data-g=nombre]').value.trim())?.opciones.find((x) => x.nombre === o.nombre);
+        return viejo?.agotado ? { ...o, agotado: true } : o;
       }),
     })).filter((g) => g.nombre || g.opciones.length);
     try {
@@ -469,7 +499,7 @@ function pintarProductos() {
     : `<div class="item ${p.disponible ? '' : 'agotado-v'}"><button class="foto-prod" data-foto="${p.id}" aria-label="${p.foto_id ? 'Cambiar' : 'Agregar'} foto de ${esc(p.nombre)}">${p.foto_id ? `<img src="/img/p/${p.foto_id}" alt="" loading="lazy">` : `${ic('camera', 22)}<span>Foto</span>`}</button>
        <button class="txt" style="background:none;min-height:0;padding:0;display:block;text-align:left" data-editar="${p.id}">
          <b>${esc(p.nombre)}</b>${p.descripcion ? `<br><span class="m desc-prod">${esc(p.descripcion)}</span>` : ''}<br><span class="m">${dinero(p.precio)}${p.unidad !== 'pieza' ? ' / ' + (p.unidad === 'kg' ? 'kilo' : esc(p.unidad)) : ''}${p.existencias != null ? ` · quedan ${Number(p.existencias)}` : ''}${p.oferta_hasta && new Date(p.oferta_hasta) > new Date() ? ` · 🌙 ${dinero(p.oferta_precio)}` : ''}${p.opciones?.length ? ` · ${p.opciones.length} opción${p.opciones.length > 1 ? 'es' : ''}` : ''} · editar</span></button>
-       <button class="interruptor ${p.disponible ? 'on' : ''}" role="switch" aria-checked="${!!p.disponible}" data-hay="${p.id}" aria-label="${esc(p.nombre)}: ${p.disponible ? 'hay' : 'agotado'}"><span></span></button></div>`)).join('')
+       <button class="interruptor ${p.disponible ? 'on' : ''}" role="switch" aria-checked="${!!p.disponible}" data-hay="${p.id}" aria-label="${esc(p.nombre)}: ${p.disponible ? 'hay' : 'agotado'}"><span></span></button></div>${botonHayOp(p)}`)).join('')
     || `<div class="vacio">${ic('menu', 40)}<p>Aún no tienes productos. Agrega el primero abajo.</p></div>`;
 }
 
@@ -543,6 +573,7 @@ async function cambiarProducto(id, body, msg) {
 
 $('#productos').addEventListener('click', (e) => {
   const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.hayOp) { hayOpciones(productos.find((x) => x.id === Number(t.dataset.hayOp))); return; }
   if (t.dataset.hay) { const p = productos.find((x) => x.id === Number(t.dataset.hay)); cambiarProducto(p.id, { disponible: !p.disponible }, p.disponible ? `${p.nombre}: se acabó` : `${p.nombre}: hay`); }
   else if (t.dataset.editar) { editando = Number(t.dataset.editar); pintarProductos(); }
   else if (t.dataset.guardar) { const id = Number(t.dataset.guardar); cambiarProducto(id, { precio: Number($(`#precio-${id}`).value), descripcion: $(`#desc-${id}`).value.trim(), seccion: $(`#sec-${id}`).value.trim() }, 'Producto actualizado'); }

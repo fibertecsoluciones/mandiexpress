@@ -97,8 +97,10 @@ r.get('/puestos/:slug', ah(async (req, res) => {
        FROM puestos p WHERE slug = $1 AND activo`, [req.params.slug])).rows[0];
   if (!p) throw new HttpError(404, 'Ese puesto no existe');
   const productos = (await query(
-    `SELECT id, nombre, descripcion, seccion, precio, unidad, foto_id, disponible, opciones, existencias, oferta_precio, oferta_hasta FROM productos
-      WHERE puesto_id = $1 AND activo ORDER BY orden, id`, [p.id])).rows;
+    `SELECT x.id, x.nombre, x.descripcion, x.seccion, x.precio, x.unidad, x.foto_id, x.disponible, x.opciones, x.existencias, x.oferta_precio, x.oferta_hasta,
+            (SELECT COUNT(DISTINCT i.pedido_id)::int FROM pedido_items i JOIN pedidos pe ON pe.id = i.pedido_id
+              WHERE i.producto_id = x.id AND pe.estado = 'entregado' AND pe.creado > now() - interval '60 days') AS pedidos
+       FROM productos x WHERE x.puesto_id = $1 AND x.activo ORDER BY x.orden, x.id`, [p.id])).rows;
   // Rescate de cierre: solo se manda si sigue vigente
   for (const x of productos) if (!ofertaActiva(x)) { x.oferta_precio = null; x.oferta_hasta = null; }
   const { lat, lng, pago_cuenta, pago_titular, envio_propio, entrega_gratis, minutos, ...puesto } = p;

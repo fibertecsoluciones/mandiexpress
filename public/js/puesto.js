@@ -86,6 +86,26 @@ const totalTxt = () => (envioConocido() ? dinero(totalActual()) : `${dinero(subt
 const piezasDe = (ls) => ls.reduce((s, l) => s + (l.p.unidad === 'pieza' ? l.c : 1), 0);
 const piezas = () => (enGrupo() ? grupo.slugs.reduce((s, sl) => s + piezasDe(lineasDe(sl)), 0) : piezasDe(lineas()));
 
+/* Ícono de la sección según su nombre (si no lo reconoce, va sin ícono). */
+const ICONOS_SEC = [[/paleta/, '🍭'], [/niev|helad/, '🍨'], [/agua|jugo|licuad|smooth/, '🥤'], [/bebid|refresc|soda/, '🥤'], [/postre|pastel|dulce|gelatin|flan|reposter/, '🍰'],
+  [/cafe/, '☕'], [/prepar|botan|sabrit|snack|frit/, '🍿'], [/taco/, '🌮'], [/torta|hambur|burger|hot ?dog|sandwich/, '🍔'], [/pizza/, '🍕'], [/pollo|aliñ|alin/, '🍗'],
+  [/marisc|pescad|camar|coctel/, '🦐'], [/carne|res\b|cerdo|chicharr|carnita/, '🥩'], [/pan\b|panes|panad|bolillo|concha/, '🥐'], [/sushi|japon|ramen|oriental/, '🍣'],
+  [/combo|paquet|promo/, '🎁'], [/antoj|garnach|empanad|gordit|tamal|quesad|sope|tostad|enchilad/, '🫓'], [/desayun|huevo/, '🍳'], [/sopa|caldo|comida corrida|guisad/, '🍲'],
+  [/chile|especi|semilla|condiment/, '🌶️'], [/fruta/, '🍎'], [/verdura|legumbre/, '🥬'], [/abarrot|despensa|tienda/, '🛒'], [/flor|ramo|arreglo/, '💐'],
+  [/globo|fiesta|pinat/, '🪅'], [/regal|novedad|detalle|peluch/, '🎁'], [/taza|termo|vaso/, '☕'], [/playera|ropa|camisa|sublim|estampad|textil/, '👕'],
+  [/gorra|accesori|bisuter|joya/, '💍'], [/papeler|escolar|cuaderno|impres/, '✏️'], [/belleza|cosmet|maquill|unas|cabello/, '💄'], [/limpieza|jabon|detergent/, '🧼'],
+  [/mascota|perro|gato/, '🐾'], [/juguet/, '🧸'], [/celular|electron|cable|cargador/, '📱'], [/farmac|medic/, '💊']];
+const iconoSec = (x) => (ICONOS_SEC.find(([r]) => r.test(x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase())) || [])[1] || '';
+const pl1 = (w) => (/s$/i.test(w) ? w : /[aeiouáéó]$/i.test(w) ? w + 's' : /z$/i.test(w) ? w.slice(0, -1) + 'ces' : w + 'es');
+/** "Sabor" → "sabores", "Talla" → "tallas", "Tipo de chile" → "tipos de chile". */
+const plural = (w) => { const [p, ...r] = w.trim().toLowerCase().split(' '); return [pl1(p), ...r].join(' '); };
+/** "Elige entre 8 sabores" · "Elige hasta 2 sabores" (en vez de "con opciones"). */
+function textoOp(p) {
+  const g = p.opciones.find((x) => x.obligatorio) || p.opciones[0];
+  const n = g.opciones.filter((o) => !o.agotado).length;
+  return g.max ? `Elige hasta ${g.max} ${plural(g.nombre)}` : `${n} ${plural(g.nombre)} para elegir`;
+}
+
 function pintarTienda() {
   document.title = `${puesto.nombre} · Mandi Express`;
   $('#portada').style.backgroundColor = puesto.color;
@@ -120,13 +140,23 @@ function pintarTienda() {
         : `<button type="button" class="mas" data-mas="${p.id}" aria-label="Agregar ${esc(p.nombre)}">${ic('plus', 22)}</button>`;
     return `<div class="prod ${puede ? '' : 'agotado'} ${p.foto_id ? 'con-foto' : ''}"><div class="txt"><b>${esc(p.nombre)}</b>
       ${p.descripcion ? `<span class="desc-prod">${esc(p.descripcion)}</span>` : ''}
-      <span class="m">${p.unidad !== 'pieza' ? 'Por ' + esc(cantTxt(1, p.unidad).replace(/^1 /, '')) : 'Por pieza'}${tieneOp(p) ? ' · con opciones' : ''}${p.existencias != null && p.disponible ? ` · <b class="quedan">Quedan ${esc(fmtCant(Number(p.existencias), p.unidad))}</b>` : ''}</span>
+      <span class="m">${[p.unidad !== 'pieza' ? 'Por ' + esc(cantTxt(1, p.unidad).replace(/^1 /, '')) : '', tieneOp(p) ? esc(textoOp(p)) : ''].filter(Boolean).join(' · ')}${p.existencias != null && p.disponible ? ` · <b class="quedan">Quedan ${esc(fmtCant(Number(p.existencias), p.unidad))}</b>` : ''}</span>
       ${enOferta(p) ? `<span class="precio"><s class="m">${dinero(p.precio)}</s> ${dinero(p.oferta_precio)} <span class="chip rescate">🌙 Rescate hasta ${horaCorta(p.oferta_hasta)}</span></span>`
         : `<span class="precio">${dinero(p.precio)}</span>`}</div><div class="lado">${p.foto_id ? `<img class="prod-foto" src="/img/p/${p.foto_id}" alt="" loading="lazy">` : ''}${ctrl}</div></div>`;
   };
-  $('#productos').innerHTML = secs.map((x, i) => {
-    const ps = productos.filter((p) => (p.seccion || 'Menú') === x);
-    return `<section class="sec-menu" id="sec-${i}" aria-label="${esc(x)}">${secs.length > 1 ? `<h2>${esc(x)}</h2>` : ''}${ps.map(fila).join('')}</section>`;
+  // "Lo más pedido": los 4 que más se han pedido (con al menos 2 pedidos), solo si el menú es grande
+  const top = productos.length >= 6 ? productos.filter((p) => p.pedidos >= 2 && p.disponible).sort((a, b) => b.pedidos - a.pedidos).slice(0, 4) : [];
+  const tarjeta = (p, i) => {
+    const puede = puesto.abierto_hoy && !pausado(), c = enCarrito(p);
+    return `<div class="top-card"><div class="top-foto" ${p.foto_id ? `style="background-image:url(/img/p/${p.foto_id})"` : ''}>${p.foto_id ? '' : `<span>${iconoSec(p.seccion || p.nombre) || '🛍️'}</span>`}
+      ${i ? '' : '<span class="top-tag">#1 más pedido</span>'}${c ? `<span class="chip brand top-c">${esc(fmtCant(c, p.unidad))}</span>` : ''}
+      ${puede ? `<button type="button" class="mas" ${tieneOp(p) ? `data-elegir="${p.id}"` : `data-mas="${p.id}"`} aria-label="Agregar ${esc(p.nombre)}">${ic('plus', 20)}</button>` : ''}</div>
+      <b>${esc(p.nombre)}</b><span class="m">${dinero(enOferta(p) ? p.oferta_precio : p.precio)}</span></div>`;
+  };
+  $('#productos').innerHTML = (top.length >= 2 ? `<section class="sec-top" aria-label="Lo más pedido"><h2>⭐ Lo más pedido</h2><div class="top-fila">${top.map(tarjeta).join('')}</div></section>` : '')
+    + secs.map((x, i) => {
+    const ps = productos.filter((p) => (p.seccion || 'Menú') === x), ico = iconoSec(x);
+    return `<section class="sec-menu" id="sec-${i}" aria-label="${esc(x)}">${secs.length > 1 ? `<div class="sec-titulo">${ico ? `<span class="sec-ico" aria-hidden="true">${ico}</span>` : ''}<div><h2>${esc(x)}</h2><span class="m">${ps.length} producto${ps.length > 1 ? 's' : ''}</span></div></div>` : ''}${ps.map(fila).join('')}</section>`;
   }).join('') || `<div class="vacio">${ic('bag', 40)}<p>Este puesto aún no tiene productos.</p></div>`;
   const n = piezas();
   $('#barra').classList.toggle('oculto', !n);
@@ -249,7 +279,7 @@ function elegirOpciones(p) {
   let n = 1;
   const h = hoja(`${p.foto_id ? `<img class="hoja-foto" src="/img/p/${p.foto_id}" alt="">` : ''}<h2>${esc(p.nombre)}</h2>${p.descripcion ? `<p class="m" style="margin-top:4px">${esc(p.descripcion)}</p>` : ''}<p class="m">${dinero(precioDe(p))} ${p.unidad !== 'pieza' ? 'el ' + esc(cantTxt(1, p.unidad).replace(/^1 /, '')) : 'c/u'}${p.existencias != null ? ` · quedan ${Number(p.existencias)}` : ''}</p>
     ${p.opciones.map((g, gi) => `<fieldset class="grupo-op" style="border:0;padding:0;margin:16px 0 0"><legend><h3>${esc(g.nombre)}<small>${g.obligatorio ? 'Obligatorio' : 'Opcional'}${g.tipo === 'varias' ? (g.max ? ` · elige hasta ${g.max}` : ' · puedes elegir varias') : ' · elige una'}</small></h3></legend>
-      ${g.opciones.map((o, oi) => `<label class="op-fila"><input type="${g.tipo === 'una' ? 'radio' : 'checkbox'}" name="g${gi}" value="${oi}"><span>${esc(o.nombre)}</span>${Number(o.precio) ? `<b>+${dinero(o.precio)}</b>` : ''}</label>`).join('')}</fieldset>`).join('')}
+      ${g.opciones.map((o, oi) => `<label class="op-fila${o.agotado ? ' op-agotada' : ''}"><input type="${g.tipo === 'una' ? 'radio' : 'checkbox'}" name="g${gi}" value="${oi}"${o.agotado ? ' disabled data-agotado' : ''}><span>${esc(o.nombre)}${o.agotado ? ' <small>Se acabó</small>' : ''}</span>${Number(o.precio) ? `<b>+${dinero(o.precio)}</b>` : ''}</label>`).join('')}</fieldset>`).join('')}
     <label for="opNota" style="margin-top:14px">¿Alguna indicación? <span class="m">(opcional)</span></label>
     <input id="opNota" maxlength="120" placeholder="Ej. sin piel, sin cebolla, bien cocido…" value="${esc('')}">
     <p class="err" id="opErr" style="margin-top:10px"></p>
@@ -265,7 +295,7 @@ function elegirOpciones(p) {
     const gi = e.target.name?.slice(1), g = p.opciones[gi];
     if (g?.max && g.tipo === 'varias') {   // al llegar al máximo se bloquean las demás
       const cajas = [...h.el.querySelectorAll(`[name="g${gi}"]`)], n = cajas.filter((c) => c.checked).length;
-      for (const c of cajas) c.disabled = !c.checked && n >= g.max;
+      for (const c of cajas) c.disabled = c.hasAttribute('data-agotado') || (!c.checked && n >= g.max);
     }
     total();
   });

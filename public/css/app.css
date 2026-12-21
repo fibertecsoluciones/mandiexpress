@@ -529,7 +529,24 @@ html:not(.f-repartidorPropio) [data-f="repartidorPropio"]{display:none!important
 .secciones a{flex:none;padding:9px 14px;border-radius:999px;background:var(--bg);font-size:.85rem;font-weight:700}
 .secciones a.activa{background:var(--ink);color:#fff}
 .sec-menu{scroll-margin-top:64px}
-.sec-menu h2{padding:18px 16px 2px;font-size:1.15rem}
+.sec-menu h2{padding:0;margin:0;font-size:1.3rem;letter-spacing:-.01em}
+.sec-menu + .sec-menu, .sec-top + .sec-menu{border-top:10px solid var(--fondo2,#F4F2F6)}
+.sec-titulo{display:flex;align-items:center;gap:10px;padding:18px 16px 6px}
+.sec-titulo .m{font-size:.78rem}
+.sec-ico{width:40px;height:40px;border-radius:12px;background:#FFE3EC;display:grid;place-items:center;font-size:1.3rem;flex:none}
+/* Lo más pedido */
+.sec-top h2{padding:18px 16px 10px;margin:0;font-size:1.3rem}
+.sec-top{padding-bottom:16px}
+.top-fila{display:flex;gap:12px;overflow-x:auto;padding:0 16px;scroll-padding-left:16px;scroll-snap-type:x mandatory;scrollbar-width:none}
+.top-fila::before,.top-fila::after{content:"";flex:0 0 4px}
+.top-fila::-webkit-scrollbar{display:none}
+.top-card{flex:0 0 136px;scroll-snap-align:start}
+.top-card b{display:block;margin-top:6px;font-size:.85rem;line-height:1.25}
+.top-card .m{font-size:.85rem}
+.top-foto{position:relative;height:112px;border-radius:16px;background:#FFE3EC center/cover no-repeat;display:grid;place-items:center;font-size:2.6rem}
+.top-foto .mas{position:absolute;right:8px;bottom:8px;width:34px;height:34px;min-height:0}
+.top-tag{position:absolute;left:8px;top:8px;background:#14111A;color:#fff;font-size:.65rem;font-weight:700;padding:3px 7px;border-radius:8px}
+.top-c{position:absolute;left:8px;bottom:8px}
 
 #productos.prods{margin:0;border-radius:0;box-shadow:none}
 .prod{align-items:flex-start;padding:16px}
@@ -616,3 +633,11 @@ html:not(.f-repartidorPropio) [data-f="repartidorPropio"]{display:none!important
 .config-p .chip{font-size:.72rem;background:#f1eff4}
 .config-p .chip.ok{background:var(--ok-soft)}.config-p .chip.no{background:var(--danger-soft)}.config-p .chip.warn{background:var(--warn-soft)}
 .orden.alerta-p{outline:2px solid #ffc928}
+
+/* Opciones agotadas ("se acabó el mamey") */
+.op-agotada span { text-decoration: line-through; opacity: .5; }
+.op-agotada small { text-decoration: none; display: inline-block; margin-left: 6px; color: #c0392b; font-weight: 700; opacity: 1; }
+.hay-op { margin: -4px 0 10px; width: 100%; justify-content: flex-start; }
+.se-acabo { color: #c0392b; }
+.op-hay { justify-content: space-between; }
+.op-hay .tachado { text-decoration: line-through; opacity: .5; }

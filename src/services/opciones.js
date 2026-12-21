@@ -9,6 +9,7 @@ import { HttpError } from '../util.js';
 const opcion = z.object({
   nombre: z.string().trim().min(1, 'Cada opción necesita nombre').max(40),
   precio: z.coerce.number().min(0).max(1000).default(0),
+  agotado: z.boolean().optional(),   // "se acabó" este sabor/opción; el puesto lo prende y apaga
 });
 export const esquemaGrupos = z.array(z.object({
   nombre: z.string().trim().min(1, 'Ponle nombre al grupo, ej. "Salsa"').max(40),
@@ -48,6 +49,7 @@ export function elegirOpciones(producto, sel = []) {
     const g = grupos.find((x) => x.nombre === s.grupo);
     const o = g?.opciones.find((x) => x.nombre === s.opcion);
     if (!g || !o) throw new HttpError(409, `La opción "${s.opcion}" de ${producto.nombre} ya no existe. Vuelve a elegirla.`);
+    if (o.agotado) throw new HttpError(409, `Se acabó ${o.nombre} de ${producto.nombre}. Elige otra opción.`);
     if (elegidas.some((e) => e.grupo === g.nombre && e.nombre === o.nombre)) continue;
     elegidas.push({ grupo: g.nombre, nombre: o.nombre, precio: Number(o.precio) || 0 });
   }

@@ -116,6 +116,33 @@ r.put('/productos/:id/opciones', ah(async (req, res) => {
   res.json(u.rows[0]);
 }));
 
+/* "Se acabó el mamey": prende o apaga una opción sin tocar las demás. */
+r.patch('/productos/:id/opcion', ah(async (req, res) => {
+  const p = await miPuesto(req);
+  const d = validar(z.object({ grupo: z.string(), opcion: z.string(), agotado: z.boolean() }), req.body);
+  const x = (await query('SELECT opciones, seccion FROM productos WHERE id = $1 AND puesto_id = $2', [Number(req.params.id), p.id])).rows[0];
+  if (!x) throw new HttpError(404, 'Ese producto no es de tu puesto');
+  if (!(x.opciones || []).find((g) => g.nombre === d.grupo)?.opciones.some((y) => y.nombre === d.opcion)) throw new HttpError(404, 'Esa opción ya no existe');
+  // Mismo sabor en toda la sección (la nieve de mamey es el mismo bote en 1, 2 o 3 bolitas). Sin sección: solo este producto.
+  const hermanos = (await query(
+    `SELECT id, opciones FROM productos WHERE puesto_id = $1 AND activo AND (id = $2 OR ($3::text IS NOT NULL AND seccion = $3))`,
+    [p.id, Number(req.params.id), x.seccion])).rows;
+  const cambiados = [];
+  for (const h of hermanos) {
+    let toca = false;
+    for (const g of h.opciones || []) for (const o of g.opciones) {
+      if (o.nombre.toLowerCase() !== d.opcion.toLowerCase()) continue;
+      if (d.agotado) o.agotado = true; else delete o.agotado;
+      toca = true;
+    }
+    if (!toca) continue;
+    await query('UPDATE productos SET opciones = $2 WHERE id = $1', [h.id, JSON.stringify(h.opciones)]);
+    cambiados.push({ id: h.id, opciones: h.opciones });
+  }
+  emitir('hoy', 'puesto:cambio', { id: p.id });
+  res.json({ ...cambiados.find((c) => c.id === Number(req.params.id)), cambiados });
+}));
+
 r.patch('/', ah(async (req, res) => {
   const p = await miPuesto(req);
   const d = validar(z.object({
