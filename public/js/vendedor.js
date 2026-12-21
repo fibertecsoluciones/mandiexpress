@@ -345,6 +345,95 @@ function editarRescate(p) {
   });
 }
 
+/* ---------- promoción con fechas ---------- */
+const diaISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'], DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+const diaTxt = (iso) => { const d = new Date(iso + 'T12:00'); return `${DIAS[d.getDay()]} ${d.getDate()} ${MESES[d.getMonth()]}`; };
+const promoVigente = (p) => p.promo_precio != null && new Date(p.promo_hasta) > new Date();
+function rangoPromo(p) {   // días de la promo como texto: "23 dic al 24 dic" / "solo hoy"
+  const ini = new Date(p.promo_desde), fin = new Date(new Date(p.promo_hasta) - 1);
+  const f = (d) => `${d.getDate()} ${MESES[d.getMonth()]}`;
+  return diaISO(ini) === diaISO(fin) ? (diaISO(fin) === diaISO(new Date()) ? 'solo hoy' : `el ${f(fin)}`) : `del ${f(ini)} al ${f(fin)}`;
+}
+function botonPromo(p) {
+  if (!p.disponible) return '';
+  return promoVigente(p)
+    ? `<button class="ghost sm hay-op promo-on" data-promo="${p.id}">🔥 En promo a <b>${dinero(p.promo_precio)}</b> ${rangoPromo(p)}${new Date(p.promo_desde) > new Date() ? ' (aún no empieza)' : ''} · cambiar</button>`
+    : `<button class="ghost sm hay-op" data-promo="${p.id}">🔥 Poner en promo</button>`;
+}
+function editarPromo(p) {
+  const hoy = new Date(), man = new Date(Date.now() + 864e5);
+  const sab = new Date(hoy); sab.setDate(hoy.getDate() + ((6 - hoy.getDay() + 7) % 7)); if (hoy.getDay() === 0) sab.setDate(hoy.getDate());
+  const dom = new Date(sab); if (hoy.getDay() !== 0) dom.setDate(sab.getDate() + 1);
+  const rangos = { hoy: [hoy, hoy], man: [man, man], finde: [sab, dom] };
+  let desde = p.promo_desde && promoVigente(p) ? diaISO(new Date(p.promo_desde)) : diaISO(hoy);
+  let hasta = p.promo_hasta && promoVigente(p) ? diaISO(new Date(new Date(p.promo_hasta) - 1)) : diaISO(hoy);
+  if (desde < diaISO(hoy)) desde = diaISO(hoy);
+  const unidad = p.unidad === 'kg' ? ' el kilo' : p.unidad !== 'pieza' ? ` / ${esc(p.unidad)}` : '';
+  const h = hoja(`<h2>🔥 Promo de ${esc(p.nombre)}</h2><p class="m">Precio normal: ${dinero(p.precio)}${unidad}</p>
+    <label for="prPrecio" style="margin-top:14px">¿A cuánto lo dejas?</label>
+    <div class="fila" style="gap:8px;margin:6px 0 8px">${[10, 20, 30].map((x) => `<button type="button" class="chip-btn" data-pct="${x}">-${x}%</button>`).join('')}</div>
+    <input id="prPrecio" type="number" inputmode="decimal" min="1" step="1" placeholder="Precio de promo" value="${p.promo_precio != null && promoVigente(p) ? Number(p.promo_precio) : ''}">
+    <p class="m" id="prMenos" style="margin-top:4px"></p>
+    <label style="margin-top:12px">¿Cuándo?</label>
+    <div class="chips-wrap">
+      <button type="button" class="chip-btn" data-r="hoy">Hoy</button><button type="button" class="chip-btn" data-r="man">Mañana</button>
+      <button type="button" class="chip-btn" data-r="finde">Fin de semana</button><button type="button" class="chip-btn" data-r="otro">📅 Elegir días</button></div>
+    <div class="fila" id="prDias" style="gap:8px;margin-top:8px">
+      <label style="flex:1;margin:0">Desde<input type="date" id="prDesde" min="${diaISO(hoy)}" value="${desde}"></label>
+      <label style="flex:1;margin:0">Hasta<input type="date" id="prHasta" min="${diaISO(hoy)}" value="${hasta}"></label></div>
+    <p class="m" style="margin-top:6px">✨ Empieza y termina sola. No tienes que acordarte.</p>
+    <label style="margin-top:12px">Así lo verán tus clientes</label>
+    <div class="vista-promo" id="prVista"></div>
+    <p class="err" id="prErr"></p>
+    <div class="fila" style="margin-top:12px">${promoVigente(p) ? '<button type="button" class="out" id="prQuitar">Quitar promo</button>' : '<button type="button" class="out" data-cerrar-hoja>Cancelar</button>'}<button type="button" class="pri" id="prActivar" style="flex:1">Activar promo</button></div>`);
+  const $h = (s) => h.el.querySelector(s);
+  const vista = () => {
+    const v = Number($h('#prPrecio').value), d = $h('#prDesde').value, a = $h('#prHasta').value;
+    for (const [k, [x, y]] of Object.entries(rangos)) h.el.querySelector(`[data-r="${k}"]`).classList.toggle('on', diaISO(x) === d && diaISO(y) === a);
+    $h('[data-r="otro"]').classList.toggle('on', !h.el.querySelector('[data-r].on:not([data-r="otro"])'));
+    $h('#prMenos').textContent = v > 0 && v < p.precio ? `${Math.round((1 - v / p.precio) * 100)}% menos` : '';
+    const dias = d === a ? (d === diaISO(hoy) ? 'Solo hoy' : `El ${diaTxt(d)}`) : `${diaTxt(d)} al ${diaTxt(a)}`;
+    $h('#prVista').innerHTML = `<b>${esc(p.nombre)}</b><div style="margin-top:4px"><s class="m">${dinero(p.precio)}</s> <b class="precio-promo">${v > 0 ? dinero(v) : '$—'}${unidad}</b> <span class="chip promo">🔥 ${dias}</span></div>`;
+  };
+  vista();
+  h.el.addEventListener('input', vista);
+  h.el.addEventListener('click', async (e) => {
+    const pct = e.target.closest('[data-pct]');
+    if (pct) { $h('#prPrecio').value = Math.round(p.precio * (1 - pct.dataset.pct / 100)); vista(); return; }
+    const rg = e.target.closest('[data-r]');
+    if (rg) { if (rangos[rg.dataset.r]) { $h('#prDesde').value = diaISO(rangos[rg.dataset.r][0]); $h('#prHasta').value = diaISO(rangos[rg.dataset.r][1]); } else $h('#prDesde').focus(); vista(); return; }
+    try {
+      if (e.target.closest('#prQuitar')) {
+        const { producto } = await api(`/api/mi-puesto/productos/${p.id}/promo`, { method: 'DELETE' });
+        Object.assign(p, producto); pintarProductos(); h.cerrar(); toast('Promo quitada'); return;
+      }
+      if (!e.target.closest('#prActivar')) return;
+      const precio = Number($h('#prPrecio').value);
+      if (!(precio > 0)) throw new Error('Pon el precio de promo');
+      if (precio >= p.precio) throw new Error(`El precio de promo debe ser menor a ${dinero(p.precio)}`);
+      const { producto } = await api(`/api/mi-puesto/productos/${p.id}/promo`, { method: 'PUT', body: { precio, desde: $h('#prDesde').value, hasta: $h('#prHasta').value } });
+      Object.assign(p, producto); pintarProductos(); h.cerrar(); compartirPromo(p);
+    } catch (err) { $h('#prErr').textContent = err.message; }
+  });
+}
+function compartirPromo(p) {
+  const link = `${location.origin}/${puesto.slug}`;
+  const unidad = p.unidad === 'kg' ? ' el kilo' : '';
+  const cuando = rangoPromo(p);
+  const msg = `🔥 ¡PROMO ${cuando.toUpperCase()}! 🔥\n${p.nombre} a solo *${dinero(p.promo_precio)}${unidad}* (antes ${dinero(p.precio)}) 😋\nPídelo a domicilio aquí 👇\n${link}`;
+  const h = hoja(`<div style="text-align:center"><div style="font-size:3rem">🎉</div><h2>¡Tu promo ya está lista!</h2>
+    <p class="m">Empieza y termina sola: ${esc(cuando)}.</p></div>
+    <div class="msg-promo"><b class="m">MENSAJE LISTO PARA COMPARTIR</b><br>${esc(msg).replace(/\n/g, '<br>').replace(/\*(.+?)\*/g, '<b>$1</b>')}</div>
+    <a class="pri blk btn-wa" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">📲 Compartir por WhatsApp</a>
+    <a class="pri blk btn-fb" href="https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(link)}" target="_blank" rel="noopener">Compartir en Facebook</a>
+    <button type="button" class="out blk" id="prCopiar">Copiar mensaje</button>
+    <p class="m" style="margin-top:10px">💡 Compártelo en tus estados y grupos: entre más lo vean, más pedidos te llegan.</p>`);
+  h.el.querySelector('#prCopiar').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(msg.replace(/\*/g, '')); toast('Mensaje copiado'); } catch { toast('No se pudo copiar'); }
+  });
+}
+
 /* ---------- "se acabó este sabor": interruptor por opción ---------- */
 function botonHayOp(p) {
   const ops = (p.opciones || []).flatMap((g) => g.opciones);
@@ -499,7 +588,7 @@ function pintarProductos() {
     : `<div class="item ${p.disponible ? '' : 'agotado-v'}"><button class="foto-prod" data-foto="${p.id}" aria-label="${p.foto_id ? 'Cambiar' : 'Agregar'} foto de ${esc(p.nombre)}">${p.foto_id ? `<img src="/img/p/${p.foto_id}" alt="" loading="lazy">` : `${ic('camera', 22)}<span>Foto</span>`}</button>
        <button class="txt" style="background:none;min-height:0;padding:0;display:block;text-align:left" data-editar="${p.id}">
          <b>${esc(p.nombre)}</b>${p.descripcion ? `<br><span class="m desc-prod">${esc(p.descripcion)}</span>` : ''}<br><span class="m">${dinero(p.precio)}${p.unidad !== 'pieza' ? ' / ' + (p.unidad === 'kg' ? 'kilo' : esc(p.unidad)) : ''}${p.existencias != null ? ` · quedan ${Number(p.existencias)}` : ''}${p.oferta_hasta && new Date(p.oferta_hasta) > new Date() ? ` · 🌙 ${dinero(p.oferta_precio)}` : ''}${p.opciones?.length ? ` · ${p.opciones.length} opción${p.opciones.length > 1 ? 'es' : ''}` : ''} · editar</span></button>
-       <button class="interruptor ${p.disponible ? 'on' : ''}" role="switch" aria-checked="${!!p.disponible}" data-hay="${p.id}" aria-label="${esc(p.nombre)}: ${p.disponible ? 'hay' : 'agotado'}"><span></span></button></div>${botonHayOp(p)}`)).join('')
+       <button class="interruptor ${p.disponible ? 'on' : ''}" role="switch" aria-checked="${!!p.disponible}" data-hay="${p.id}" aria-label="${esc(p.nombre)}: ${p.disponible ? 'hay' : 'agotado'}"><span></span></button></div>${botonPromo(p)}${botonHayOp(p)}`)).join('')
     || `<div class="vacio">${ic('menu', 40)}<p>Aún no tienes productos. Agrega el primero abajo.</p></div>`;
 }
 
@@ -573,6 +662,7 @@ async function cambiarProducto(id, body, msg) {
 
 $('#productos').addEventListener('click', (e) => {
   const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.promo) { editarPromo(productos.find((x) => x.id === Number(t.dataset.promo))); return; }
   if (t.dataset.hayOp) { hayOpciones(productos.find((x) => x.id === Number(t.dataset.hayOp))); return; }
   if (t.dataset.hay) { const p = productos.find((x) => x.id === Number(t.dataset.hay)); cambiarProducto(p.id, { disponible: !p.disponible }, p.disponible ? `${p.nombre}: se acabó` : `${p.nombre}: hay`); }
   else if (t.dataset.editar) { editando = Number(t.dataset.editar); pintarProductos(); }

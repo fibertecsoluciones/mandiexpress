@@ -641,3 +641,27 @@ html:not(.f-repartidorPropio) [data-f="repartidorPropio"]{display:none!important
 .se-acabo { color: #c0392b; }
 .op-hay { justify-content: space-between; }
 .op-hay .tachado { text-decoration: line-through; opacity: .5; }
+
+/* Promociones con fechas */
+.chip.promo{background:#FFE7D6;color:#C2410C;font-weight:800}
+.precio-promo{color:var(--brand);font-weight:800}
+.sec-promos{margin:14px 16px 6px;padding:16px 0 14px;border-radius:20px;background:linear-gradient(135deg,#FF7A1A,#E5136C);color:#fff}
+.sec-promos h2{margin:0;padding:0 16px;font-size:1.3rem}
+.sec-promos .sub{display:block;padding:2px 16px 12px;font-size:.78rem;opacity:.9}
+.sec-promos .top-card{background:#fff;border-radius:16px;padding:8px;color:var(--txt,#14111A)}
+.sec-promos .top-card .m{color:inherit}
+.top-tag.promo{background:#FFE7D6;color:#C2410C}
+.promo-card .foto{position:relative}
+.tag-promo{position:absolute;left:6px;top:6px;background:#FFE7D6;color:#C2410C;font-size:.65rem;font-weight:800;padding:3px 7px;border-radius:8px}
+.chip-btn{padding:9px 14px;border-radius:12px;background:#F1EFF3;font-weight:700;font-size:.85rem;min-height:40px;border:0;color:inherit}
+.chip-btn.on{background:#14111A;color:#fff}
+.vista-promo{margin-top:6px;border:1px solid var(--linea,#ECE9EF);border-radius:14px;padding:12px 14px}
+.hay-op.promo-on{color:#C2410C}
+.msg-promo{margin:16px 0 12px;background:#E7F8EC;border-radius:16px;padding:14px 16px;line-height:1.5}
+.msg-promo .m{color:#1A7F3C;font-size:.72rem}
+.btn-wa{background:#25D366!important;margin-top:8px;display:grid;place-items:center;text-decoration:none}
+.btn-fb{background:#1877F2!important;margin-top:8px;display:grid;place-items:center;text-decoration:none}
+#prCopiar{margin-top:8px}
+.chips-wrap{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.btn-wa,.btn-fb{min-height:52px;border-radius:16px;color:#fff!important;font-weight:800;font-size:1rem}
+.top-card .m b{display:inline}

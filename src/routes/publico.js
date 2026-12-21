@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { query } from '../db.js';
 import { ah, validar, HttpError } from '../util.js';
 import { crearPedido, crearPedidoGrupo, crearMandadoLibre, detallePedidos, cancelarPorCliente, aceptaTransferencia, datosTransferencia, entregaPropia,
-  ofertaActiva, puestosCercanos, envioGrupo, reglasGrupo } from '../services/pedidos.js';
+  ofertaActiva, promoActiva, puestosCercanos, envioGrupo, reglasGrupo } from '../services/pedidos.js';
 import { mensajes, enviarMensaje, chatAbierto } from '../services/chat.js';
 import { ambulantesActivos, llamar, llamadoDeToken, cancelarLlamado } from '../services/ambulantes.js';
 import { emitir } from '../sockets.js';
@@ -56,6 +56,8 @@ r.get('/hoy', ah(async (req, res) => {
             (SELECT json_build_object('promedio', ROUND(AVG(k.estrellas_puesto)::numeric, 1), 'n', COUNT(k.estrellas_puesto))
                FROM calificaciones k WHERE k.puesto_id = p.id) AS calif,
             (SELECT x.foto_id FROM productos x WHERE x.puesto_id = p.id AND x.activo AND x.foto_id IS NOT NULL ORDER BY x.orden, x.id LIMIT 1) AS foto_id,
+            (SELECT COUNT(*)::int FROM productos x WHERE x.puesto_id = p.id AND x.activo AND x.disponible AND x.promo_precio IS NOT NULL
+               AND x.promo_desde <= now() AND x.promo_hasta > now()) AS promos,
             COALESCE((SELECT json_agg(json_build_object('id', x.id, 'nombre', x.nombre, 'precio', x.precio, 'unidad', x.unidad, 'foto_id', x.foto_id) ORDER BY x.orden, x.id)
                       FROM productos x WHERE x.puesto_id = p.id AND x.activo AND x.disponible), '[]') AS productos
        FROM puestos p
@@ -65,6 +67,18 @@ r.get('/hoy', ah(async (req, res) => {
   const sin = await puestosSinSaldo(rows.map((x) => x.id), cuotaPuesto());
   for (const x of rows) { x.sin_saldo = sin.has(x.id); x.eta = eta(x.minutos); delete x.minutos; }
   res.json({ puestos: rows });
+}));
+
+/** Promos de hoy: precio especial con fechas, de puestos abiertos (para el inicio). */
+r.get('/promos', ah(async (req, res) => {
+  const { rows } = await query(
+    `SELECT x.id, x.nombre, x.precio, x.promo_precio, x.promo_hasta, x.unidad, x.foto_id, x.seccion,
+            p.nombre AS puesto, p.slug, p.color
+       FROM productos x JOIN puestos p ON p.id = x.puesto_id
+      WHERE x.activo AND x.disponible AND x.promo_precio IS NOT NULL AND x.promo_desde <= now() AND x.promo_hasta > now()
+        AND p.activo AND p.abierto_hoy AND (p.pausado_hasta IS NULL OR p.pausado_hasta <= now())
+      ORDER BY random() LIMIT 20`);
+  res.json({ productos: rows });
 }));
 
 /** Rescate de cierre: lo que sobró hoy, más barato, de puestos abiertos. */
@@ -97,12 +111,15 @@ r.get('/puestos/:slug', ah(async (req, res) => {
        FROM puestos p WHERE slug = $1 AND activo`, [req.params.slug])).rows[0];
   if (!p) throw new HttpError(404, 'Ese puesto no existe');
   const productos = (await query(
-    `SELECT x.id, x.nombre, x.descripcion, x.seccion, x.precio, x.unidad, x.foto_id, x.disponible, x.opciones, x.existencias, x.oferta_precio, x.oferta_hasta,
+    `SELECT x.id, x.nombre, x.descripcion, x.seccion, x.precio, x.unidad, x.foto_id, x.disponible, x.opciones, x.existencias, x.oferta_precio, x.oferta_hasta, x.promo_precio, x.promo_desde, x.promo_hasta,
             (SELECT COUNT(DISTINCT i.pedido_id)::int FROM pedido_items i JOIN pedidos pe ON pe.id = i.pedido_id
               WHERE i.producto_id = x.id AND pe.estado = 'entregado' AND pe.creado > now() - interval '60 days') AS pedidos
        FROM productos x WHERE x.puesto_id = $1 AND x.activo ORDER BY x.orden, x.id`, [p.id])).rows;
   // Rescate de cierre: solo se manda si sigue vigente
-  for (const x of productos) if (!ofertaActiva(x)) { x.oferta_precio = null; x.oferta_hasta = null; }
+  for (const x of productos) {
+    if (!ofertaActiva(x)) { x.oferta_precio = null; x.oferta_hasta = null; }
+    if (!promoActiva(x)) x.promo_precio = x.promo_desde = x.promo_hasta = null;
+  }
   const { lat, lng, pago_cuenta, pago_titular, envio_propio, entrega_gratis, minutos, ...puesto } = p;
   puesto.eta = eta(minutos);
   puesto.acepta_transferencia = aceptaTransferencia(p);   // los datos de la cuenta se muestran hasta que se hace el pedido

@@ -30,7 +30,11 @@ for (const id of ['nombre', 'referencia']) $('#' + id).addEventListener('input',
 const tieneOp = (p) => Array.isArray(p.opciones) && p.opciones.length > 0;
 // Rescate de cierre: precio especial por un rato. Porciones: cuántas quedan (null = sin límite)
 const enOferta = (p) => p.oferta_precio != null && p.oferta_hasta && new Date(p.oferta_hasta) > new Date();
-const precioDe = (p) => (enOferta(p) ? Number(p.oferta_precio) : Number(p.precio));
+const enPromo = (p) => p.promo_precio != null && new Date(p.promo_desde) <= new Date() && new Date(p.promo_hasta) > new Date();
+const precioDe = (p) => Math.min(Number(p.precio), enOferta(p) ? Number(p.oferta_precio) : Infinity, enPromo(p) ? Number(p.promo_precio) : Infinity);
+/** "Solo hoy" · "Hasta el 24 dic" */
+const promoTxt = (p) => { const fin = new Date(new Date(p.promo_hasta) - 1);
+  return fin.toDateString() === new Date().toDateString() ? 'Solo hoy' : `Hasta el ${fin.getDate()} ${['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][fin.getMonth()]}`; };
 const quedan = (p) => (p.existencias != null ? Number(p.existencias) : Infinity);
 /** Precio de las opciones elegidas (con los precios de hoy del puesto). */
 function extraDe(p, sel) {
@@ -142,6 +146,7 @@ function pintarTienda() {
       ${p.descripcion ? `<span class="desc-prod">${esc(p.descripcion)}</span>` : ''}
       <span class="m">${[p.unidad !== 'pieza' ? 'Por ' + esc(cantTxt(1, p.unidad).replace(/^1 /, '')) : '', tieneOp(p) ? esc(textoOp(p)) : ''].filter(Boolean).join(' · ')}${p.existencias != null && p.disponible ? ` · <b class="quedan">Quedan ${esc(fmtCant(Number(p.existencias), p.unidad))}</b>` : ''}</span>
       ${enOferta(p) ? `<span class="precio"><s class="m">${dinero(p.precio)}</s> ${dinero(p.oferta_precio)} <span class="chip rescate">🌙 Rescate hasta ${horaCorta(p.oferta_hasta)}</span></span>`
+        : enPromo(p) ? `<span class="precio"><s class="m">${dinero(p.precio)}</s> <span class="precio-promo">${dinero(p.promo_precio)}</span> <span class="chip promo">🔥 ${promoTxt(p)}</span></span>`
         : `<span class="precio">${dinero(p.precio)}</span>`}</div><div class="lado">${p.foto_id ? `<img class="prod-foto" src="/img/p/${p.foto_id}" alt="" loading="lazy">` : ''}${ctrl}</div></div>`;
   };
   // "Lo más pedido": los 4 que más se han pedido (con al menos 2 pedidos), solo si el menú es grande
@@ -153,7 +158,17 @@ function pintarTienda() {
       ${puede ? `<button type="button" class="mas" ${tieneOp(p) ? `data-elegir="${p.id}"` : `data-mas="${p.id}"`} aria-label="Agregar ${esc(p.nombre)}">${ic('plus', 20)}</button>` : ''}</div>
       <b>${esc(p.nombre)}</b><span class="m">${dinero(enOferta(p) ? p.oferta_precio : p.precio)}</span></div>`;
   };
-  $('#productos').innerHTML = (top.length >= 2 ? `<section class="sec-top" aria-label="Lo más pedido"><h2>⭐ Lo más pedido</h2><div class="top-fila">${top.map(tarjeta).join('')}</div></section>` : '')
+  const promos = productos.filter((p) => enPromo(p) && p.disponible);
+  const tarjetaPromo = (p) => {
+    const puede = puesto.abierto_hoy && !pausado(), c = enCarrito(p);
+    return `<div class="top-card"><div class="top-foto" ${p.foto_id ? `style="background-image:url(/img/p/${p.foto_id})"` : ''}>${p.foto_id ? '' : `<span>${iconoSec(p.seccion || p.nombre) || '🔥'}</span>`}
+      <span class="top-tag promo">${promoTxt(p)}</span>${c ? `<span class="chip brand top-c">${esc(fmtCant(c, p.unidad))}</span>` : ''}
+      ${puede ? `<button type="button" class="mas" ${tieneOp(p) ? `data-elegir="${p.id}"` : `data-mas="${p.id}"`} aria-label="Agregar ${esc(p.nombre)}">${ic('plus', 20)}</button>` : ''}</div>
+      <b>${esc(p.nombre)}</b><span class="m"><s>${dinero(p.precio)}</s> <b class="precio-promo">${dinero(p.promo_precio)}${p.unidad === 'kg' ? ' /kg' : ''}</b></span></div>`;
+  };
+  $('#productos').innerHTML = (promos.length ? `<section class="sec-promos" aria-label="Promociones"><h2>🔥 Promociones</h2><span class="sub">Solo por tiempo limitado</span>
+      <div class="top-fila">${promos.map(tarjetaPromo).join('')}</div></section>` : '')
+    + (top.length >= 2 ? `<section class="sec-top" aria-label="Lo más pedido"><h2>⭐ Lo más pedido</h2><div class="top-fila">${top.map(tarjeta).join('')}</div></section>` : '')
     + secs.map((x, i) => {
     const ps = productos.filter((p) => (p.seccion || 'Menú') === x), ico = iconoSec(x);
     return `<section class="sec-menu" id="sec-${i}" aria-label="${esc(x)}">${secs.length > 1 ? `<div class="sec-titulo">${ico ? `<span class="sec-ico" aria-hidden="true">${ico}</span>` : ''}<div><h2>${esc(x)}</h2><span class="m">${ps.length} producto${ps.length > 1 ? 's' : ''}</span></div></div>` : ''}${ps.map(fila).join('')}</section>`;

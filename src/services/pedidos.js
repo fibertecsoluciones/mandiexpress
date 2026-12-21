@@ -160,6 +160,12 @@ export async function crearMandadoLibre(d) {
 
 /** ¿El producto tiene rescate de cierre vigente? */
 export const ofertaActiva = (p) => p.oferta_precio != null && !!p.oferta_hasta && new Date(p.oferta_hasta) > new Date();
+/** Promoción con fechas vigente ahora. */
+export const promoActiva = (p) => p.promo_precio != null && !!p.promo_desde && !!p.promo_hasta
+  && new Date(p.promo_desde) <= new Date() && new Date(p.promo_hasta) > new Date();
+/** El precio que se cobra hoy: el más bajo entre normal, rescate y promo. */
+export const precioVigente = (p) => Math.min(Number(p.precio),
+  ofertaActiva(p) ? Number(p.oferta_precio) : Infinity, promoActiva(p) ? Number(p.promo_precio) : Infinity);
 
 /** Puesto listo para recibir un pedido (existe, abierto, sin pausa, y lleva a domicilio si se pide así). */
 async function puestoParaPedido(c, slug, modo) {
@@ -195,7 +201,7 @@ async function armarLineas(c, puesto, items) {
     if (!p) throw new HttpError(400, 'Un producto ya no está disponible');
     if (!p.disponible) throw new HttpError(409, `Se acabó: ${p.nombre}`);
     const { elegidas, extra } = elegirOpciones(p, it.opciones);
-    const precio = (ofertaActiva(p) ? Number(p.oferta_precio) : Number(p.precio)) + extra;
+    const precio = precioVigente(p) + extra;
     lineas.push({ p, cantidad: it.cantidad, precio, opciones: elegidas, nota: it.nota || null, importe: Math.round(precio * it.cantidad * 100) / 100 });
     pedidas.set(p.id, (pedidas.get(p.id) || 0) + Number(it.cantidad));
   }

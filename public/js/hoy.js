@@ -65,7 +65,7 @@ function pintar() {
         <b class="nom">${esc(p.nombre)}</b>
         <span class="ln">${estrellas(p.calif) ? `<span class="estrella-txt">${estrellas(p.calif)}</span> · ` : ''}${esc(p.productos.slice(0, 2).map((x) => x.nombre).join(' · ') || 'Sin productos por ahora')}</span>
         <span class="ln">${p.lleva_domicilio ? `${esc(p.eta || '25–35 min')} · <b class="envio">Envío a domicilio</b>` : '<b class="envio">Pasa a recoger</b>'}</span>
-        <span class="tags">${p.nuevo ? '<span class="chip brand">Nuevo</span>' : ''}<span class="chip ${est[1]}">${est[0]}</span>${p.transferencia ? '<span class="chip">Transferencia</span>' : ''}</span>
+        <span class="tags">${p.promos ? `<span class="chip promo">🔥 ${p.promos} promo${p.promos > 1 ? 's' : ''}</span>` : ''}${p.nuevo ? '<span class="chip brand">Nuevo</span>' : ''}<span class="chip ${est[1]}">${est[0]}</span>${p.transferencia ? '<span class="chip">Transferencia</span>' : ''}</span>
       </span></a>`;
   }).join('') || `<div class="vacio">${ic('search', 40)}<p>${q ? `No encontramos "${esc(q)}"` : 'Aún no hay puestos en esta categoría'}</p></div>`;
 }
@@ -121,6 +121,19 @@ async function cargarAmbulantes() {
         : 'Mira en el mapa quién anda vendiendo cerca y llámalo a tu calle.'}</span></span></a>`;
   } catch { /* sin banner */ }
 }
+/* Promos de hoy: precio especial con fechas de todos los negocios */
+const hastaTxt = (h) => { const fin = new Date(new Date(h) - 1);
+  return fin.toDateString() === new Date().toDateString() ? 'Solo hoy' : `Hasta el ${fin.getDate()} ${['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][fin.getMonth()]}`; };
+async function cargarPromos() {
+  try {
+    const { productos } = await api('/api/promos');
+    $('#promosCaja').innerHTML = productos.length ? `<div class="sec"><h2>🔥 Promos de hoy</h2><span class="m">En los negocios de tu pueblo</span></div>
+      <div class="rescate-lista">${productos.map((x) => `<a class="rescate-card promo-card" href="/${esc(x.slug)}">
+        <div class="foto" style="${x.foto_id ? `background-image:url(/img/p/${x.foto_id})` : `background-color:${esc(x.color)}`}">${x.foto_id ? '' : '🔥'}<span class="tag-promo">${hastaTxt(x.promo_hasta)}</span></div>
+        <div class="t"><span class="m">${esc(x.puesto)}</span><b>${esc(x.nombre)}</b>
+        <s class="m">${dinero(x.precio)}</s> <b style="display:inline;color:var(--brand)">${dinero(x.promo_precio)}${x.unidad === 'kg' ? ' /kg' : ''}</b></div></a>`).join('')}</div>` : '';
+  } catch { /* sin sección */ }
+}
 /* Rescate de cierre: lo que sobró hoy, más barato */
 async function cargarRescate() {
   try {
@@ -135,8 +148,8 @@ async function cargarRescate() {
 }
 
 $('#tiendas').innerHTML = esqueleto(3, 'tienda');
-cargarAmbulantes(); cargarRescate();
-setInterval(() => { cargarAmbulantes(); cargarRescate(); }, 60000);
+cargarAmbulantes(); cargarPromos(); cargarRescate();
+setInterval(() => { cargarAmbulantes(); cargarPromos(); cargarRescate(); }, 60000);
 pintarCats();
 cargar();
 pedidoEnCurso();

@@ -57,6 +57,30 @@ r.post('/pausa', ah(async (req, res) => {
   res.json({ pausado_hasta: u.pausado_hasta });
 }));
 
+/** Promoción con fechas: precio especial del día "desde" al día "hasta" (días completos, hora del negocio). */
+r.put('/productos/:id/promo', ah(async (req, res) => {
+  const p = await miPuesto(req);
+  const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Elige el día');
+  const d = validar(z.object({ precio: z.number().min(0).max(100000), desde: dia, hasta: dia }), req.body);
+  if (d.hasta < d.desde) throw new HttpError(400, 'El último día no puede ser antes del primero');
+  const x = (await query(
+    `UPDATE productos SET promo_precio = $3, promo_desde = ($4::date)::timestamp AT TIME ZONE $6, promo_hasta = ($5::date + 1)::timestamp AT TIME ZONE $6
+      WHERE id = $1 AND puesto_id = $2 AND activo AND $3 < precio
+        AND ($5::date + 1)::timestamp AT TIME ZONE $6 > now() AND $5::date - $4::date <= 31 RETURNING *`,
+    [Number(req.params.id), p.id, d.precio, d.desde, d.hasta, TZ])).rows[0];
+  if (!x) throw new HttpError(409, 'Revisa: el precio de promo debe ser menor al normal, los días no pueden ser pasados y dura máximo un mes');
+  emitir('hoy', 'puesto:cambio', { id: p.id });
+  res.json({ producto: x });
+}));
+r.delete('/productos/:id/promo', ah(async (req, res) => {
+  const p = await miPuesto(req);
+  const x = (await query('UPDATE productos SET promo_precio = NULL, promo_desde = NULL, promo_hasta = NULL WHERE id = $1 AND puesto_id = $2 RETURNING *',
+    [Number(req.params.id), p.id])).rows[0];
+  if (!x) throw new HttpError(404, 'Producto no encontrado');
+  emitir('hoy', 'puesto:cambio', { id: p.id });
+  res.json({ producto: x });
+}));
+
 /** Rescate de cierre: lo que sobró, más barato, por un rato. */
 r.put('/productos/:id/rescate', ah(async (req, res) => {
   const p = await miPuesto(req);
