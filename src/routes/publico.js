@@ -238,7 +238,7 @@ r.get('/seguimiento/:token', ah(async (req, res) => {
       pago_confirmado: p.pago_confirmado, transferencia: p.metodo_pago === 'transferencia' ? datosTransferencia(p) : null,
       total: p.total, direccion_entrega: p.direccion_entrega, lat: p.lat, lng: p.lng, creado: p.creado, items: p.items,
       puesto: { nombre: p.puesto_nombre, slug: p.puesto_slug, lat: p.puesto_lat, lng: p.puesto_lng, direccion: p.puesto_direccion },
-      repartidor: p.repartidor_nombre ? { nombre: p.repartidor_nombre } : null,
+      repartidor: p.repartidor_nombre ? { nombre: p.repartidor_nombre, foto: !!p.repartidor_foto } : null,
       listo_estimado: p.listo_estimado, tipo: p.tipo, mandado: p.mandado, compra_max: p.compra_max, compra_real: p.compra_real, partes,
       chat: chatAbierto({ ...p, puesto_id: p.puesto_id ?? p.puesto?.id }), entrega_puesto: p.entrega_puesto, no_llego: !!p.no_llego_at,
       calificado: p.estado === 'entregado' ? (await query('SELECT 1 FROM calificaciones WHERE pedido_id = $1', [p.id])).rowCount > 0 : null,
@@ -290,17 +290,27 @@ r.post('/seguimiento/:token/calificar', ah(async (req, res) => {
 
 /* ---------- chat con el repartidor ---------- */
 async function pedidoDeToken(t) {
-  let p = (await query('SELECT id, token, estado, repartidor_id, grupo_id, tipo, puesto_id FROM pedidos WHERE token = $1', [t])).rows[0];
+  let p = (await query('SELECT id, token, estado, repartidor_id, grupo_id, tipo, puesto_id, entrega_puesto FROM pedidos WHERE token = $1', [t])).rows[0];
   if (!p) throw new HttpError(404, 'No encontramos ese pedido');
   // En un grupo todo (chat, calificación) va con el pedido principal
   if (p.grupo_id != null && p.grupo_id !== p.id) {
-    p = (await query('SELECT id, token, estado, repartidor_id, grupo_id, tipo, puesto_id FROM pedidos WHERE id = $1', [p.grupo_id])).rows[0];
+    p = (await query('SELECT id, token, estado, repartidor_id, grupo_id, tipo, puesto_id, entrega_puesto FROM pedidos WHERE id = $1', [p.grupo_id])).rows[0];
   }
   return p;
 }
+/* Foto de perfil del repartidor: el cliente la ve solo mientras su pedido está en curso (con el token de su pedido). */
+r.get('/seguimiento/:token/foto-repartidor', ah(async (req, res) => {
+  const x = (await query(
+    `SELECT i.datos, i.tipo FROM pedidos pe JOIN usuarios u ON u.id = pe.repartidor_id JOIN imagenes i ON i.id = u.foto_id
+      WHERE pe.token = $1 AND pe.estado IN ('aceptado', 'listo', 'en_camino')`, [req.params.token])).rows[0];
+  if (!x) return res.status(404).end();
+  res.set({ 'Content-Type': x.tipo, 'Cache-Control': 'private, max-age=3600' });
+  res.send(x.datos);
+}));
+
 r.get('/seguimiento/:token/chat', ah(async (req, res) => {
   const p = await pedidoDeToken(req.params.token);
-  res.json({ abierto: chatAbierto(p), mensajes: await mensajes(p.id) });
+  res.json({ abierto: chatAbierto(p), mensajes: await mensajes(p.id, 'cliente') });
 }));
 const limiteChat = rateLimit({ windowMs: 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false,
   message: { error: 'Vas muy rápido. Espera un momento.' } });

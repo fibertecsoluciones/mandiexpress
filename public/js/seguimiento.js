@@ -104,7 +104,10 @@ function persona() {
       ${botonChat() || `<a class="btn redondo" href="/${esc(ped.puesto.slug)}" aria-label="Ver el puesto">${ic('store', 20)}</a>`}</div>`;
   }
   if (ped.repartidor && ['aceptado', 'listo', 'en_camino', 'entregado'].includes(ped.estado) && ped.modo === 'domicilio') {
-    return `<div class="persona"><span class="avatar" style="background:#1f6f8a">${esc((ped.repartidor.nombre.trim()[0] || 'R').toUpperCase())}</span>
+    const enCurso = ['aceptado', 'listo', 'en_camino'].includes(ped.estado);
+    return `<div class="persona">${ped.repartidor.foto && enCurso
+      ? `<span class="avatar" style="background:#1f6f8a center/cover no-repeat;background-image:url(/api/seguimiento/${encodeURIComponent(token)}/foto-repartidor)" role="img" aria-label="Foto de ${esc(ped.repartidor.nombre)}"></span>`
+      : `<span class="avatar" style="background:#1f6f8a">${esc((ped.repartidor.nombre.trim()[0] || 'R').toUpperCase())}</span>`}
       <div class="txt"><b>${esc(ped.repartidor.nombre)}</b><p class="m">Tu repartidor de Mandi Express</p></div>${botonChat() || ic('bike', 26)}</div>`;
   }
   return `<div class="persona"><span class="avatar" style="background:var(--brand)">${esc(iniciales(ped.puesto.nombre))}</span>
@@ -269,7 +272,7 @@ document.addEventListener('click', async (e) => {
   }
   if (e.target.closest('#btnChat')) {
     sinLeer = 0; $('#persona').innerHTML = persona();
-    chat = await abrirChat({ titulo: ped.repartidor ? `Chat con ${ped.repartidor.nombre} y ${ped.puesto.nombre}` : `Chat con ${ped.puesto?.nombre || 'el puesto'}`, url: `/api/seguimiento/${encodeURIComponent(token)}/chat`, yo: 'cliente',
+    chat = await abrirChat({ titulo: ped.repartidor && !ped.entrega_puesto && ['listo', 'en_camino'].includes(ped.estado) ? `Chat con ${ped.repartidor.nombre}` : `Chat con ${ped.puesto?.nombre || 'el puesto'}`, url: `/api/seguimiento/${encodeURIComponent(token)}/chat`, yo: 'cliente',
       rapidos: ['Ya salgo', 'Toca el timbre', 'Déjalo con el vigilante'], alCerrar: () => { chat = null; } });
     return;
   }

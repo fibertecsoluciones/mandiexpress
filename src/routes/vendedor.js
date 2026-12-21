@@ -277,16 +277,16 @@ r.get('/pedidos', ah(async (req, res) => {
 /* ---------- chat con el cliente (sin enseñar su teléfono) ---------- */
 async function pedidoChat(req) {
   const pu = await miPuesto(req);
-  let p = (await query('SELECT id, token, estado, repartidor_id, grupo_id, puesto_id FROM pedidos WHERE id = $1 AND puesto_id = $2', [Number(req.params.id), pu.id])).rows[0];
+  let p = (await query('SELECT id, token, estado, repartidor_id, grupo_id, puesto_id, entrega_puesto FROM pedidos WHERE id = $1 AND puesto_id = $2', [Number(req.params.id), pu.id])).rows[0];
   if (!p) throw new HttpError(404, 'Ese pedido no es de tu puesto');
   if (p.grupo_id != null && p.grupo_id !== p.id) {   // en un grupo el chat va con el pedido principal
-    p = (await query('SELECT id, token, estado, repartidor_id, grupo_id, puesto_id FROM pedidos WHERE id = $1', [p.grupo_id])).rows[0];
+    p = (await query('SELECT id, token, estado, repartidor_id, grupo_id, puesto_id, entrega_puesto FROM pedidos WHERE id = $1', [p.grupo_id])).rows[0];
   }
   return p;
 }
 r.get('/pedidos/:id/chat', ah(async (req, res) => {
   const p = await pedidoChat(req);
-  res.json({ abierto: chatAbierto(p), mensajes: await mensajes(p.id) });
+  res.json({ abierto: chatAbierto(p), mensajes: await mensajes(p.id, 'puesto') });
 }));
 r.post('/pedidos/:id/chat', ah(async (req, res) => {
   const p = await pedidoChat(req);

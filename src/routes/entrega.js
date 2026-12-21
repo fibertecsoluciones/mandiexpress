@@ -49,11 +49,11 @@ r.post('/:token/ubicacion', ah(async (req, res) => {
 /** Entrega con el código que le da el cliente. */
 /* Chat con el cliente (sin enseñar su teléfono): habla como el puesto */
 async function filaChat(p) {
-  return (await query('SELECT id, token, estado, repartidor_id, grupo_id, puesto_id FROM pedidos WHERE id = $1', [p.id])).rows[0];
+  return (await query('SELECT id, token, estado, repartidor_id, grupo_id, puesto_id, entrega_puesto FROM pedidos WHERE id = $1', [p.id])).rows[0];
 }
 r.get('/:token/chat', ah(async (req, res) => {
   const p = await filaChat(await vigente(req.params.token));
-  res.json({ abierto: chatAbierto(p), mensajes: await mensajes(p.id) });
+  res.json({ abierto: chatAbierto(p), mensajes: await mensajes(p.id, 'puesto') });
 }));
 r.post('/:token/chat', ah(async (req, res) => {
   const p = await filaChat(await vigente(req.params.token));

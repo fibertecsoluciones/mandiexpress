@@ -108,14 +108,14 @@ r.post('/:id/ruta', ah(async (req, res) => {
 
 /* ---------- chat con el cliente (solo su pedido en curso) ---------- */
 async function miPedido(req) {
-  const p = (await query('SELECT id, token, estado, repartidor_id, grupo_id, puesto_id FROM pedidos WHERE id = $1 AND repartidor_id = $2',
+  const p = (await query('SELECT id, token, estado, repartidor_id, grupo_id, puesto_id, entrega_puesto FROM pedidos WHERE id = $1 AND repartidor_id = $2',
     [Number(req.params.id), req.usuario.id])).rows[0];
   if (!p) throw new HttpError(404, 'Ese pedido no es tuyo');
   return p;
 }
 r.get('/:id/chat', ah(async (req, res) => {
   const p = await miPedido(req);
-  res.json({ abierto: chatAbierto(p), mensajes: await mensajes(p.id) });
+  res.json({ abierto: chatAbierto(p), mensajes: await mensajes(p.id, 'repartidor') });
 }));
 r.post('/:id/chat', ah(async (req, res) => {
   const p = await miPedido(req);
