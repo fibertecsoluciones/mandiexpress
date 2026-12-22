@@ -86,6 +86,15 @@ app.get('/img/a/:id', requiere('admin'), servirImagenPrivada);   // INE, selfie 
 const alInicio = (clave) => (req, res, next) => (FUNCIONES[clave] ? next() : res.redirect(302, '/'));
 app.get(['/cerca', '/cerca.html', '/l/:token'], alInicio('ambulantes'));
 app.get(['/mandadito', '/mandadito.html'], alInicio('mandaditoLibre'));
+/* App de Android (Play Store): prueba que el dominio es nuestro. La huella SHA-256 va en la variable ANDROID_SHA256
+   (Play Console → Integridad de la aplicación → Firma de apps; se pueden poner varias separadas por coma). */
+app.get('/.well-known/assetlinks.json', (req, res) => {
+  const huellas = (process.env.ANDROID_SHA256 || '').split(',').map((x) => x.trim()).filter(Boolean);
+  res.json(huellas.length ? [{
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: { namespace: 'android_app', package_name: process.env.ANDROID_PACKAGE || 'com.mandiexpress.app', sha256_cert_fingerprints: huellas },
+  }] : []);
+});
 app.use(express.static(pub, { extensions: ['html'], maxAge: 0 }));
 const pagina = (archivo) => (req, res) => res.sendFile(path.join(pub, archivo));
 app.get('/p/:token', pagina('seguimiento.html'));

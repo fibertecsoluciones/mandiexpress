@@ -21,10 +21,24 @@
       "purpose": "any"
     },
     {
+      "src": "/img/icono-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
       "src": "/img/icono.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
     }
+  ],
+  "id": "/",
+  "scope": "/",
+  "orientation": "portrait",
+  "categories": [
+    "food",
+    "shopping",
+    "lifestyle"
   ]
 }
