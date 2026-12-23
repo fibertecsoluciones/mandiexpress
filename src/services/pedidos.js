@@ -84,10 +84,10 @@ async function revisarCliente(c, telefono) {
 }
 
 /**
- * Primer pedido de un número: hasta $200 en productos. Si era de broma, el repartidor (que le paga al puesto)
+ * Primer pedido de un número: hasta $400 en productos (variable TOPE_PRIMER_PEDIDO). Si era de broma, el repartidor (que le paga al puesto)
  * pierde poco. Al recibir su primer pedido ya no tiene límite.
  */
-export const TOPE_PRIMER_PEDIDO = 400;
+export const TOPE_PRIMER_PEDIDO = Number(process.env.TOPE_PRIMER_PEDIDO) || 400;   // en Railway se puede cambiar sin subir código
 async function revisarTope(c, tel, monto) {
   if (!(Number(monto) > TOPE_PRIMER_PEDIDO)) return;
   const r = await c.query(
@@ -620,6 +620,26 @@ export async function entregarSinCodigo(pedidoId, admin) {
       await cobrarCuota(c, o);
       await c.query('INSERT INTO pedido_eventos (pedido_id, estado, usuario_id) VALUES ($1,$2,$3)', [o.id, 'entregado', admin.id]);
     }
+    return Object.assign(r.rows[0], { otros });
+  });
+  avisarCambio(p);
+  (p.otros || []).forEach(avisarCambio);
+  return p;
+}
+
+/** El admin cancela un pedido atorado (por ejemplo, listo y sin repartidor). No toca los que ya van en camino o terminaron. */
+export async function cancelarAdmin(pedidoId, admin) {
+  const p = await tx(async (c) => {
+    const r = await c.query(
+      `UPDATE pedidos SET estado = 'cancelado', actualizado = now(),
+              motivo_cancelacion = CASE WHEN repartidor_id IS NULL AND modo = 'domicilio' THEN 'sin_repartidor' ELSE 'admin' END
+        WHERE id = $1 AND estado IN ('enviado', 'aceptado', 'listo') RETURNING *`, [pedidoId]);
+    if (!r.rowCount) throw new HttpError(409, 'Solo se puede cancelar un pedido que todavía no va en camino');
+    const otros = r.rows[0].grupo_id === pedidoId ? (await c.query(
+      `UPDATE pedidos SET estado = 'cancelado', actualizado = now(), motivo_cancelacion = $2
+        WHERE grupo_id = $1 AND id <> $1 AND estado IN ('enviado', 'aceptado', 'listo') RETURNING *`, [pedidoId, r.rows[0].motivo_cancelacion])).rows : [];
+    await devolverExistencias(c, [pedidoId, ...otros.map((o) => o.id)]);
+    for (const x of [r.rows[0], ...otros]) await c.query('INSERT INTO pedido_eventos (pedido_id, estado, usuario_id) VALUES ($1,$2,$3)', [x.id, 'cancelado', admin.id]);
     return Object.assign(r.rows[0], { otros });
   });
   avisarCambio(p);

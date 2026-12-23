@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { query, tx } from '../db.js';
 import { ah, validar, HttpError, normalizarTelefono, slugify, dinero } from '../util.js';
 import { requiere } from '../middleware/auth.js';
-import { detallePedidos, hoySQL, TZ, entregarSinCodigo } from '../services/pedidos.js';
+import { detallePedidos, hoySQL, TZ, entregarSinCodigo, cancelarAdmin } from '../services/pedidos.js';
 import { emitir } from '../sockets.js';
 import { limpiarGrupos } from '../services/opciones.js';
 import { darBono, resolverRecarga, ajustarSaldo, saldoDe, movimientos } from '../services/saldo.js';
@@ -508,6 +508,12 @@ r.post('/usuarios/:id/bienvenida', ah(async (req, res) => {
 /** Cerrar un mandadito sin código: cuando el cliente no lo tiene a la mano o el repartidor se bloqueó. */
 r.post('/pedidos/:id/entregar', ah(async (req, res) => {
   const p = await entregarSinCodigo(Number(req.params.id), req.usuario);
+  res.json({ pedido: { id: p.id, estado: p.estado } });
+}));
+
+/** Cancelar un pedido atorado (listo sin repartidor, negocio que no contestó…). */
+r.post('/pedidos/:id/cancelar', ah(async (req, res) => {
+  const p = await cancelarAdmin(Number(req.params.id), req.usuario);
   res.json({ pedido: { id: p.id, estado: p.estado } });
 }));
 

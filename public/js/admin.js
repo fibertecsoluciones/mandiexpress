@@ -54,6 +54,14 @@ $('#pedidos').addEventListener('click', async (e) => {
   try { await api(`/api/admin/pedidos/${b.dataset.cerrar}/entregar`, { method: 'POST' }); toast('Pedido cerrado como entregado'); await cargarResumen(); }
   catch (err) { toast(err.message); b.disabled = false; }
 });
+// Cancelar un pedido atorado: dos toques, igual que "Cerrar sin código"
+$('#pedidos').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-cancelar]'); if (!b) return;
+  if (!b.dataset.seguro) { b.dataset.seguro = '1'; b.textContent = '¿Cancelarlo? Toca otra vez'; return; }
+  b.disabled = true;
+  try { await api(`/api/admin/pedidos/${b.dataset.cancelar}/cancelar`, { method: 'POST' }); toast('Pedido cancelado'); await cargarResumen(); }
+  catch (err) { toast(err.message); b.disabled = false; }
+});
 $('#recargarResumen').addEventListener('click', () => cargarResumen().catch((e) => toast(e.message)));
 $('#copiar').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText($('#resumen').textContent); toast('Mensaje copiado'); }
@@ -160,7 +168,8 @@ async function cargarPedidos() {
     pedidos.map((p) => `<tr><td>${p.id}</td><td>${p.tipo === 'libre' ? '<span class="chip brand">Mandadito</span>' : esc(p.puesto_nombre)}</td><td>${esc(p.cliente_nombre)}<br><span class="m">${esc(p.cliente_tel)}</span></td>
       <td>${dinero(p.total)}</td><td>${p.modo === 'domicilio' ? 'Domicilio' + (p.repartidor_nombre ? ' · ' + esc(p.repartidor_nombre) : '') : 'Recoge'}</td><td>${ESTADOS[p.estado]}</td>
       <td><a class="chip ${enCurso(p) ? 'brand' : 'dark'}" href="/p/${encodeURIComponent(p.token)}" target="_blank" rel="noopener">${enCurso(p) && p.modo === 'domicilio' ? 'Ver en vivo' : 'Ver'}</a>
-        ${p.estado === 'en_camino' && p.modo === 'domicilio' ? `<button type="button" class="out sm" data-cerrar="${p.id}" style="margin-top:6px" title="Cuando el cliente no tiene su código a la mano">Cerrar sin código</button>` : ''}</td></tr>`).join('')
+        ${p.estado === 'en_camino' && p.modo === 'domicilio' ? `<button type="button" class="out sm" data-cerrar="${p.id}" style="margin-top:6px" title="Cuando el cliente no tiene su código a la mano">Cerrar sin código</button>` : ''}
+        ${['enviado', 'aceptado', 'listo'].includes(p.estado) ? `<button type="button" class="out sm" data-cancelar="${p.id}" style="margin-top:6px" title="Pedido atorado: nadie lo tomó o el negocio no contestó">Cancelar pedido</button>` : ''}</td></tr>`).join('')
     || '<tr><td colspan="7" class="vacio">Aún no hay pedidos hoy</td></tr>'}</tbody>`;
   filtrarPedidos();
 }
