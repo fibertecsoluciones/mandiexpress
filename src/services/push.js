@@ -51,6 +51,20 @@ async function enviar(sql, params, aviso) {
   } catch (e) { console.error('[push]', e.message); }
 }
 
+/** Manda un aviso a todos los celulares de un usuario y cuenta cuántos lo aceptaron (para los avisos del admin). */
+export async function aUsuarioContando(usuarioId, aviso) {
+  const { rows } = await query('SELECT * FROM push_subs WHERE usuario_id = $1', [usuarioId]);
+  if (!rows.length) return { subs: 0, ok: 0 };
+  await iniciar();
+  const cuerpo = JSON.stringify(aviso);
+  const r = await Promise.all(rows.map((s) => webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, cuerpo, { TTL: 86400, urgency: 'high' })
+    .then(() => 1, (e) => {
+      if (e.statusCode === 404 || e.statusCode === 410) query('DELETE FROM push_subs WHERE id = $1', [s.id]).catch(() => {});
+      return 0;
+    })));
+  return { subs: rows.length, ok: r.reduce((a, b) => a + b, 0) };
+}
+
 export const aUsuario = (usuarioId, aviso) => enviar('SELECT * FROM push_subs WHERE usuario_id = $1', [usuarioId], aviso);
 export const aPedido = (token, aviso) => enviar('SELECT * FROM push_subs WHERE pedido_token = $1', [token], aviso);
 export const aPuesto = (puestoId, aviso) => enviar(

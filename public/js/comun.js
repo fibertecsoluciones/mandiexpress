@@ -155,6 +155,13 @@ export async function requiereRol(rol) {
     return new Promise(() => {}); // la página se va al login; no seguimos
   }
   if (como_admin) franjaAdmin(viendo || usuario.nombre);
+  else if (rol === 'vendedor' || rol === 'repartidor') {
+    setTimeout(mostrarAnuncios, 700);
+    let ultima = Date.now();   // si deja Mandi abierta, al volver a la pantalla revisa si hay avisos nuevos
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && Date.now() - ultima > 60000) { ultima = Date.now(); mostrarAnuncios(); }
+    });
+  }
   return usuario;
 }
 /** Franja fija "Estás viendo como X · Volver a admin" cuando el admin entró como otra persona. */
@@ -701,4 +708,34 @@ export async function tarjetaAvisos(dondeSel, { titulo, texto, token = null } = 
     else if (Notification.permission === 'denied') t.querySelector('span').textContent = 'Los avisos quedaron bloqueados. Actívalos en Configuración del sitio → Notificaciones.';
   });
   donde.before(t);
+}
+
+/* ---------- Avisos del admin: ventana dentro de la app con botón "Enterado" ---------- */
+let anunciosAbiertos = false;
+export async function mostrarAnuncios() {
+  if (anunciosAbiertos) return;
+  let lista = [];
+  try { lista = (await api('/api/anuncios/pendientes')).anuncios || []; } catch { return; }
+  if (!lista.length) return;
+  anunciosAbiertos = true;
+  for (const a of lista) {
+    await new Promise((listo) => {
+      const capa = document.createElement('div');
+      capa.className = 'dialogo-capa';
+      capa.innerHTML = `<div class="dialogo anuncio" role="alertdialog" aria-modal="true" aria-labelledby="anT">
+        <div class="an-ico" aria-hidden="true">📢</div><p class="an-de">Aviso de Mandi Express</p>
+        <h2 id="anT"></h2><p class="an-msg"></p>
+        <button class="pri blk" type="button">Enterado ✅</button></div>`;
+      capa.querySelector('#anT').textContent = a.titulo;
+      capa.querySelector('.an-msg').textContent = a.mensaje;
+      capa.querySelector('button').addEventListener('click', async (e) => {
+        e.target.disabled = true;
+        try { await api(`/api/anuncios/${a.id}/enterado`, { method: 'POST' }); } catch { /* se vuelve a mostrar la próxima vez */ }
+        capa.classList.remove('on'); setTimeout(() => { capa.remove(); listo(); }, 200);
+      });
+      document.body.append(capa);
+      requestAnimationFrame(() => capa.classList.add('on'));
+    });
+  }
+  anunciosAbiertos = false;
 }

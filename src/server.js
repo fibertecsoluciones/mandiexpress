@@ -12,6 +12,7 @@ import publico from './routes/publico.js';
 import vendedor from './routes/vendedor.js';
 import repartidor from './routes/repartidor.js';
 import admin from './routes/admin.js';
+import anuncios from './routes/anuncios.js';
 import integracion from './routes/integracion.js';
 import { vigilarExclusivos, cerrarEntregasViejas } from './services/pedidos.js';
 import { vigilarRecordatorios, clavePublica, guardarSuscripcion } from './services/push.js';
@@ -81,6 +82,7 @@ app.post('/api/push/suscribir', express.json({ limit: '8kb' }), async (req, res)
 app.use('/api/auth', auth);
 app.use('/api/mi-puesto', vendedor);
 app.use('/api/mandaditos', repartidor);
+app.use('/api/anuncios', anuncios);
 app.use('/api/admin', admin);
 app.use('/api/integracion', integracion);
 app.use('/api/entrega', entrega);

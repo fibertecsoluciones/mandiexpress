@@ -1,6 +1,7 @@
 import { elegirUbicacion } from './mapa.js';
 import { $, esc, api, dinero, toast, requiereRol, salir, ESTADOS, ic, iniciales, confirmar, estrellas, opcionesCategoria, CATEGORIAS, reducirFoto } from './comun.js';
 import { iniciarNumeros, cargarNumeros } from './admin-numeros.js';
+import './admin-avisos.js';
 if (document.querySelector('#puCat')) document.querySelector('#puCat').innerHTML = opcionesCategoria('comida');
 
 await requiereRol('admin');

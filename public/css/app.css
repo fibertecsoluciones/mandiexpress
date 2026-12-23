@@ -677,3 +677,15 @@ html:not(.f-repartidorPropio) [data-f="repartidorPropio"]{display:none!important
 .tarjeta-avisos .ta-txt span{font-size:.85rem;color:#5c4300}
 .tarjeta-avisos .pri{width:100%}
 .tarjeta-avisos .ta-x{position:absolute;right:8px;top:6px;background:none;border:0;font-size:1.4rem;color:#8a6a00;min-height:0;padding:4px}
+/* Avisos del admin */
+.dialogo.anuncio{text-align:center}
+.dialogo.anuncio .an-ico{font-size:2.6rem;line-height:1}
+.dialogo.anuncio .an-de{color:var(--brand);font-weight:700;font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;margin:6px 0 2px}
+.dialogo.anuncio .an-msg{white-space:pre-wrap;text-align:left;margin:10px 0 18px;line-height:1.45;max-height:50vh;overflow:auto}
+.av-fila{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.av-fila:last-child{border-bottom:0}
+.av-fila .av-n{flex:1;min-width:0}
+.av-fila .av-n small{display:block;color:var(--mute)}
+.av-chip{font-size:.75rem;font-weight:700;padding:3px 8px;border-radius:999px;background:var(--bg);white-space:nowrap}
+.av-chip.ok{background:var(--ok-soft);color:#067647}.av-chip.no{background:var(--danger-soft);color:var(--danger)}.av-chip.med{background:var(--warn-soft);color:#b54708}
+.av-res{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
