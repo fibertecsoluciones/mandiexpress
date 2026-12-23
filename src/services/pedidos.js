@@ -87,7 +87,7 @@ async function revisarCliente(c, telefono) {
  * Primer pedido de un número: hasta $200 en productos. Si era de broma, el repartidor (que le paga al puesto)
  * pierde poco. Al recibir su primer pedido ya no tiene límite.
  */
-export const TOPE_PRIMER_PEDIDO = 200;
+export const TOPE_PRIMER_PEDIDO = 400;
 async function revisarTope(c, tel, monto) {
   if (!(Number(monto) > TOPE_PRIMER_PEDIDO)) return;
   const r = await c.query(
