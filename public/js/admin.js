@@ -55,11 +55,11 @@ $('#pedidos').addEventListener('click', async (e) => {
   catch (err) { toast(err.message); b.disabled = false; }
 });
 // Cancelar un pedido atorado: dos toques, igual que "Cerrar sin código"
-$('#pedidos').addEventListener('click', async (e) => {
+document.addEventListener('click', async (e) => {   // en "Pedidos de hoy", en Seguimiento y en las alertas
   const b = e.target.closest('[data-cancelar]'); if (!b) return;
   if (!b.dataset.seguro) { b.dataset.seguro = '1'; b.textContent = '¿Cancelarlo? Toca otra vez'; return; }
   b.disabled = true;
-  try { await api(`/api/admin/pedidos/${b.dataset.cancelar}/cancelar`, { method: 'POST' }); toast('Pedido cancelado'); await cargarResumen(); }
+  try { await api(`/api/admin/pedidos/${b.dataset.cancelar}/cancelar`, { method: 'POST' }); toast('Pedido cancelado'); await Promise.allSettled([cargarResumen(), cargarSeguimiento()]); }
   catch (err) { toast(err.message); b.disabled = false; }
 });
 $('#recargarResumen').addEventListener('click', () => cargarResumen().catch((e) => toast(e.message)));
@@ -78,15 +78,17 @@ async function cargarSeguimiento() {
   $('#segCuenta').innerHTML = [['Nuevos', c.nuevos, 'n'], ['Preparando', c.preparando, 'p'], ['En camino', c.camino, 'c'], ['Entregados', c.entregados, 'e']]
     .map(([t, n, k]) => `<div class="seg-c ${k}"><b>${n}</b><span>${t}</span></div>`).join('');
   $('#segAlertas').innerHTML = d.alertas.map((a) => `<div class="seg-alerta"><span aria-hidden="true">⚠️</span><span><b>${esc(a.texto)}</b><br>${esc(a.sub)}</span>
+    <button type="button" class="out sm" data-cancelar="${a.id}">Cancelar</button>
     ${a.tel ? `<a class="btn sm" href="https://wa.me/52${esc(a.tel)}?text=${encodeURIComponent(`Hola, el pedido #${a.id} de Mandi está esperando. ¿Lo puedes revisar? 🙏`)}" target="_blank" rel="noopener">Avisar</a>` : ''}</div>`).join('');
   $('#nAlertasNav').innerHTML = d.alertas.length ? `<span class="punto-nuevo">${d.alertas.length}</span>` : '';
   $('#segLista').innerHTML = d.pedidos.map((p) => {
     const [et, col] = COL[p.estado] || [p.estado, '#6b6476'];
     const quien = p.modo !== 'domicilio' ? 'pasa a recoger' : p.entrega_puesto ? 'lo entrega el puesto' : p.repartidor ? esc(p.repartidor) : 'sin repartidor';
-    return `<a class="seg-ped" style="border-left-color:${col}" href="/p/${encodeURIComponent(p.token)}" target="_blank" rel="noopener">
+    return `<div class="seg-ped-w"><a class="seg-ped" style="border-left-color:${col}" href="/p/${encodeURIComponent(p.token)}" target="_blank" rel="noopener">
       <span class="fila1"><b>#${p.id} · ${p.tipo === 'libre' ? 'Mandadito' : esc(p.puesto)}</b><span class="est" style="color:${col};background:${col}1a">${et}</span></span>
       <span class="m">→ ${esc(p.cliente)} · ${quien}</span>
-      <span class="fila1"><b>${dinero(p.total)}</b><span class="m">${hace(p.minutos)}</span></span></a>`;
+      <span class="fila1"><b>${dinero(p.total)}</b><span class="m">${hace(p.minutos)}</span></span></a>
+      ${['enviado', 'aceptado', 'listo'].includes(p.estado) ? `<button type="button" class="out sm" data-cancelar="${p.id}">Cancelar pedido #${p.id}</button>` : ''}</div>`;
   }).join('') || '<div class="vacio"><p>No hay pedidos en estas fechas.</p></div>';
 }
 $('#segRangos').addEventListener('click', (e) => {

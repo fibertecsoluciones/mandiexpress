@@ -196,3 +196,4 @@
 .seg-nuevo .fila-btn{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
 .seg-nuevo .btn.ok{background:#16a34a;color:#fff}
 @media (max-width:899px){.seg-cuenta,#segAlertas,.seg-rangos,.seg-lista{margin-left:16px;margin-right:16px}}
+.seg-ped-w{display:flex;flex-direction:column;gap:6px}.seg-ped-w>button{align-self:flex-start}
