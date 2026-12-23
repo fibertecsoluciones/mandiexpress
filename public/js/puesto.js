@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, toast, ic, iniciales, esqueleto, formatoTelefono, marcarCampo, hoja, estrellas, textoOpciones, cantTxt } from './comun.js';
+import { $, esc, api, dinero, toast, ic, iniciales, esqueleto, formatoTelefono, marcarCampo, hoja, estrellas, textoOpciones, cantTxt, pedirPermisoAvisos } from './comun.js';
 import { elegirUbicacion } from './mapa.js';
 
 const slug = decodeURIComponent(location.pathname.slice(1));
@@ -449,6 +449,7 @@ $('#form').addEventListener('submit', async (e) => {
   const primero = errores.find(([, msg]) => msg);
   if (primero) { primero[0].scrollIntoView({ behavior: 'smooth', block: 'center' }); primero[0].focus({ preventScroll: true }); return; }
   cliente.telefono = cliente.telefono.replace(/\D/g, '');
+  permisoAvisos = pedirPermisoAvisos();   // "¿Permitir notificaciones?" en el mismo toque: así le avisamos de su pedido
   if (grupoActivo()) { enviarGrupo(cliente); return; }
   const resumen = lineas();
   $('#enviar').disabled = true;
@@ -468,6 +469,7 @@ $('#form').addEventListener('submit', async (e) => {
     // Directo al seguimiento (ahí está el código, el pago y el mapa). El WhatsApp al puesto queda
     // como respaldo ahí mismo por si el puesto no contesta.
     try { sessionStorage.setItem(`wa:${r.token}`, r.whatsapp); sessionStorage.setItem('recienPedido', r.token); } catch { /* */ }
+    await permisoAvisos;   // que no se cierre el "¿Permitir?" al cambiar de página; el seguimiento liga los avisos al pedido
     location.href = `/p/${encodeURIComponent(r.token)}`;
     return;
   } catch (err) {
@@ -478,6 +480,8 @@ $('#form').addEventListener('submit', async (e) => {
     $('#enviar').firstElementChild.textContent = 'Hacer pedido';
   }
 });
+
+let permisoAvisos = Promise.resolve();
 
 /** Pedido de varios puestos con un solo envío: se manda junto y se va directo al seguimiento. */
 async function enviarGrupo(cliente) {

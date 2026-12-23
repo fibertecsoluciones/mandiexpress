@@ -103,7 +103,14 @@ export async function avisarEstado(p) {
     entregado: { title: '🎉 ¡Pedido entregado!', body: `¿Qué tal estuvo? Califica a ${puesto} ⭐` },
     cancelado: { title: 'Tu pedido fue cancelado', body: 'Abre Mandi para ver los detalles.' },
   }[p.estado];
-  if (msg) aPedido(p.token, { ...msg, url, tag });
+  // Al cliente, 1 minuto después y solo el estado más reciente (si cambió dos veces seguidas, le llega solo el último):
+  // así no le llegan avisos encimados y Chrome no los toma por spam.
+  if (msg) setTimeout(async () => {
+    try {
+      const ahora = (await query('SELECT estado FROM pedidos WHERE id = $1', [p.id])).rows[0]?.estado;
+      if (ahora === p.estado) aPedido(p.token, { ...msg, url, tag, sonar: true });
+    } catch { /* sin aviso */ }
+  }, Number(process.env.AVISO_CLIENTE_SEG || 60) * 1000).unref?.();
   if (p.estado === 'listo' && p.modo === 'domicilio' && !p.repartidor_id && !p.entrega_puesto) avisarMandadito(p);
 }
 

@@ -1,4 +1,4 @@
-import { $, api } from './comun.js';
+import { $, api, pedirPermisoAvisos, activarAvisos } from './comun.js';
 
 const destino = { admin: '/admin', vendedor: '/vendedor', repartidor: '/repartidor' };
 const next = new URLSearchParams(location.search).get('next');
@@ -7,8 +7,12 @@ $('#form').addEventListener('submit', async (e) => {
   e.preventDefault();
   $('#err').textContent = '';
   $('#entrar').disabled = true;
+  const permiso = pedirPermisoAvisos();   // "¿Permitir notificaciones?" en el mismo toque de Entrar
   try {
     const { usuario } = await api('/api/auth/login', { method: 'POST', body: { telefono: $('#telefono').value, pin: $('#pin').value } });
+    if (usuario.rol === 'vendedor' || usuario.rol === 'repartidor') {
+      if (await permiso === 'granted') await activarAvisos({ preguntar: false });   // queda ligado a su cuenta
+    }
     const casa = destino[usuario.rol];
     location.href = next && next.startsWith('/') && next === casa ? next : casa;
   } catch (err) {

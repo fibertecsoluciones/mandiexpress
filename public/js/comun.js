@@ -663,6 +663,14 @@ document.addEventListener('click', (e) => {
 /* ---------- Avisos (notificaciones push) ---------- */
 const b64 = (s) => { const p = '='.repeat((4 - (s.length % 4)) % 4), r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, (c) => c.charCodeAt(0)); };
 export const avisosPosibles = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+/** Pide el permiso del celular en el mismo toque (Entrar / Hacer pedido), sin tarjeta extra.
+ *  Regresa una promesa que se resuelve sola a los 15 s si la persona no contesta, para no frenar nada. */
+export function pedirPermisoAvisos() {
+  if (!avisosPosibles()) return Promise.resolve('no');   // iPhone en Safari: no existe Notification (no truena)
+  if (Notification.permission !== 'default') return Promise.resolve(Notification.permission);
+  const p = Notification.requestPermission().catch(() => 'default');
+  return Promise.race([p, new Promise((r) => setTimeout(() => r('default'), 15000))]);
+}
 /** Pide permiso (si hace falta) y liga este celular al usuario o al pedido. Regresa true si quedó activo. */
 export async function activarAvisos({ token = null, preguntar = true } = {}) {
   if (!avisosPosibles()) return false;

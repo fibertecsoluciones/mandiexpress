@@ -1,7 +1,7 @@
 // Service worker de Mandi Express.
 // Solo guarda CSS, JS e imágenes propias para que la app abra rápido con mala señal.
 // Las páginas, la API y Socket.IO nunca pasan por aquí: siempre van directo a la red.
-const CACHE = 'mandi-v27';
+const CACHE = 'mandi-v28';
 
 self.addEventListener('install', () => self.skipWaiting());
 
@@ -42,7 +42,9 @@ self.addEventListener('push', (e) => {
     tag: d.tag || undefined,
     renotify: !!d.tag,
     requireInteraction: !!d.sonar,          // los pedidos se quedan en pantalla hasta que los vean
-    vibrate: d.sonar ? [300, 150, 300, 150, 300] : [200],
+    silent: false,
+    // vibración larga y fuerte (lo más que permite el celular para una página/app web)
+    vibrate: d.sonar ? [800, 200, 800, 200, 800, 200, 1200] : [400, 150, 400],
     data: { url: d.url || '/' },
     actions: [{ action: 'ver', title: d.url && d.url.startsWith('/p/') ? 'Ver mi pedido' : 'Ver pedido' }],
   }));
