@@ -1,4 +1,4 @@
-import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, ESTADOS, ic, confirmar, haceCuanto, timbre, activarSonido, sonidoActivo, hoja, estrellas, textoOpciones, reducirFoto as fotoDataUrl, metaTxt, comprobanteHtml, funciones, datosCopiables, iniciales, montarVerificacion, abrirChat, notaItem } from './comun.js';
+import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, ESTADOS, ic, confirmar, haceCuanto, timbre, activarSonido, sonidoActivo, hoja, estrellas, textoOpciones, reducirFoto as fotoDataUrl, metaTxt, comprobanteHtml, funciones, datosCopiables, iniciales, montarVerificacion, abrirChat, notaItem , tarjetaAvisos } from './comun.js';
 const sinLeerP = {}; let chatP = null, chatPid = null;   // chat de cada pedido con el cliente
 let F = {}; funciones.then((f) => { F = f; if (puesto) pintarPropio(); });
 import { elegirUbicacion, crearMapa } from './mapa.js';
@@ -7,6 +7,7 @@ let puesto, productos = [], pedidos = [], propios = [], editando = null, domicil
 let llamados = [], enRuta = false, cuotaLlamado = 2;
 
 const usuario = await requiereRol('vendedor');
+tarjetaAvisos('#pedidos', { titulo: 'Que no se te pase ningún pedido', texto: 'Activa los avisos y te llega una notificación aunque tengas Mandi cerrada o el celular bloqueado.' });
 $('#salir').innerHTML = ic('logout', 20);
 $('#salir').addEventListener('click', async () => {
   const activos = pedidos.filter((p) => ['enviado', 'aceptado', 'listo'].includes(p.estado)).length;

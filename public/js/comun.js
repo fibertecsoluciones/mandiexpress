@@ -659,3 +659,38 @@ document.addEventListener('click', (e) => {
   }
   d.querySelectorAll('input').forEach((i) => { i.value = ''; }); d.querySelector('#pinErr').textContent = ''; d.showModal();
 });
+
+/* ---------- Avisos (notificaciones push) ---------- */
+const b64 = (s) => { const p = '='.repeat((4 - (s.length % 4)) % 4), r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, (c) => c.charCodeAt(0)); };
+export const avisosPosibles = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+/** Pide permiso (si hace falta) y liga este celular al usuario o al pedido. Regresa true si quedó activo. */
+export async function activarAvisos({ token = null, preguntar = true } = {}) {
+  if (!avisosPosibles()) return false;
+  try {
+    if (Notification.permission === 'denied') return false;
+    if (Notification.permission !== 'granted') { if (!preguntar) return false; if (await Notification.requestPermission() !== 'granted') return false; }
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) { const { clave } = await api('/api/push/clave'); sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(clave) }); }
+    await api('/api/push/suscribir', { method: 'POST', body: { sub: sub.toJSON(), token } });
+    return true;
+  } catch { return false; }
+}
+/** Tarjeta "Activa los avisos" (solo si hace falta). Si ya dio permiso, se liga en silencio. */
+export async function tarjetaAvisos(dondeSel, { titulo, texto, token = null } = {}) {
+  if (!avisosPosibles()) return;
+  if (Notification.permission === 'granted') { activarAvisos({ token, preguntar: false }); return; }
+  const donde = document.querySelector(dondeSel); if (!donde) return;
+  const negado = Notification.permission === 'denied';
+  const t = document.createElement('div');
+  t.className = 'tarjeta-avisos';
+  t.innerHTML = `<div class="ta-ico" aria-hidden="true">🔔</div><div class="ta-txt"><b>${esc(titulo)}</b><span>${esc(negado ? 'Los avisos están bloqueados. Actívalos en los ajustes del navegador: Configuración del sitio → Notificaciones → Permitir.' : texto)}</span></div>
+    ${negado ? '' : '<button type="button" class="pri sm">Activar avisos</button>'}<button type="button" class="ta-x" aria-label="Cerrar">×</button>`;
+  t.querySelector('.ta-x').addEventListener('click', () => t.remove());
+  t.querySelector('.pri')?.addEventListener('click', async () => {
+    const ok = await activarAvisos({ token });
+    if (ok) { t.remove(); toast('🔔 ¡Listo! Te avisaremos aunque Mandi esté cerrada'); }
+    else if (Notification.permission === 'denied') t.querySelector('span').textContent = 'Los avisos quedaron bloqueados. Actívalos en Configuración del sitio → Notificaciones.';
+  });
+  donde.before(t);
+}

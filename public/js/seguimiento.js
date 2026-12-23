@@ -1,7 +1,8 @@
-import { $, esc, api, dinero, cant, conectar, distancia, minutos, toast, ic, iniciales, fmtDistancia, Seguidor, confirmar, abrirChat, textoOpciones, invitarInstalar, filaCopiar, notaItem } from './comun.js';
+import { $, esc, api, dinero, cant, conectar, distancia, minutos, toast, ic, iniciales, fmtDistancia, Seguidor, confirmar, abrirChat, textoOpciones, invitarInstalar, filaCopiar, notaItem , tarjetaAvisos } from './comun.js';
 import { crearMapa } from './mapa.js';
 
 const token = location.pathname.split('/').pop();
+tarjetaAvisos('#detalle', { titulo: 'Te avisamos de tu pedido', texto: 'Recibe una notificación cuando lo acepten, cuando vaya en camino y cuando llegue.', token });
 let ped = null, ubic = null, ruta = null, mapaP = null;
 // Seguimiento estilo app de delivery: la moto pegada a la calle, deslizándose, y la línea acortándose
 let seguidor = null, rutaSeguida = null, encuadreDe = null, ultimaUbicT = 0;

@@ -14,6 +14,7 @@ import repartidor from './routes/repartidor.js';
 import admin from './routes/admin.js';
 import integracion from './routes/integracion.js';
 import { vigilarExclusivos, cerrarEntregasViejas } from './services/pedidos.js';
+import { vigilarRecordatorios, clavePublica, guardarSuscripcion } from './services/push.js';
 import { servirImagen, servirFotoPersona, servirImagenPrivada } from './services/imagenes.js';
 import { limpiarComprobantes } from './services/saldo.js';
 import { FUNCIONES } from './funciones.js';
@@ -68,6 +69,15 @@ app.use(contarVisitas);   // visitas a las páginas públicas (sin cookies; no c
 
 /* ---------- API ---------- */
 app.get('/salud', (req, res) => res.json({ ok: true }));
+/* Notificaciones push: llave pública y suscripción de este celular (negocio/repartidor por su sesión, cliente por su pedido) */
+app.get('/api/push/clave', async (req, res) => { try { res.json({ clave: await clavePublica() }); } catch { res.status(503).json({ error: 'Avisos no disponibles' }); } });
+app.post('/api/push/suscribir', express.json({ limit: '8kb' }), async (req, res) => {
+  const s = req.body?.sub, token = typeof req.body?.token === 'string' ? req.body.token.slice(0, 80) : null;
+  if (!s?.endpoint || !/^https:\/\//.test(s.endpoint) || !s.keys?.p256dh || !s.keys?.auth) return res.status(400).json({ error: 'Suscripción inválida' });
+  const u = req.session?.usuario;
+  try { await guardarSuscripcion(s, { usuarioId: u && !req.session.admin ? u.id : null, token }); res.json({ ok: true }); }
+  catch { res.status(500).json({ error: 'No se pudo guardar' }); }
+});
 app.use('/api/auth', auth);
 app.use('/api/mi-puesto', vendedor);
 app.use('/api/mandaditos', repartidor);
@@ -115,6 +125,7 @@ iniciarSockets(server, sesion);
 
 const port = Number(process.env.PORT || 3000);
 vigilarExclusivos();
+vigilarRecordatorios();   // avisos push de pedidos atorados
 limpiarComprobantes(); setInterval(limpiarComprobantes, 6 * 60 * 60 * 1000).unref();
 setInterval(() => cerrarEntregasViejas().catch(() => {}), 5 * 60 * 1000).unref();
 setInterval(() => guardarVisitas().catch(() => {}), 60 * 1000).unref();

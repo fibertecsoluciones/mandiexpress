@@ -1,7 +1,8 @@
-import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, distancia, minutos, ic, iniciales, submuestra, fmtDistancia, avanzarEnRuta, Seguidor, confirmar, mantenerPresionado, abrirChat, estrellas, textoOpciones, reducirFoto, metaTxt, comprobanteHtml, datosCopiables, montarVerificacion, montarPerfil, notaItem } from './comun.js';
+import { $, esc, api, dinero, cant, toast, conectar, requiereRol, salir, beep, distancia, minutos, ic, iniciales, submuestra, fmtDistancia, avanzarEnRuta, Seguidor, confirmar, mantenerPresionado, abrirChat, estrellas, textoOpciones, reducirFoto, metaTxt, comprobanteHtml, datosCopiables, montarVerificacion, montarPerfil, notaItem , tarjetaAvisos } from './comun.js';
 import { crearMapa } from './mapa.js';
 
 const usuario = await requiereRol('repartidor');
+tarjetaAvisos('#bloqueDisp', { titulo: 'Entérate de cada mandadito', texto: 'Activa los avisos y te llega una notificación cuando haya un pedido, aunque tengas Mandi cerrada.' });
 $('#nombre').textContent = `Hola, ${usuario.nombre}`;
 $('#salir').innerHTML = ic('logout', 20);
 $('#salir').addEventListener('click', async () => {

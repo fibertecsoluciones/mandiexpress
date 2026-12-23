@@ -6,6 +6,7 @@ import { randomInt } from 'node:crypto';
 import { calcularEnvio, cuotaServicio, cuotaPuesto, cuotaLibre, tarifa, metros, envioDelPuesto } from '../envio.js';
 import { cobrarCuota, revisarSaldoParaTomar, alcanza, puestosSinSaldo } from './saldo.js';
 import { elegirOpciones, textoOpciones } from './opciones.js';
+import { avisarPedidoNuevo, avisarEstado, avisarMandadito } from './push.js';
 
 /** Cuota de Mandi por pedido a domicilio. Va incluida en el envío; se descuenta del saldo de quien entrega. */
 export { cuotaServicio };
@@ -313,7 +314,7 @@ export async function crearPedidoGrupo(d) {
     return { peds, puestos, acceso: cli.rows[0].token_acceso };
   });
   const base = (process.env.BASE_URL || '').replace(/\/$/, '');
-  for (const [i, ped] of r.peds.entries()) emitir(`puesto:${r.puestos[i].id}`, 'pedido:nuevo', { id: ped.id });
+  for (const [i, ped] of r.peds.entries()) { emitir(`puesto:${r.puestos[i].id}`, 'pedido:nuevo', { id: ped.id }); avisarPedidoNuevo(ped, d.cliente?.nombre); }
   const principal = r.peds[0];
   return {
     id: principal.id, token: principal.token, grupo: true, codigo: principal.codigo_entrega,
@@ -386,6 +387,7 @@ export async function crearPedido(d) {
   const whatsapp = `https://wa.me/${telefonoWhatsApp(puesto.vendedor_tel)}?text=${encodeURIComponent(texto)}`;
 
   emitir(`puesto:${puesto.id}`, 'pedido:nuevo', { id: ped.id });
+  avisarPedidoNuevo(ped, cliente.nombre);
   return {
     id: ped.id, token: ped.token, total: ped.total, subtotal: ped.subtotal, envio: ped.envio, codigo: ped.codigo_entrega, seguimiento, whatsapp,
     acceso: cliente.acceso ? `${base}/a/${cliente.acceso}` : null,
@@ -748,16 +750,17 @@ export function vigilarExclusivos() {
   const t = setInterval(async () => {
     try {
       const { rows } = await query(
-        `SELECT id, puesto_id FROM pedidos
+        `SELECT id, puesto_id, tipo FROM pedidos
           WHERE repartidor_id IS NULL AND estado IN ('aceptado','listo')
             AND exclusivo_hasta <= now() AND exclusivo_hasta > now() - interval '31 seconds'`);
-      for (const p of rows) { emitir('repartidores', 'mandaditos:cambio', { id: p.id }); emitir(`puesto:${p.puesto_id}`, 'pedido:estado', { id: p.id }); }
+      for (const p of rows) { emitir('repartidores', 'mandaditos:cambio', { id: p.id }); emitir(`puesto:${p.puesto_id}`, 'pedido:estado', { id: p.id }); avisarMandadito(p); }
       // Pedidos que acaban de entrar a "casi listo": ahora sí se les avisa a los repartidores
       const casi = await query(
-        `SELECT id FROM pedidos WHERE repartidor_id IS NULL AND modo = 'domicilio' AND estado = 'aceptado'
+        `SELECT id, puesto_id, tipo FROM pedidos WHERE repartidor_id IS NULL AND modo = 'domicilio' AND estado = 'aceptado'
+            AND NOT COALESCE(entrega_puesto, false)
             AND listo_estimado - make_interval(mins => $1) <= now()
             AND listo_estimado - make_interval(mins => $1) > now() - interval '31 seconds'`, [anticipoMin()]);
-      for (const p of casi.rows) emitir('repartidores', 'mandaditos:cambio', { id: p.id });
+      for (const p of casi.rows) { emitir('repartidores', 'mandaditos:cambio', { id: p.id }); avisarMandadito(p); }
     } catch { /* se reintenta en la siguiente vuelta */ }
   }, 30000);
   t.unref();
@@ -781,6 +784,7 @@ export async function confirmarPago(pedidoId, usuario) {
 
 export function avisarCambio(p) {
   const data = { id: p.id, estado: p.estado };
+  avisarEstado(p);   // notificación push (celular bloqueado o Mandi cerrada)
   emitir(`puesto:${p.puesto_id}`, 'pedido:estado', data);
   emitir(`pedido:${p.token}`, 'pedido:estado', data);
   // En un grupo, el cliente sigue todo desde un solo link: se avisa a todos los links del grupo

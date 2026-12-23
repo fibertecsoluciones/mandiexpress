@@ -1,7 +1,7 @@
 // Service worker de Mandi Express.
 // Solo guarda CSS, JS e imágenes propias para que la app abra rápido con mala señal.
 // Las páginas, la API y Socket.IO nunca pasan por aquí: siempre van directo a la red.
-const CACHE = 'mandi-v26';
+const CACHE = 'mandi-v27';
 
 self.addEventListener('install', () => self.skipWaiting());
 
@@ -29,4 +29,31 @@ self.addEventListener('fetch', (e) => {
       })
       .catch(() => caches.match(e.request).then((r) => r || Response.error())),
   );
+});
+
+/* ---------- Notificaciones push: llegan aunque Mandi esté cerrada o el celular bloqueado ---------- */
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { title: 'Mandi Express', body: e.data && e.data.text() }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'Mandi Express', {
+    body: d.body || '',
+    icon: '/img/icono-192.png',
+    badge: '/img/icono-192.png',
+    tag: d.tag || undefined,
+    renotify: !!d.tag,
+    requireInteraction: !!d.sonar,          // los pedidos se quedan en pantalla hasta que los vean
+    vibrate: d.sonar ? [300, 150, 300, 150, 300] : [200],
+    data: { url: d.url || '/' },
+    actions: [{ action: 'ver', title: d.url && d.url.startsWith('/p/') ? 'Ver mi pedido' : 'Ver pedido' }],
+  }));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.url) || '/', self.location.origin).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((ws) => {
+    const w = ws.find((x) => x.url.startsWith(url)) || ws.find((x) => new URL(x.url).origin === self.location.origin);
+    if (w) { w.focus(); return w.navigate ? w.navigate(url).catch(() => {}) : null; }
+    return self.clients.openWindow(url);
+  }));
 });
